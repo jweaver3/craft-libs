@@ -8,11 +8,11 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use craft_behavior::{CancelReason, PixelSize};
 use craft_imaging::ui::liquify::{
     BackdropLayering, BackdropMode, LayeredImage, LiquifyBrush, LiquifyEvent, LiquifyMesh, LiquifyOpen, LiquifyPanel, LiquifySettings, LiquifySource,
-    LiquifyTool, LiquifyWorkspace, MeshSize, StrokeEvent, StrokeRecorder,
+    LiquifyStep, LiquifyTool, LiquifyWorkspace, MeshSize, StrokeEvent, StrokeRecorder,
 };
 use craft_ui::canvas::{PixelRect, RasterSource};
 use craft_ui::contract::Bind;
-use craft_ui::dialog::{DialogHost, HostedWorkspace};
+use craft_ui::dialog::{DialogHost, FullWindowWorkspace as _, HostedWorkspace, dialog_id};
 use craft_ui::primitives::Revision;
 use craft_ui::runtime::access::Role;
 use craft_ui::runtime::memory::{SaveKey, saved_value};
@@ -610,3 +610,80 @@ fn a_held_ok_during_a_resize_files_and_remembers_the_brush_it_puts_back() {
 
 /// The reason the app gives for refusing a held OK.
 const REFUSED: &str = "The layer is no longer there.";
+
+/// The automation's `stroke` records the brush inside the ranges the panel and the canvas keep, and refuses a stroke
+/// the canvas cannot make instead of recording nothing or a step no tool made.
+#[trial]
+fn a_stroke_from_automation_keeps_the_brush_ranges_and_refuses_what_the_canvas_cannot_make() {
+    let ctx = egui::Context::default();
+    let source = source();
+    let mut workspace = LiquifyWorkspace::new(LiquifyOpen::new(DOCUMENT, "Photo"));
+    let stroke = |tool: &str, brush: f64, points: &[[f64; 3]]| {
+        let amount = (tool == "lassoMask").then_some(brush);
+        serde_json::json!({ "tool": tool, "size": brush, "density": brush, "pressure": brush, "rate": brush, "points": points, "amount": amount })
+    };
+    let (path, area) = ([[10.0, 10.0, 0.5], [60.0, 10.0, 7.0]], [[10.0, 10.0, 1.0], [60.0, 10.0, 1.0], [60.0, 60.0, 1.0]]);
+    let accepted = [("bloat", 1e300, &path[..]), ("bloat", -1e300, &path[..]), ("lassoMask", 1e300, &area[..])];
+    for (tool, brush, points) in accepted {
+        workspace.set_json_field(&ctx, &*source, "stroke", stroke(tool, brush, points)).expect("the canvas can make the stroke");
+        let Some(LiquifyStep::Stroke(kept)) = workspace.session().steps().last() else { panic!("the stroke is recorded") };
+        assert!((1.0..=LiquifyBrush::SIZE_MAX).contains(&kept.size), "{tool} at {brush}: size {}", kept.size);
+        for percent in [kept.density, kept.pressure, kept.rate] {
+            assert!((0.0..=100.0).contains(&percent), "{tool} at {brush}: {percent}");
+        }
+        assert!(kept.amount.is_none_or(|amount| (0.0..=1.0).contains(&amount)), "{tool} at {brush}: {:?}", kept.amount);
+        for (kept, sent) in kept.points.iter().zip(points) {
+            assert_eq!(kept[..2], sent[..2], "a point stays where it was sent");
+            assert!((0.0..=1.0).contains(&kept[2]), "{tool}: pressure {}", kept[2]);
+        }
+    }
+    let steps = workspace.session().steps().len();
+    assert_eq!(steps, accepted.len());
+    for (tool, points) in [("bloat", &[][..]), ("lassoMask", &area[..2]), ("hand", &path[..]), ("zoom", &path[..])] {
+        assert!(workspace.set_json_field(&ctx, &*source, "stroke", stroke(tool, 50.0, points)).is_err(), "{tool} with {} points", points.len());
+    }
+    assert_eq!(workspace.session().steps().len(), steps, "a refused stroke records nothing");
+}
+
+/// A refused stroke in a batch rejects the whole batch before running any earlier action, leaving the session,
+/// history, queued events, settings and preview unchanged.
+#[trial]
+fn a_refused_stroke_in_a_batch_leaves_no_earlier_stroke_or_event_behind() {
+    let (mut fixture, app) = open();
+    app.borrow_mut().events.clear();
+    let ctx = fixture.ctx().clone();
+    let id = dialog_id(LiquifyWorkspace::KEY);
+    let valid = serde_json::json!({
+        "tool": "bloat", "size": 50.0, "density": 50.0, "pressure": 80.0, "rate": 60.0,
+        "points": [[10.0, 10.0, 1.0], [60.0, 10.0, 1.0]],
+    });
+    let short_lasso = serde_json::json!({
+        "tool": "lassoMask", "size": 50.0, "density": 50.0, "pressure": 100.0, "rate": 80.0,
+        "points": [[10.0, 10.0, 1.0], [60.0, 10.0, 1.0]], "amount": 1.0,
+    });
+    let refused_batch = [
+        ("size".to_owned(), serde_json::json!(200.0)),
+        ("preview".to_owned(), serde_json::json!(false)),
+        ("stroke".to_owned(), valid.clone()),
+        ("stroke".to_owned(), short_lasso),
+    ];
+    assert!(app.borrow_mut().host.set_json_fields(&ctx, id, &refused_batch).is_err(), "a two-point lasso refuses the batch");
+    fixture.frame(Vec::new());
+    {
+        let app = app.borrow();
+        let workspace = app.hosted().workspace();
+        assert!(workspace.session().is_empty(), "the earlier stroke was not recorded");
+        assert!(workspace.preview(), "preview stayed unchanged");
+        assert_eq!(workspace.settings().brush.size, LiquifyBrush::default().size, "settings stayed unchanged");
+        assert!(app.events.is_empty(), "no Commit or Preview event leaked to the app: {:?}", app.events);
+    }
+
+    let valid_batch = [("size".to_owned(), serde_json::json!(200.0)), ("stroke".to_owned(), valid)];
+    assert_eq!(app.borrow_mut().host.set_json_fields(&ctx, id, &valid_batch), Ok(()));
+    fixture.frame(Vec::new());
+    let app = app.borrow();
+    let workspace = app.hosted().workspace();
+    assert_eq!(workspace.session().steps().len(), 1, "retrying a valid batch records the stroke once");
+    assert_eq!(workspace.settings().brush.size, 200.0);
+    assert!(matches!(app.events.as_slice(), [LiquifyEvent::Stroke(StrokeEvent::Commit(_)), LiquifyEvent::SettingsChanged(_)]), "{:?}", app.events);
+}
