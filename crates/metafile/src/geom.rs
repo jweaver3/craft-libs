@@ -100,6 +100,31 @@ pub(crate) fn arc_shape(l: f64, t: f64, r: f64, b: f64, s: P, e: P, kind: ArcKin
     ops
 }
 
+/// ARCTO: a line to the start of the arc from the ray through `s` to the ray through `e`, then the
+/// arc, clockwise or counter-clockwise on screen.
+pub(crate) fn arc_to([l, t, r, b]: [f64; 4], s: P, e: P, clockwise: bool) -> Vec<Op> {
+    let (cx, cy, rx, ry) = center(l, t, r, b);
+    let ang = |p: P| ((p.1 - cy) / ry.max(f64::MIN_POSITIVE)).atan2((p.0 - cx) / rx.max(f64::MIN_POSITIVE));
+    let (a0, a1) = (ang(s), ang(e));
+    let d = if clockwise { a1 - a0 } else { a0 - a1 }.rem_euclid(TAU);
+    let d = if d < 1e-12 { TAU } else { d };
+    line_and_arc(cx, cy, rx, ry, a0, if clockwise { d } else { -d })
+}
+
+/// ANGLEARC: a line to the start of the arc of a circle, then the arc. The angles are in degrees,
+/// counter-clockwise on screen from the x axis. More than one turn is drawn once and ends where the
+/// file's sweep ends.
+pub(crate) fn angle_arc((cx, cy): P, radius: f64, start: f64, sweep: f64) -> Vec<Op> {
+    let sweep = if sweep.abs() > 360.0 { sweep.signum() * (360.0 + sweep.abs() % 360.0) } else { sweep };
+    line_and_arc(cx, cy, radius, radius, -start.to_radians(), -sweep.to_radians())
+}
+
+fn line_and_arc(cx: f64, cy: f64, rx: f64, ry: f64, a0: f64, sweep: f64) -> Vec<Op> {
+    let mut ops = vec![Op::L((cx + rx * a0.cos(), cy + ry * a0.sin()))];
+    ops.extend(arc(cx, cy, rx, ry, a0, sweep));
+    ops
+}
+
 fn center(l: f64, t: f64, r: f64, b: f64) -> (f64, f64, f64, f64) {
     ((l + r) / 2.0, (t + b) / 2.0, (r - l).abs() / 2.0, (b - t).abs() / 2.0)
 }
