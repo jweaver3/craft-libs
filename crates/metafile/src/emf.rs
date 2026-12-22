@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use crate::bytes::Bytes;
 use crate::canvas::{BS_HATCHED, BS_NULL, Brush, Canvas, LogFont, MAX_DASH_ENTRIES, Obj, PS_NULL, Pen, Xform, colorref};
-use crate::dib::{self, Blend};
+use crate::dib::{self, Blend, Rgba};
 use crate::geom::{self, ArcKind, P};
 use crate::text::{ETO_GLYPH_INDEX, ETO_PDY, Font, MAX_CHARS, decode_bytes, decode_utf16};
 use crate::{Error, Frame, MAX_PATH_OPS};
@@ -211,6 +211,7 @@ fn record(cv: &mut Canvas, typ: u32, r: Bytes) {
         80 => set_dibits(cv, r),
         81 => stretch_dibits(cv, r),
         114 => alphablend(cv, r),
+        118 if r.u32(32).is_some_and(|mode| mode <= GRADIENT_FILL_RECT_V) => gradient_rects(cv, r),
         t if IGNORED.contains(&t) => Some(()),
         _ => {
             cv.skipped = cv.skipped.saturating_add(1);
@@ -474,6 +475,45 @@ fn alphablend(cv: &mut Canvas, r: Bytes) -> Option<()> {
     let per_pixel = (*r.0.get(43)? & 0x01) != 0;
     let src = [i32s(r, 44), i32s(r, 48), i32s(r, 100), i32s(r, 104)];
     blit(cv, r, dst, src, (84, 92), Blend::Alpha { constant, per_pixel })
+}
+
+/// The GRADIENTFILL mode for rectangles that change colour from left to right.
+const GRADIENT_FILL_RECT_H: u32 = 0;
+/// The mode for rectangles that change colour from top to bottom.
+const GRADIENT_FILL_RECT_V: u32 = 1;
+
+/// GRADIENTFILL: vertex count at 24, rectangle count at 28, mode at 32, then the vertices (x, y and
+/// 16-bit red, green, blue and alpha) and two vertex numbers for each rectangle, which are opposite
+/// corners. The alpha is not used. A rectangle is kept as a bitmap one pixel thick with a pixel for
+/// each step of colour.
+fn gradient_rects(cv: &mut Canvas, r: Bytes) -> Option<()> {
+    let across = r.u32(32)? == GRADIENT_FILL_RECT_H;
+    let vertices = r.u32(24)?;
+    let corners = 36usize.checked_add((vertices as usize).checked_mul(16)?)?;
+    let vertex = |n: u32| {
+        let at = (n < vertices).then_some(36 + n as usize * 16)?;
+        let rgb = [r.u16(at + 8)?, r.u16(at + 10)?, r.u16(at + 12)?].map(|v| f64::from(v >> 8));
+        Some((xy32(r, at)?, rgb))
+    };
+    for i in 0..r.u32(28)? as usize {
+        let at = corners.checked_add(i.checked_mul(8)?)?;
+        let (first, second) = (r.u32(at)?, r.u32(at + 4)?);
+        let (Some((p, from)), Some((q, to))) = (vertex(first), vertex(second)) else { continue };
+        let change = from.iter().zip(to).map(|(a, b)| (a - b).abs()).fold(0.0, f64::max);
+        let steps = change as usize + 1;
+        let colour = |step: usize| {
+            let t = (step as f64 + 0.5) / steps as f64;
+            let [r, g, b] = [0, 1, 2].map(|c| (from[c] + (to[c] - from[c]) * t).round() as u8);
+            [r, g, b, 255]
+        };
+        let px = (0..steps).flat_map(colour).collect();
+        let (w, h) = if across { (steps, 1) } else { (1, steps) };
+        cv.bitmap([p.0, p.1, q.0 - p.0, q.1 - p.1], Rgba { w, h, px });
+        if cv.full() {
+            break;
+        }
+    }
+    Some(())
 }
 
 /// STRETCHDIBITS: dest x/y at 24, src x/y/w/h at 32..48, bmi offset/size at 48, bits at 56, rop at 68,
