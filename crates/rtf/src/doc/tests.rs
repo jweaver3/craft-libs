@@ -2390,6 +2390,17 @@ fn table_cell_vertical_alignment() {
 }
 
 #[test]
+fn turned_cell_text_stays_turned() {
+    use craft_wordmodel::props::TextDirection::{Down, Horizontal, Up};
+    let rtf = br"{\rtf1\ansi\trowd\cltxbtlr\cellx1000\cltxtbrl\cellx2000\cltxlrtb\cellx3000\cellx4000\intbl a\cell b\cell c\cell d\cell\row}";
+    let doc = import(rtf).unwrap();
+    for d in [&doc, &import(export(&doc).as_bytes()).unwrap()] {
+        let Block::Table(t) = &*d.body[0] else { panic!() };
+        assert_eq!(t.rows[0].cells.iter().map(|c| c.props.text_direction).collect::<Vec<_>>(), [Up, Down, Horizontal, Horizontal]);
+    }
+}
+
+#[test]
 fn rtf_backslash_space_and_special_breaks() {
     let rtf = br"{\rtf1\ansi A\ B\~C\zwbo D\softline E\softpage F\par}";
     let doc = import(rtf).unwrap();

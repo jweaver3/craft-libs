@@ -4,6 +4,9 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-rtf: turned text in a table cell stays turned
+- RTF import and export keep the direction of a cell's text (`\cltxbtlr`, `\cltxtbrl`). Text turned to run up or down opened and was saved flat.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

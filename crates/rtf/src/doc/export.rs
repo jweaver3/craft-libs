@@ -4,6 +4,7 @@ use super::{
     Align, Arc, Block, Blocks, Document, FBlock, FTable, Fmt, HashSet, Inline, InlineObject, Kind, Meta, Para, Paragraph, RevMark, Rgb, VAlign, model,
 };
 use crate::date::{date_words as rtf_date, iso_to_dttm};
+use craft_wordmodel::props::TextDirection;
 
 // ---------------------------------------------------------------------------------------------
 // Export
@@ -926,6 +927,12 @@ impl Writer {
                     Some(VAlign::Center) => out.push_str("\\clvertalc"),
                     Some(VAlign::Bottom) => out.push_str("\\clvertalb"),
                     None => {}
+                }
+                match c.direction {
+                    TextDirection::Horizontal => {}
+                    // RTF has no word for lines that stack from left to right.
+                    TextDirection::Down | TextDirection::DownLeftToRight => out.push_str("\\cltxtbrl"),
+                    TextDirection::Up => out.push_str("\\cltxbtlr"),
                 }
                 self.cell_borders(c.borders.as_ref(), t.borderless, out);
                 if let Some(s) = c.shading {

@@ -1,6 +1,7 @@
 use super::state::{CellDef, Dest, FmtRevSt, HeaderFooter, HfPages, ListLevel, MAX_OLD_WORDS, RevSt, St};
 use super::styles::{StyleDef, is_char_format_word, is_format_word};
 use super::{Align, Fmt, Reader, VAlign, model};
+use craft_wordmodel::props::TextDirection;
 
 impl Reader {
     /// The logical alignment for a side word (`Left` for `\ql`, `Right` for `\qr`). The model's
@@ -315,6 +316,10 @@ impl Reader {
             "clvertalt" => self.def_cur.valign = Some(VAlign::Top),
             "clvertalc" => self.def_cur.valign = Some(VAlign::Center),
             "clvertalb" => self.def_cur.valign = Some(VAlign::Bottom),
+            // Turned text; the `v` words are the East Asian vertical forms of the plain ones.
+            "cltxlrtb" | "cltxlrtbv" => self.def_cur.direction = TextDirection::Horizontal,
+            "cltxtbrl" | "cltxtbrlv" => self.def_cur.direction = TextDirection::Down,
+            "cltxbtlr" => self.def_cur.direction = TextDirection::Up,
             "clcbpat" => self.def_cur.shading = self.colors.get(pv.max(0) as usize).copied().flatten(),
             "sb" => self.st.sb = Some(pv),
             "sa" => self.st.sa = Some(pv),
