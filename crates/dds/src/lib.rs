@@ -381,7 +381,14 @@ fn legacy_encoding(b: &[u8]) -> Result<Encoding, DdsError> {
         return Encoding::masks(bits, [le32(b, 92)?, le32(b, 96)?, le32(b, 100)?, alpha], false);
     }
     if flags & DDPF_LUMINANCE != 0 {
-        return Encoding::masks(bits, [le32(b, 92)?, 0, 0, alpha], true);
+        let gray = le32(b, 92)?;
+        // Pillow writes masks that lie outside these two formats' pixels, and reads the formats
+        // by their size alone.
+        return match (bits, flags & DDPF_ALPHAPIXELS != 0) {
+            (8, false) if gray >> 8 != 0 => Encoding::masks(8, [0xff, 0, 0, 0], true),
+            (16, true) if (gray | alpha) >> 16 != 0 => Encoding::masks(16, [0xff, 0, 0, 0xff00], true),
+            _ => Encoding::masks(bits, [gray, 0, 0, alpha], true),
+        };
     }
     Err(unsupported(format!("pixel format flags {flags:#x} are not RGB, luminance or a supported compression")))
 }
@@ -1387,6 +1394,19 @@ mod tests {
         let file = encode16(2, 2, Layout::Gray, &[1000, 1001, 1002, 1003], DdsOptions { compression: DdsCompression::None, mipmaps: true }).unwrap();
         assert_eq!(le32(&file, 28).unwrap(), 2);
         assert_eq!(file[file.len() - 2..], 1002u16.to_le_bytes());
+    }
+
+    /// Pillow gives the pixels of gray textures masks from beyond their 8 or 16 bits.
+    #[test]
+    fn gray_textures_with_the_masks_of_pillow_open() {
+        let pixels = |layout: Layout| (0..6 * layout.channels()).map(|i| (i * 20) as u8).collect::<Vec<u8>>();
+        for (layout, gray, alpha) in [(Layout::Gray, 0xff00_0000u32, 0), (Layout::GrayA, 0xff, 0xff00_0000u32)] {
+            let mut file = encode(3, 2, layout, &pixels(layout), DdsOptions { compression: DdsCompression::None, mipmaps: false }).unwrap();
+            file[92..96].copy_from_slice(&gray.to_le_bytes());
+            file[104..108].copy_from_slice(&alpha.to_le_bytes());
+            let texture = Texture::parse(&file).unwrap();
+            assert_eq!((texture.layout(), texture.decode().unwrap()), (layout, pixels(layout)));
+        }
     }
 
     #[test]
