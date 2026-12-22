@@ -448,7 +448,8 @@ pub fn not(ip: &mut Interp) -> R {
 pub fn bitshift(ip: &mut Interp) -> R {
     let s = ip.pop_int()?;
     let v = ip.pop_int()? as i32 as u32;
-    let r = if s >= 0 { v.checked_shl(s.min(32) as u32).unwrap_or(0) } else { v.checked_shr((-s).min(32) as u32).unwrap_or(0) };
+    let by = s.unsigned_abs().min(32) as u32;
+    let r = if s >= 0 { v.checked_shl(by) } else { v.checked_shr(by) }.unwrap_or(0);
     ip.push(Obj::Int(i64::from(r as i32)))
 }
 

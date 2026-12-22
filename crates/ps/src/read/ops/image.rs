@@ -104,7 +104,8 @@ fn samples(ip: &mut Interp, p: &Params, comps: usize) -> R<(Vec<u8>, bool)> {
     ip.alloc(total)?;
     ip.charge_bytes(total)?;
     if p.sources.len() <= 1 {
-        let row = (p.w * comps * p.bpc).div_ceil(8);
+        // Only an image without rows can be wide enough to saturate, and it needs no bytes.
+        let row = p.w.saturating_mul(comps * p.bpc).div_ceil(8);
         let src = p.sources.first().cloned().ok_or(PsErr::Ps("typecheck"))?;
         return read_source(ip, &src, row * p.h);
     }
