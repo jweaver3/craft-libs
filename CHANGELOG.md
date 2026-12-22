@@ -4,6 +4,14 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-rtf: centred and right-aligned tables stay so
+- RTF import and export keep where a table is between the margins (`\trqc`, `\trqr`).
+
+### craft-rtf, craft-flow: tables keep their style's look in RTF
+- RTF export writes the borders, shading, vertical alignment and text formatting that a table's style gives its cells. A styled table was saved as a plain grid.
+- Only rows set to repeat are saved as repeating header rows, and their text is no longer made bold.
+- `FlowOpts::table_styles` puts what a table's style gives its cells in the flow.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

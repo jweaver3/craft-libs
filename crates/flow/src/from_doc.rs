@@ -1400,7 +1400,7 @@ fn flow_table(doc: &Document, t: &Table, depth: usize, tracked: FlowOpts, links:
     let mut rows = Vec::new();
     // Formats that keep cell formatting get the table style's and the table's borders cell by cell.
     let style = t.props.style.as_deref().and_then(|id| doc.styles.table_style(id));
-    let bake = tracked.paras || tracked.cell_paragraph_margins;
+    let bake = tracked.paras || tracked.cell_paragraph_margins || tracked.table_styles;
     let ncols =
         t.rows.iter().map(|r| r.first_grid() + r.cells.iter().map(|c| c.span()).sum::<usize>() + r.grid_after()).max().unwrap_or(0).max(t.grid.len());
     for (ri, r) in t.rows.iter().enumerate() {
@@ -1468,6 +1468,7 @@ fn flow_table(doc: &Document, t: &Table, depth: usize, tracked: FlowOpts, links:
     let visible = |b: &Option<craft_wordmodel::props::Borders>| b.as_ref().is_some_and(|b| b.any_visible());
     let borderless =
         t.props.style.is_none() && !visible(&t.props.borders) && t.rows.iter().flat_map(|r| &r.cells).all(|c| !visible(&c.props.borders));
+    let header_rows = t.rows.iter().take_while(|r| r.props.header).count();
     // Formats that keep them get the table's alignment, width and row heights.
     let extra = tracked.paras.then(|| {
         use craft_wordmodel::props::HeightRule;
@@ -1488,12 +1489,19 @@ fn flow_table(doc: &Document, t: &Table, depth: usize, tracked: FlowOpts, links:
             keep_rows: t.rows.iter().map(|r| r.props.cant_split).collect(),
             fixed: t.props.fixed,
             space: [t.props.space_before, t.props.space_after],
-            header_rows: t.rows.iter().take_while(|r| r.props.header).count(),
+            header_rows,
             rtl: t.props.bidi_visual,
         }
     });
-    // The others still get its direction (RTF's `\taprtl`), when it runs right to left.
-    let extra = extra.or_else(|| t.props.bidi_visual.then(|| super::types::TableExtra { rtl: true, ..Default::default() }));
+    // The others still get its direction (RTF's `\taprtl`), when it runs right to left, and its
+    // alignment and the rows that repeat, when they ask.
+    let extra = extra.or_else(|| {
+        let mut x = super::types::TableExtra { rtl: t.props.bidi_visual, ..Default::default() };
+        if tracked.table_styles {
+            (x.align, x.header_rows) = (t.props.align, header_rows);
+        }
+        (x != Default::default()).then_some(x)
+    });
     // Kept whole for formats that ask for it: its header rows count even without the rest.
     let extra = extra.map(Box::new);
     let kept = (tracked.paras && depth == 0).then(|| doc.kept.of("odt").and_then(|k| k.table(t)).cloned()).flatten();

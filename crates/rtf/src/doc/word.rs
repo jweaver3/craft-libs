@@ -302,7 +302,11 @@ impl Reader {
                 self.def_cur = CellDef::default();
                 self.row_header = false;
                 self.row_rtl = false;
+                self.row_align = None;
             }
+            "trqc" => self.row_align = Some(Align::Center),
+            "trqr" => self.row_align = Some(Align::Right),
+            "trql" => self.row_align = None,
             "trhdr" => self.row_header = true,
             // RTF 1.9.1: `\taprtl`, the table's direction, and `\rtlrow`, the cells' right-to-left
             // precedence. `\ltrrow` is the default, which `\trowd` already set: it doesn't
