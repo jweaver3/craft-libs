@@ -267,6 +267,52 @@ fn type3_fonts_draw_their_glyphs() {
     assert!(c.contains("22 20 m"), "{c}");
 }
 
+/// `glyphshow` draws the glyph and moves on by its width, as `show` does with the code that has
+/// that glyph.
+#[test]
+fn glyphshow_draws_the_named_glyph() {
+    let ttf = tiny_ttf();
+    let sfnts: String = ttf.chunks(64).map(|c| format!("<{}>\n", c.iter().map(|b| format!("{b:02x}")).collect::<String>())).collect();
+    // The second letter has no code in either font's Encoding. The Type 3 one is only in the
+    // font with BuildGlyph, as BuildChar needs a code.
+    let type3 = |draw: &str| {
+        format!(
+            "/F 9 dict dup begin /FontType 3 def /FontMatrix [0.001 0 0 0.001 0 0] def /FontBBox [0 0 1000 1000] def
+             /Encoding 256 array def 0 1 255 {{ Encoding exch /.notdef put }} for Encoding 65 /A put {draw} end definefont pop"
+        )
+    };
+    let by_name = type3(
+        "/BuildGlyph { exch pop /A eq { 600 0 0 0 500 500 setcachedevice 0 0 500 500 } { 300 0 0 0 200 200 setcachedevice 0 0 200 200 } ifelse rectfill } def",
+    );
+    let by_code = type3("/BuildChar { exch pop 65 eq { 600 0 0 0 500 500 setcachedevice 0 0 500 500 rectfill } { 0 0 setcharwidth } ifelse } def");
+    let type42 = format!(
+        "/F 11 dict dup begin /FontType 42 def /FontMatrix [1 0 0 1 0 0] def /PaintType 0 def /FontBBox [0 0 1 1] def
+         /Encoding 256 array def 0 1 255 {{ Encoding exch /.notdef put }} for Encoding 65 /A put
+         /CharStrings 3 dict dup /.notdef 0 put dup /A 1 put dup /A.alt 1 put def /sfnts [ {sfnts} ] def end definefont pop"
+    );
+    // What is painted, with a square where the text ends, and without the marks of text spans.
+    let painted = |font: &str, text: &str| {
+        let (c, _) = run(&format!("{font} /F findfont 20 scalefont setfont 10 20 moveto {text} currentpoint 3 3 rectfill"));
+        c.lines()
+            .filter(|l| !l.contains("/Span") && !l.contains("/ActualText") && !matches!(l.trim(), ">> BDC" | "EMC"))
+            .map(String::from)
+            .collect::<Vec<_>>()
+    };
+    for font in [&by_name, &by_code, &type42] {
+        let named = painted(font, "/A glyphshow /A glyphshow");
+        assert_eq!(named, painted(font, "(AA) show"));
+        assert_eq!(named.iter().filter(|l| *l == "f").count(), 3, "{named:?}");
+    }
+    assert_eq!(painted(&type42, "/A.alt glyphshow"), painted(&type42, "(A) show"));
+    assert_ne!(painted(&by_name, "/small glyphshow"), painted(&by_name, "/A glyphshow"));
+    // The glyphs of a CIDFont have numbers.
+    let cid = format!(
+        "/F 9 dict dup begin /FontType 11 def /CIDFontType 2 def /FontMatrix [1 0 0 1 0 0] def /FontBBox [0 0 1 1] def
+         /CIDCount 2 def /GDBytes 2 def /CIDMap 0 def /sfnts [ {sfnts} ] def end definefont pop"
+    );
+    assert_eq!(painted(&cid, "1 glyphshow"), painted(&type42, "(A) show"));
+}
+
 #[test]
 fn type3_glyph_paints_after_prior_outline_glyphs() {
     let ttf = tiny_ttf();
