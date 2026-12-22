@@ -455,6 +455,8 @@ fn hostile_programs_end_with_an_error_not_a_hang_or_panic() {
         "/A85 currentfile /ASCII85Decode filter def ~>",
         "0 0 moveto 1 1 1e300 1e300 0 0 curveto stroke",
         "[1e300 0 0 1e300 0 0] concat 0 0 1 1 rectfill",
+        "1 -9223372036854775808 bitshift",
+        "9223372036854775807 0 8 [1 0 0 1 0 0] { <00> } false 3 colorimage",
     ] {
         let _ = eps_to_pdf(&eps(body), limits);
     }
