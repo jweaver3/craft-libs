@@ -787,6 +787,23 @@ fn cid_fonts_draw_through_cmaps() {
     assert!(r.warnings.iter().any(|w| w.contains("CFF")), "{:?}", r.warnings);
 }
 
+/// `0 usefont` says that a CMap's codes are for the first font, which they are for anyway.
+#[test]
+fn a_cmap_can_select_the_first_font() {
+    let draw = |select: &str| {
+        let body = format!(
+            "/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CMapName /One-H def
+             1 begincodespacerange <00> <ff> endcodespacerange {select} 1 begincidchar <41> 5 endcidchar
+             endcmap CMapName currentdict /CMap defineresource pop end end
+             /U /One-H [/T] composefont pop /U findfont 10 scalefont setfont 10 40 moveto (AA) show"
+        );
+        eps_to_pdf(&startdata_eps(&tiny_cff(true), &body), Limits::default())
+    };
+    assert_eq!(content(&draw("0 usefont").unwrap().pdf), content(&draw("").unwrap().pdf));
+    // Letters of a second font would be drawn from the first one.
+    assert!(draw("1 usefont").is_err());
+}
+
 #[test]
 fn tiling_patterns_become_pdf_patterns() {
     let (c, conv) = run("<< /PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 10 10] /XStep 10 /YStep 10
