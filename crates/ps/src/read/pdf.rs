@@ -36,8 +36,16 @@ pub struct Image {
     /// `data` is a JPEG (DCTDecode passed through).
     pub dct: bool,
     pub interpolate: bool,
-    /// An 8-bit soft mask (w, h, alpha).
-    pub smask: Option<(u32, u32, Vec<u8>)>,
+    pub mask: Option<Stencil>,
+}
+
+/// Which parts of an image are painted: one bit for each pixel of a w × h grid over the image,
+/// in rows padded to bytes. A 1 leaves the page as it is.
+#[derive(Debug)]
+pub struct Stencil {
+    pub w: u32,
+    pub h: u32,
+    pub bits: Vec<u8>,
 }
 
 /// The device space a shading's colours were sampled in.
@@ -494,7 +502,7 @@ impl Out {
             next += 1;
             r
         };
-        let image_refs: Vec<(Ref, Option<Ref>)> = self.images.iter().map(|i| (alloc(), i.smask.as_ref().map(|_| alloc()))).collect();
+        let image_refs: Vec<(Ref, Option<Ref>)> = self.images.iter().map(|i| (alloc(), i.mask.as_ref().map(|_| alloc()))).collect();
         let shading_refs: Vec<(Ref, Ref)> = self.shadings.iter().map(|_| (alloc(), alloc())).collect();
         let tiling_refs: Vec<Ref> = self.tilings.iter().map(|_| alloc()).collect();
         let spot_refs: Vec<Ref> = self.spots.iter().map(|_| alloc()).collect();
@@ -553,7 +561,7 @@ impl Out {
         let raw = c.finish().into_vec();
         let z = miniz_oxide::deflate::compress_to_vec_zlib(&raw, 6);
         pdf.stream(content, &z).filter(Filter::FlateDecode);
-        for (img, (r, smask)) in self.images.iter().zip(&image_refs) {
+        for (img, (r, mask)) in self.images.iter().zip(&image_refs) {
             let packed;
             let (data, filter) = if img.dct {
                 (&img.data[..], Filter::DctDecode)
@@ -595,18 +603,18 @@ impl Out {
             if img.interpolate {
                 x.interpolate(true);
             }
-            if let Some(m) = smask {
-                x.s_mask(*m);
+            if let Some(m) = mask {
+                x.pair(Name(b"Mask"), *m);
             }
             x.finish();
-            if let (Some(m), Some((w, h, alpha))) = (smask, &img.smask) {
-                let z = miniz_oxide::deflate::compress_to_vec_zlib(alpha, 6);
+            if let (Some(m), Some(stencil)) = (mask, &img.mask) {
+                let z = miniz_oxide::deflate::compress_to_vec_zlib(&stencil.bits, 6);
                 let mut s = pdf.image_xobject(*m, &z);
                 s.filter(Filter::FlateDecode);
-                s.width(i32::try_from(*w).unwrap_or(i32::MAX));
-                s.height(i32::try_from(*h).unwrap_or(i32::MAX));
-                s.color_space().device_gray();
-                s.bits_per_component(8);
+                s.width(i32::try_from(stencil.w).unwrap_or(i32::MAX));
+                s.height(i32::try_from(stencil.h).unwrap_or(i32::MAX));
+                s.image_mask(true);
+                s.bits_per_component(1);
                 s.finish();
             }
         }

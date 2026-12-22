@@ -37,7 +37,7 @@ charstrings); no GPL code was used. It covers what EPS files use:
   PostScript control flow), `stopped`, resources, `eexec`;
 - graphics: paths, painting, clipping, `strokepath`, user paths and forms;
 - colour: device spaces, Separation and DeviceN, Indexed, ICCBased, Lab;
-- images, with filters decoded as they are read (ASCIIHex, ASCII85, RunLength, LZW, Flate with
+- images, also with a mask or a masked-out colour (`ImageType` 3 and 4), with filters decoded as they are read (ASCIIHex, ASCII85, RunLength, LZW, Flate with
   predictors, SubFile, ReusableStream; JPEG is passed through);
 - smooth shadings (types 1–7, meshes included), shading and tiling patterns;
 - text in Type 1, Type 3, Type 42 and CFF fonts (`StartData`), CIDFonts and composite fonts
