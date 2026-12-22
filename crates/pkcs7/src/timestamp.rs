@@ -210,7 +210,7 @@ pub fn respond(signer: TimestampSigner<'_>, issuance: TimestampIssuance<'_>) -> 
         der::try_oid(policy)?,
         der::seq(&[&query.digest.algorithm(), &der::octets(&query.imprint)]),
         der::int(serial),
-        gen_time.encode(),
+        gen_time.encode_generalized(),
     ];
     if let Some(nonce) = query.nonce {
         info.push(der::int(nonce));
@@ -242,6 +242,23 @@ mod tests {
         assert_eq!(fields[2].oid().unwrap(), "1.2.3.4");
         assert_eq!(fields[3].u64().unwrap(), 42);
         assert_eq!(fields[4].value, &[0xff]);
+    }
+
+    /// RFC 3161 §2.4.2 allows no UTCTime, and OpenSSL refuses a token that has one.
+    #[test]
+    fn a_token_has_its_time_as_generalized_time() {
+        let key = PrivateKey::generate_p256().unwrap();
+        let at = Time { year: 2026, month: 5, day: 4, hour: 3, minute: 2, second: 1 };
+        let cert = Certificate::self_signed(&crate::Name::build("TSA", "", "", "", ""), &key, at, 1, &[1]).unwrap();
+        let query = TimestampQuery::new(DigestAlg::Sha256, vec![7; 32]).unwrap();
+        let signer = TimestampSigner { key: &key, certificate: &cert, chain: &[], digest: DigestAlg::Sha256 };
+        let response = respond(signer, TimestampIssuance { query: &query, policy: "1.2.3.4", generation_time: at, serial: 9 }).unwrap();
+
+        let token = parse_response(&response, &query).unwrap();
+        assert_eq!(token.gen_time, at);
+        let content = SignedData::parse(&token.raw).unwrap().content.unwrap();
+        let fields = Tlv::parse_all(&content).unwrap().children().unwrap();
+        assert_eq!((fields[4].tag, fields[4].value), (tag::GENERALIZED_TIME, &b"20260504030201Z"[..]));
     }
 
     #[test]
