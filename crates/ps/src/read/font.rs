@@ -428,12 +428,13 @@ fn type3_glyph(ip: &mut Interp, font: &PDict, code: u8) -> R<(f64, f64)> {
     let (x, y) = ip.gs.cur.ok_or(PsErr::Ps("nocurrentpoint"))?;
     let fm = font_matrix(font);
     ip.gsave()?;
+    // A glyph can show text itself: the width of the glyph around it comes back afterwards.
+    let outer = ip.char_width.take();
     let r = (|| -> R<(f64, f64)> {
         let (ux, uy) = ip.gs.ctm.inv().ok_or(PsErr::Ps("undefinedresult"))?.apply(x, y);
         ip.gs.ctm = fm.then(&M([1.0, 0.0, 0.0, 1.0, ux, uy]).then(&ip.gs.ctm));
         ip.gs.path.clear();
         ip.gs.cur = None;
-        ip.gs.char_width = None;
         if let Some(bg) = font.get_name(b"BuildGlyph") {
             ip.push(Obj::Dict(font.clone()))?;
             ip.push(Obj::lit(&glyph_name(font, code)))?;
@@ -443,8 +444,9 @@ fn type3_glyph(ip: &mut Interp, font: &PDict, code: u8) -> R<(f64, f64)> {
             ip.push(Obj::Int(i64::from(code)))?;
             ip.call(bc)?;
         }
-        Ok(ip.gs.char_width.unwrap_or((0.0, 0.0)))
+        Ok(ip.char_width.unwrap_or((0.0, 0.0)))
     })();
+    ip.char_width = outer;
     ip.grestore();
     r
 }
@@ -752,7 +754,7 @@ pub fn charpath(ip: &mut Interp) -> R {
 pub fn setcharwidth(ip: &mut Interp) -> R {
     let wy = ip.pop_num()?;
     let wx = ip.pop_num()?;
-    ip.gs.char_width = Some((wx, wy));
+    ip.char_width = Some((wx, wy));
     Ok(())
 }
 

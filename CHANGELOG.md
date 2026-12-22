@@ -4,6 +4,9 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-ps: spacing of TeX bitmap fonts
+- A Type 3 glyph keeps the width that it sets between `save` and `restore`. The width was lost with the `restore`, so EPS files from `dvips` with bitmap fonts had all the letters of a word on top of each other.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
