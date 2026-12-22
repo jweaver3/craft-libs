@@ -61,7 +61,8 @@ pub(crate) fn parse(input: Bytes, depth: u8) -> Result<(Canvas, Option<Frame>), 
         }
         if typ == 70 && Bytes(rec).u32(12) == Some(crate::emfplus::EMF_PLUS) {
             if let Some(data) = Bytes(rec).tail(16) {
-                plus.comment(&mut cv, data);
+                // EMF+ has its own transforms to device pixels: the window mapping is not for it.
+                cv.in_device_units(|cv| plus.comment(cv, data));
             }
         } else if plus.plays_gdi() {
             record(&mut cv, typ, Bytes(rec));

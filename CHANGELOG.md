@@ -4,6 +4,9 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-metafile: half-transparent shapes in EMF files from LibreOffice
+- EMF import no longer puts EMF+ drawing through the window mapping that is for the plain EMF records. LibreOffice writes half-transparent shapes as EMF+ among plain records, and they came out far too small to see.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
