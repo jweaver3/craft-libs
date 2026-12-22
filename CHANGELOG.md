@@ -4,6 +4,9 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-ps: EPS files whose CMaps select a font
+- `usefont` is read in CMaps, for the first font of a composite font. EPS files that Poppler's `pdftops -level3` writes with embedded CIDFonts have it, and could not be opened at all. A CMap that selects another font is still refused.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

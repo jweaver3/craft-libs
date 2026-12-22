@@ -115,6 +115,12 @@ pub fn usecmap(ip: &mut Interp) -> R {
     Ok(())
 }
 
+/// `n usefont`: the entries that follow are for descendant font `n`. Text is shown in the first
+/// one only, so a CMap that picks another is refused.
+pub fn usefont(ip: &mut Interp) -> R {
+    if ip.pop_int()? == 0 { Ok(()) } else { err("undefined") }
+}
+
 /// `n begin…` pushes a mark for its entries.
 pub fn begin_block(ip: &mut Interp) -> R {
     ip.pop_int()?;
@@ -521,6 +527,7 @@ pub fn install(ip: &mut Interp) {
         "begincmap",
         "endcmap",
         "usecmap",
+        "usefont",
         "begincodespacerange",
         "endcodespacerange",
         "begincidrange",

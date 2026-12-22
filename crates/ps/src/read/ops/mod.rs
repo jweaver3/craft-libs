@@ -138,6 +138,7 @@ pub static OPS: &[(&[u8], OpFn)] = named! {
     // CFF font sets, CMaps and composite fonts
     "StartData" => composite::startdata, "composefont" => composite::composefont,
     "begincmap" => composite::begincmap, "endcmap" => composite::endcmap, "usecmap" => composite::usecmap,
+    "usefont" => composite::usefont,
     "begincodespacerange" => composite::begin_block, "endcodespacerange" => composite::endcodespacerange,
     "begincidrange" => composite::begin_block, "endcidrange" => composite::endcidrange,
     "begincidchar" => composite::begin_block, "endcidchar" => composite::endcidchar,
