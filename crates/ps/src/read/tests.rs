@@ -5,7 +5,12 @@ use super::*;
 /// The page content stream of a converted EPS, inflated.
 fn content(pdf: &[u8]) -> String {
     // The content stream is object 4, written right after the page.
-    let at = pdf.windows(7).position(|w| w == b"4 0 obj").expect("content object");
+    stream(pdf, b"4 0 obj")
+}
+
+/// The data of the stream object that starts with `object`.
+fn stream(pdf: &[u8], object: &[u8]) -> String {
+    let at = pdf.windows(object.len()).position(|w| w == object).expect("stream object");
     let rest = &pdf[at..];
     let s = rest.windows(6).position(|w| w == b"stream").unwrap() + 6;
     let s = s + if rest[s] == b'\r' { 2 } else { 1 };
@@ -200,6 +205,24 @@ fn an_uncoloured_pattern_paints_in_each_spot_base_it_is_used_with() {
     ));
     assert!(at(&p, "Gold", 30.0, 45.0) > 250, "the first fill is Gold");
     assert!(at(&p, "Teal", 80.0, 45.0) > 250 && at(&p, "Gold", 80.0, 45.0) < 5, "the second is Teal, not the Gold cell again");
+}
+
+/// A pattern's cell is drawn with the line style and colour from when the pattern was made.
+#[test]
+fn a_pattern_cell_starts_from_the_graphics_state_of_makepattern() {
+    let cell = |before_use: &str| {
+        let (_, conv) = run(&format!(
+            "3 setlinewidth 1 0 0 setrgbcolor << /PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 4 4] /XStep 4 /YStep 4
+             /PaintProc {{ pop 0 0 moveto 4 4 lineto stroke }} >> matrix makepattern
+             {before_use} setpattern 20 30 20 30 rectfill"
+        ));
+        assert!(conv.warnings.is_empty(), "{:?}", conv.warnings);
+        // The pattern's cell is the object after the page's content.
+        stream(&conv.pdf, b"5 0 obj")
+    };
+    let plain = cell("");
+    assert!(plain.contains("1 0 0 RG") && plain.contains("3 w"), "{plain}");
+    assert_eq!(cell("[1 100] 0 setdash 9 setlinewidth 1 setlinecap 0 0 1 setrgbcolor"), plain);
 }
 
 #[test]

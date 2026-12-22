@@ -2,7 +2,7 @@
 //! are evaluated here in the shading's colour space and sampled into device colours, which the
 //! PDF carries as a sampled function.
 
-use crate::read::gstate::{DevColor, M, Seg, Space};
+use crate::read::gstate::{DevColor, GState, M, Seg, Space};
 use crate::read::interp::{Interp, PsErr, R, err, matrix_of};
 use crate::read::obj::{Obj, PDict};
 use crate::read::ops::gfx;
@@ -373,7 +373,15 @@ fn cell(ip: &mut Interp, p: &PDict, color: Option<Vec<f64>>) -> R<usize> {
     let under = ip.gs.pattern_base.as_deref().cloned();
     let cap = ip.out.begin_cell();
     ip.gsave()?;
-    // The cell is drawn in pattern space, unclipped, from a fresh path.
+    // The cell is drawn with the graphics state the pattern was made in, not the one it paints
+    // with; overprinting is decided where it paints.
+    if let Some(Obj::GState(n)) = p.get_name(b"CraftPsState")
+        && let Some(made) = ip.gstates.get(n)
+    {
+        ip.gs = GState { overprint: ip.gs.overprint, color_locked: ip.gs.color_locked, ..made.clone() };
+        ip.charge_gstate()?;
+    }
+    // It is drawn in pattern space, unclipped, from a fresh path.
     ip.gs.ctm = M::ID;
     ip.gs.clip = None;
     ip.gs.path.clear();
