@@ -267,6 +267,31 @@ fn type3_fonts_draw_their_glyphs() {
     assert!(c.contains("22 20 m"), "{c}");
 }
 
+/// The glyphs of bitmap fonts from TeX give their width between a `save` and its `restore`.
+#[test]
+fn a_type3_glyph_keeps_the_width_it_gives_before_a_restore() {
+    // Two letters, whose glyph sets the width and draws a square as `glyph` says.
+    let draw = |glyph: &str| {
+        run(&format!(
+            "/In 8 dict dup begin /FontType 3 def /FontMatrix [0.001 0 0 0.001 0 0] def /FontBBox [0 0 1000 1000] def
+             /Encoding 256 array def 0 1 255 {{ Encoding exch /A put }} for /BuildChar {{ pop pop 100 0 setcharwidth }} def end definefont pop
+             /T3 9 dict dup begin /FontType 3 def /FontMatrix [0.001 0 0 0.001 0 0] def /FontBBox [0 0 1000 1000] def
+             /Encoding 256 array def 0 1 255 {{ Encoding exch /A put }} for /Width {{ 600 0 0 0 500 500 setcachedevice }} def
+             /Square {{ 0 0 500 500 rectfill }} def
+             /BuildChar {{ pop begin {glyph} end }} def end definefont pop
+             /T3 findfont 20 scalefont setfont 10 20 moveto (AA) show"
+        ))
+        .0
+    };
+    let plain = draw("Width Square");
+    // The second letter starts 12 points on.
+    assert!(plain.contains("22 20 m"), "{plain}");
+    assert_eq!(draw("save Width Square restore"), plain);
+    assert_eq!(draw("gsave Width Square grestore"), plain);
+    // Text shown inside the glyph has widths of its own.
+    assert_eq!(draw("Width /In findfont setfont 0 0 moveto (x) show Square"), plain);
+}
+
 #[test]
 fn type3_glyph_paints_after_prior_outline_glyphs() {
     let ttf = tiny_ttf();

@@ -162,6 +162,9 @@ pub struct Interp {
     pub e: Vec<Frame>,
     pub srcs: Sources,
     pub gs: GState,
+    /// The width the running Type 3 glyph gave with `setcharwidth` or `setcachedevice`. It is
+    /// not in the graphics state: a glyph can give it between its own `save` and `restore`.
+    pub char_width: Option<(f64, f64)>,
     pub gstack: Vec<GState>,
     /// Graphics-state depths that `save` objects restore to.
     pub saves: Vec<usize>,
@@ -224,6 +227,7 @@ impl Interp {
             e: Vec::new(),
             srcs,
             gs: GState::default(),
+            char_width: None,
             gstack: Vec::new(),
             saves: Vec::new(),
             journal_marks: Vec::new(),

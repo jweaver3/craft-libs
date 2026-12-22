@@ -250,8 +250,6 @@ pub struct GState {
     pub color_locked: bool,
     /// Painting goes nowhere (`nulldevice`, measuring glyphs).
     pub nulldev: bool,
-    /// Glyph widths reported by `setcharwidth`/`setcachedevice` while a glyph runs.
-    pub char_width: Option<(f64, f64)>,
 }
 
 impl Default for GState {
@@ -278,7 +276,6 @@ impl Default for GState {
             color_locked: false,
             pattern_base: None,
             nulldev: false,
-            char_width: None,
         }
     }
 }
