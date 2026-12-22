@@ -1,11 +1,11 @@
 //! `FloatingGroup`: window dragging, drop coverage, and size limits.
 
 use super::Numbered;
-use craft_behavior::dock::{DockEdge, Floating, Layout, Node, Workspace};
+use craft_behavior::dock::{Column, DockEdge, Floating, Group, Layout, Node, Workspace};
 use craft_ui::contract::SizeLimits;
 use craft_ui::contract::{Bind, BodyCx, Tracked};
 use craft_ui::contract::{Common, Component, Cx, DropMark, DropOperation, DropTarget, MeasureCx, Pointer as _, Props as _, Role, Show as _, Sizing};
-use craft_ui::docking::{DockConfig, DockPanels, FloatingGroup, FloatingGroupOutput, GroupDrag, WindowColumn};
+use craft_ui::docking::{DockConfig, DockPanels, FloatingGroup, FloatingGroupOutput, GroupDrag, PanelSpec, PanelSpecs, WindowColumn};
 use craft_ui::patterns::dock::DockArea;
 use craft_ui::runtime::drag;
 use craft_ui::runtime::drag::OsFiles;
@@ -15,6 +15,7 @@ use craft_ui::testing::snapshot::layer_rects;
 use craft_ui::testing::{Frames, pointer, trial};
 use egui::{Pos2, Rect, Response, Ui, Vec2};
 use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -326,4 +327,44 @@ fn a_window_of_minimized_groups_placed_narrower_than_its_limits_shows_at_them() 
     let column = WindowColumn::minimized(DockEdge::Start, 24.0);
     let held = shown_at(narrow, SizeLimits::at_least(LEAST), Some(column));
     assert!(held.width() >= LEAST.x - 0.5, "a column of minimized groups widens to its limits: {held:?}");
+}
+
+/// A panel that needs `LEAST` for its body and reports the room it is given and the part of it that shows.
+#[derive(craft_ui::contract::PlainData)]
+struct Tall;
+
+impl PanelSpecs<usize> for Tall {
+    fn spec(&self, panel: &usize) -> PanelSpec {
+        PanelSpec::new(format!("Panel {panel}")).limits(SizeLimits::at_least(LEAST))
+    }
+}
+
+struct Seen(HashMap<usize, (Rect, Rect)>);
+
+impl DockPanels<usize> for Seen {
+    fn body(&mut self, panel: &usize, ui: &mut Ui, _: &mut BodyCx<'_>) {
+        self.0.insert(*panel, (ui.max_rect(), ui.clip_rect()));
+    }
+}
+
+/// The room and the visible part of the top panel's body in a floating window of `groups`, asked to be 40 points tall.
+fn body_of_a_low_window(groups: Vec<Group<usize>>) -> (Rect, Rect) {
+    let low = Rect::from_min_size(START.min, Vec2::new(200.0, 40.0));
+    let layout = Layout::new(Some(Node::tabs(vec![9], 0)), vec![Floating::new(100, Column::new(groups), low)]);
+    let mut workspace = Arc::new(Workspace::new(layout));
+    let specs = Tracked::new(Tall);
+    let mut panels = Seen(HashMap::new());
+    let mut frames = Frames::new();
+    frames.idle(4, |ui: &mut Ui| {
+        DockArea::new("Low dock", Bind::bound(&mut workspace), &specs, &mut panels, DockConfig::default().native_windows(false)).show(ui);
+    });
+    panels.0[&1]
+}
+
+#[trial]
+fn the_lowest_floating_window_shows_its_panel_whole_under_the_tabs() {
+    for groups in [vec![Group::new(vec![1], 0)], vec![Group::new(vec![1], 0), Group::new(vec![2], 0)]] {
+        let (body, seen) = body_of_a_low_window(groups);
+        assert!(seen.bottom() >= body.bottom() - 0.5, "the bottom of the panel {body:?} shows in {seen:?}");
+    }
 }

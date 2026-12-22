@@ -662,6 +662,22 @@ fn at_least_wide(mut spec: PanelSpec, width: f32) -> PanelSpec {
     spec
 }
 
+/// `limits` with the least height raised to `height` where it is less, the maximum height with it where that is below.
+fn at_least_tall(mut limits: SizeLimits, height: f32) -> SizeLimits {
+    limits.min.y = limits.min.y.max(height);
+    if let Some(max) = limits.max.as_mut() {
+        max.y = max.y.max(limits.min.y);
+    }
+    limits
+}
+
+/// The least height of an open `group`: its strip above the tallest `least` of its panels. A floating window is at least
+/// this tall for each of its groups, so any one of them shows whole; the window scrolls several that don't fit
+/// together. `None` for a minimized group.
+fn least_open_height<P>(group: &Group<P>, sizes: DockSizes, least: impl Fn(&P) -> f32) -> Option<f32> {
+    (!group.minimized).then(|| sizes.strip + group.panels.iter().map(least).fold(sizes.least, f32::max))
+}
+
 /// What every part of one pass reads.
 struct Scene<'s, P> {
     dock: Id,
@@ -3555,6 +3571,11 @@ impl<P: Clone + Eq + Hash + Debug + Send + Sync + 'static> Pass<'_, P> {
                 .filter(|spec| spec.least_width_from_content && !spec.host_body)
                 .fold(scene.spec(&anchor).clone(), |limits, spec| at_least_wide(limits, spec.limits.min.x))
                 .limits;
+            let limits = window
+                .groups()
+                .iter()
+                .filter_map(|group| least_open_height(group, scene.sizes, |panel| scene.spec(panel).limits.min.y))
+                .fold(limits, at_least_tall);
             let mut group = FloatingGroup::new(spec.label.clone(), opening.rect)
                 .keys(window_keys)
                 .limits(limits)
