@@ -4,6 +4,9 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-ui-patterns: a low floating panel keeps its bottom
+- A floating dock window is at least as tall as its tab strip and the least height of the panels under it. The strip was left out, so the bottom of a panel at its smallest height was cut off.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
