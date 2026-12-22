@@ -4,6 +4,9 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-metafile: pattern fills in EMF charts from gnuplot
+- EMF import draws a monochrome brush whose bitmap has no colour table (`DIB_PAL_INDICES`), in the text and background colours. Shapes filled with one were left empty.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

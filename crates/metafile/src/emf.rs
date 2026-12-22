@@ -347,9 +347,13 @@ fn create_brush(cv: &mut Canvas, r: Bytes) -> Option<()> {
     Some(())
 }
 
+/// The colour usage of a DIB without a colour table.
+const DIB_PAL_INDICES: u32 = 2;
+
 /// EMR_CREATEDIBPATTERNBRUSHPT (94) and EMR_CREATEMONOBRUSH (93): handle, colour usage, then the
 /// bitmap info and bits as offset/size pairs. A mono brush (or one whose palette holds indices,
-/// DIB_PAL_COLORS) takes the text and background colours. An undecodable bitmap leaves the slot
+/// DIB_PAL_COLORS) takes the text and background colours: a 0 bit the text colour, a 1 bit the
+/// background's. With DIB_PAL_INDICES it has no palette, so black and white are added for it. An undecodable bitmap leaves the slot
 /// empty, as does a tile past the side cap; either is counted as a dropped image unless it has no
 /// pixels.
 fn create_dib_brush(cv: &mut Canvas, r: Bytes, mono: bool) -> Option<()> {
@@ -357,7 +361,9 @@ fn create_dib_brush(cv: &mut Canvas, r: Bytes, mono: bool) -> Option<()> {
     let usage = r.u32(12)?;
     let (bo, bl) = (r.u32(16)? as usize, r.u32(20)? as usize);
     let (po, pl) = (r.u32(24)? as usize, r.u32(28)? as usize);
-    let (info, bits) = (r.slice(bo, bl).map(Bytes), r.slice(po, pl).map(Bytes));
+    let (info, bits) = (r.slice(bo, bl), r.slice(po, pl).map(Bytes));
+    let with_palette = info.filter(|_| mono && usage == DIB_PAL_INDICES).map(|i| [i, &[0, 0, 0, 0, 255, 255, 255, 0]].concat());
+    let info = with_palette.as_deref().or(info).map(Bytes);
     let brush = info.zip(bits).and_then(|(info, bits)| dib::decode(info, bits, false)).and_then(|img| Brush::pattern(img, mono || usage == 1));
     let Some(b) = brush else {
         if !info.is_some_and(|i| dib::has_no_pixels(i, bits)) {
