@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-ps: images with masks
+- Images with a mask (`ImageType` 3) are read, in all three ways of storing the mask, and written with a PDF image mask. They ended the program before, so everything after them was missing too.
+- Images with a masked-out colour (`ImageType` 4) leave that colour out. It was painted. In JPEG images it still is, with a warning.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

@@ -4,7 +4,7 @@ use crate::read::gstate::{DevColor, M, Space};
 use crate::read::interp::{Interp, PsErr, R, err, matrix_of};
 use crate::read::obj::{Obj, PDict};
 use crate::read::ops::gfx;
-use crate::read::pdf::{Image, ImgSpace};
+use crate::read::pdf::{Image, ImgSpace, Stencil};
 
 /// The most samples one image may hold.
 const MAX_SAMPLES: usize = 400_000_000;
@@ -79,9 +79,11 @@ fn dict_params(ip: &mut Interp, d: &PDict, comps: usize) -> R<Params> {
         _ => return err("typecheck"),
     };
     let multi = matches!(d.get_name(b"MultipleDataSources"), Some(Obj::Bool(true)));
-    let sources = match d.get_name(b"DataSource").ok_or(PsErr::Ps("typecheck"))? {
-        Obj::Array(a, false) if multi => a.items(),
-        o => vec![o],
+    // The mask of a masked image has no source of its own when its samples are with the image's.
+    let sources = match d.get_name(b"DataSource") {
+        Some(Obj::Array(a, false)) if multi => a.items(),
+        Some(o) => vec![o],
+        None => Vec::new(),
     };
     if multi && sources.len() < comps {
         return err("rangecheck");
@@ -184,8 +186,13 @@ fn to_8bit(data: Vec<u8>, bpc: usize) -> Vec<u8> {
 }
 
 fn paint(ip: &mut Interp, p: Params, space: Space) -> R {
+    let (data, dct) = samples(ip, &p, space.comps())?;
+    place(ip, p, space, data, dct, None)
+}
+
+/// Paint an image whose samples have been read, except where `mask` leaves the page as it is.
+fn place(ip: &mut Interp, p: Params, space: Space, data: Vec<u8>, dct: bool, mask: Option<Stencil>) -> R {
     let comps = space.comps();
-    let (data, dct) = samples(ip, &p, comps)?;
     if ip.limits.skip_images {
         ip.warnings.push("image".into());
         return Ok(());
@@ -212,8 +219,7 @@ fn paint(ip: &mut Interp, p: Params, space: Space) -> R {
         _ => None,
     };
     if let Some(space) = img_space {
-        let img =
-            Image { w: p.w as u32, h: p.h as u32, bpc: bpc as u8, space: Some(space), decode, data, dct, interpolate: p.interpolate, smask: None };
+        let img = Image { w: p.w as u32, h: p.h as u32, bpc: bpc as u8, space: Some(space), decode, data, dct, interpolate: p.interpolate, mask };
         return ip.out.image(&ip.gs.clip, &cm, img, None, ip.gs.overprint).map_err(PsErr::Fatal);
     }
     // Other spaces (Separation, DeviceN, Indexed over them, Lab): convert each pixel, through a
@@ -241,17 +247,8 @@ fn paint(ip: &mut Interp, p: Params, space: Space) -> R {
             push_color(&mut rgb, table.get(usize::from(*s)).copied().unwrap_or(DevColor::Gray(0.0)), cmyk);
         }
         let space = if cmyk { ImgSpace::Cmyk } else { ImgSpace::Rgb };
-        let img = Image {
-            w: p.w as u32,
-            h: p.h as u32,
-            bpc: 8,
-            space: Some(space),
-            decode: None,
-            data: rgb,
-            dct: false,
-            interpolate: p.interpolate,
-            smask: None,
-        };
+        let img =
+            Image { w: p.w as u32, h: p.h as u32, bpc: 8, space: Some(space), decode: None, data: rgb, dct: false, interpolate: p.interpolate, mask };
         return ip.out.image(&ip.gs.clip, &cm, img, None, ip.gs.overprint).map_err(PsErr::Fatal);
     }
     if p.w * p.h > 2_000_000 {
@@ -279,17 +276,8 @@ fn paint(ip: &mut Interp, p: Params, space: Space) -> R {
         push_color(&mut rgb, c, cmyk);
     }
     let space = if cmyk { ImgSpace::Cmyk } else { ImgSpace::Rgb };
-    let img = Image {
-        w: p.w as u32,
-        h: p.h as u32,
-        bpc: 8,
-        space: Some(space),
-        decode: None,
-        data: rgb,
-        dct: false,
-        interpolate: p.interpolate,
-        smask: None,
-    };
+    let img =
+        Image { w: p.w as u32, h: p.h as u32, bpc: 8, space: Some(space), decode: None, data: rgb, dct: false, interpolate: p.interpolate, mask };
     ip.out.image(&ip.gs.clip, &cm, img, None, ip.gs.overprint).map_err(PsErr::Fatal)
 }
 
@@ -305,10 +293,172 @@ fn push_color(out: &mut Vec<u8>, c: DevColor, cmyk: bool) {
     }
 }
 
+/// Sample `i` of a row, for samples of up to 16 bits.
+fn sample(row: &[u8], i: usize, bpc: usize) -> u32 {
+    let byte = |k: usize| row.get(k).copied().map_or(0, u32::from);
+    let bit = i * bpc;
+    let word = byte(bit / 8) << 16 | byte(bit / 8 + 1) << 8 | byte(bit / 8 + 2);
+    word >> (24 - bit % 8 - bpc) & ((1 << bpc) - 1)
+}
+
+/// The mask that leaves out the pixels of a w × h grid for which `out` is true.
+fn stencil(ip: &mut Interp, w: usize, h: usize, mut out: impl FnMut(usize, usize) -> bool) -> R<Stencil> {
+    let row = w.div_ceil(8);
+    ip.alloc(row.saturating_mul(h))?;
+    ip.charge_bytes(w.saturating_mul(h))?;
+    let mut bits = vec![0u8; row * h];
+    for (y, line) in bits.chunks_mut(row.max(1)).enumerate() {
+        for (x, byte) in line.iter_mut().enumerate() {
+            *byte = (0..8).fold(0, |b, k| b << 1 | u8::from(x * 8 + k < w && out(x * 8 + k, y)));
+        }
+    }
+    Ok(Stencil { w: w as u32, h: h as u32, bits })
+}
+
+/// The bytes of `h` rows of `n` samples each, and of one of the rows.
+fn row_bytes(n: usize, bpc: usize, h: usize) -> R<(usize, usize)> {
+    let row = n.checked_mul(bpc).ok_or(PsErr::Ps("limitcheck"))?.div_ceil(8);
+    let total = row.checked_mul(h).filter(|t| *t <= MAX_SAMPLES).ok_or(PsErr::Ps("limitcheck"))?;
+    Ok((total, row))
+}
+
+/// An ImageType 4 image: the pixels whose samples are all in the ranges of `MaskColor`, or are
+/// the one colour it gives, are not painted.
+fn color_key_image(ip: &mut Interp, d: &PDict, space: Space) -> R {
+    let comps = space.comps();
+    let p = dict_params(ip, d, comps)?;
+    if p.w == 0 || p.h == 0 {
+        return Ok(());
+    }
+    let key: Vec<f64> = match d.get_name(b"MaskColor") {
+        Some(Obj::Array(a, _)) => a.items().iter().filter_map(Obj::num).collect(),
+        _ => return err("typecheck"),
+    };
+    let ranges: Vec<(f64, f64)> = if key.len() == comps {
+        key.iter().map(|v| (*v, *v)).collect()
+    } else if key.len() == comps * 2 {
+        key.as_chunks::<2>().0.iter().map(|[lo, hi]| (*lo, *hi)).collect()
+    } else {
+        return err("rangecheck");
+    };
+    let (data, dct) = samples(ip, &p, comps)?;
+    if dct {
+        ip.warnings.push("the mask colour of a JPEG image is not used".into());
+        return place(ip, p, space, data, dct, None);
+    }
+    let (_, row) = row_bytes(p.w * comps, p.bpc, p.h)?;
+    let mask = stencil(ip, p.w, p.h, |x, y| {
+        let line = data.get(y * row..).unwrap_or_default();
+        ranges.iter().enumerate().all(|(c, (lo, hi))| (*lo..=*hi).contains(&f64::from(sample(line, x * comps + c, p.bpc))))
+    })?;
+    place(ip, p, space, data, dct, Some(mask))
+}
+
+/// An ImageType 3 image: `DataDict` is the image and `MaskDict` says which parts are painted.
+/// `InterleaveType` tells how their samples come: 1, a mask sample before each pixel; 2, rows of
+/// the mask before the rows they cover; 3, from sources of their own.
+fn masked_image(ip: &mut Interp, d: &PDict, space: Space) -> R {
+    let (Some(Obj::Dict(image)), Some(Obj::Dict(mask))) = (d.get_name(b"DataDict"), d.get_name(b"MaskDict")) else {
+        return err("typecheck");
+    };
+    let comps = space.comps();
+    let p = dict_params(ip, &image, comps)?;
+    let m = dict_params(ip, &mask, 1)?;
+    if [p.w, p.h, m.w, m.h].contains(&0) {
+        return Ok(());
+    }
+    // The samples of the image, whether they are a JPEG, and the samples of the mask with their
+    // size and depth.
+    let (data, dct, mask, (w, h, bpc)) = match d.get_name(b"InterleaveType").and_then(|o| o.num()) {
+        Some(1.0) => {
+            let (all, false) = samples(ip, &p, comps + 1)? else { return err("rangecheck") };
+            let (image, mask) = split_pixels(ip, &all, &p, comps)?;
+            (image, false, mask, (p.w, p.h, p.bpc))
+        }
+        Some(2.0) => {
+            let (image, mask) = split_rows(ip, &p, &m, comps)?;
+            (image, false, mask, (m.w, m.h, m.bpc))
+        }
+        Some(3.0) => {
+            let (mask, false) = samples(ip, &m, 1)? else { return err("rangecheck") };
+            let (image, dct) = samples(ip, &p, comps)?;
+            (image, dct, mask, (m.w, m.h, m.bpc))
+        }
+        _ => return err("rangecheck"),
+    };
+    // A sample that decodes to 1 is masked out.
+    let flipped = m.decode.as_ref().and_then(|d| d.first()).is_some_and(|v| *v > 0.5);
+    let (_, row) = row_bytes(w, bpc, h)?;
+    let half = 1 << (bpc - 1);
+    let mask = stencil(ip, w, h, |x, y| (sample(mask.get(y * row..).unwrap_or_default(), x, bpc) >= half) != flipped)?;
+    place(ip, p, space, data, dct, Some(mask))
+}
+
+/// The image and the mask of `data`, which has a mask sample before the samples of each pixel.
+fn split_pixels(ip: &mut Interp, data: &[u8], p: &Params, comps: usize) -> R<(Vec<u8>, Vec<u8>)> {
+    ip.alloc(data.len())?;
+    let (_, row) = row_bytes(p.w * (comps + 1), p.bpc, p.h)?;
+    let (_, image_row) = row_bytes(p.w * comps, p.bpc, p.h)?;
+    let (_, mask_row) = row_bytes(p.w, p.bpc, p.h)?;
+    let (mut image, mut mask) = (vec![0; image_row * p.h], vec![0; mask_row * p.h]);
+    let put = |out: &mut [u8], i: usize, v: u32| {
+        // Up to 16 bits, placed in the three bytes they can touch.
+        let bit = i * p.bpc;
+        let word = v << (24 - bit % 8 - p.bpc);
+        for (k, shift) in [(0, 16), (1, 8), (2, 0)] {
+            if let Some(b) = out.get_mut(bit / 8 + k) {
+                *b |= (word >> shift) as u8;
+            }
+        }
+    };
+    let lines = data.chunks(row.max(1)).zip(image.chunks_mut(image_row.max(1))).zip(mask.chunks_mut(mask_row.max(1)));
+    for ((line, image), mask) in lines {
+        for i in 0..p.w * (comps + 1) {
+            let v = sample(line, i, p.bpc);
+            match (i / (comps + 1), i % (comps + 1)) {
+                (x, 0) => put(mask, x, v),
+                (x, c) => put(image, x * comps + c - 1, v),
+            }
+        }
+    }
+    Ok((image, mask))
+}
+
+/// Read an image and its mask from the one source of the image, in turns: the rows of the mask
+/// for some rows of the image, then those. One of the heights is a multiple of the other.
+fn split_rows(ip: &mut Interp, p: &Params, m: &Params, comps: usize) -> R<(Vec<u8>, Vec<u8>)> {
+    let turns = p.h.min(m.h);
+    if !p.h.is_multiple_of(turns) || !m.h.is_multiple_of(turns) || !matches!((p.bpc, m.bpc), (1 | 2 | 4 | 8 | 12 | 16, 1 | 2 | 4 | 8)) {
+        return err("rangecheck");
+    }
+    let (image_total, _) = row_bytes(p.w.checked_mul(comps).ok_or(PsErr::Ps("limitcheck"))?, p.bpc, p.h)?;
+    let (mask_total, _) = row_bytes(m.w, m.bpc, m.h)?;
+    let need = image_total + mask_total;
+    ip.alloc(need.saturating_mul(2))?;
+    ip.charge_bytes(need)?;
+    let source = p.sources.first().cloned().ok_or(PsErr::Ps("typecheck"))?;
+    let (data, false) = read_source(ip, &source, need)? else { return err("rangecheck") };
+    let (mut image, mut mask) = (Vec::with_capacity(image_total), Vec::with_capacity(mask_total));
+    let first = mask_total / turns;
+    for turn in data.chunks(((mask_total + image_total) / turns).max(1)) {
+        let (a, b) = turn.split_at(first.min(turn.len()));
+        mask.extend_from_slice(a);
+        image.extend_from_slice(b);
+    }
+    Ok((image, mask))
+}
+
 pub fn image(ip: &mut Interp) -> R {
     if let Obj::Dict(d) = ip.top(0)?.clone() {
         ip.pop()?;
         let space = ip.gs.space.clone();
+        let kind = d.get_name(b"ImageType").and_then(|o| o.num());
+        if kind == Some(3.0) {
+            return masked_image(ip, &d, space);
+        }
+        if kind == Some(4.0) {
+            return color_key_image(ip, &d, space);
+        }
         let p = dict_params(ip, &d, space.comps())?;
         return paint(ip, p, space);
     }
@@ -369,6 +519,6 @@ pub fn imagemask(ip: &mut Interp) -> R {
     let paint = gfx::current_paint(ip)?;
     // PDF stencil masks paint 0 bits; polarity true paints the 1 bits.
     let decode = if polarity { Some(vec![1.0, 0.0]) } else { None };
-    let img = Image { w: p.w as u32, h: p.h as u32, bpc: 1, space: None, decode, data, dct: false, interpolate: false, smask: None };
+    let img = Image { w: p.w as u32, h: p.h as u32, bpc: 1, space: None, decode, data, dct: false, interpolate: false, mask: None };
     ip.out.image(&ip.gs.clip, &cm, img, Some(&paint.ink), paint.overprint).map_err(PsErr::Fatal)
 }
