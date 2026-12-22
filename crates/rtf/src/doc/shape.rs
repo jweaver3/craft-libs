@@ -349,7 +349,8 @@ impl Reader {
         if p.filled == Some(false) {
             look.fill = None;
         } else {
-            let transparency = p.opacity.map_or(0.0, |o| 1.0 - (o.clamp(0, 65_536) as f32 / 65_536.0));
+            // Percent, from an opacity in 65536ths.
+            let transparency = p.opacity.map_or(0.0, |o| 100.0 - o.clamp(0, 65_536) as f32 / 655.36);
             look.fill = Some(Fill::Solid { color: p.fill.unwrap_or(Rgb::WHITE), transparency });
         }
         look.line = if p.line == Some(false) {

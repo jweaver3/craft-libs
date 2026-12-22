@@ -81,6 +81,14 @@ fn text_box_column_controls_do_not_change_the_body_section() {
     }
 }
 
+/// `fillOpacity` is in 65536ths; the document has transparency in percent.
+#[test]
+fn a_see_through_shape_is_as_see_through_as_the_file_says() {
+    let quarter_left = TEXT_BOX.replace(r"{\sp{\sn fillColor}", r"{\sp{\sn fillOpacity}{\sv 16384}}{\sp{\sn fillColor}");
+    let d = import(quarter_left.as_bytes()).unwrap();
+    assert_eq!(shapes(&d)[0].3, Some(Fill::Solid { color: Rgb(232, 240, 250), transparency: 75.0 }));
+}
+
 #[test]
 fn an_arrow_in_a_shape_field_is_read_in_line() {
     // Word writes a shape in line with text as a SHAPE field whose result is the shape, then a
