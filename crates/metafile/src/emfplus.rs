@@ -292,7 +292,8 @@ impl Plus {
         }
     }
 
-    /// World units to device pixels before the canvas's own mapping.
+    /// World units to device pixels. The canvas's own mapping is the identity in a file's EMF+
+    /// records ([`Canvas::in_device_units`]).
     fn xf(&self) -> Xform {
         mul(self.world, [self.page, 0.0, 0.0, self.page, 0.0, 0.0])
     }

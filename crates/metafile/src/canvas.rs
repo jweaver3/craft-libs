@@ -544,6 +544,14 @@ impl Canvas {
         self.map.ve = size;
     }
 
+    /// Runs `draw` with logical units equal to device pixels, then puts the mapping back.
+    pub fn in_device_units(&mut self, draw: impl FnOnce(&mut Self)) {
+        let device = Mapping { px_mm: self.map.px_mm, ..Mapping::identity() };
+        let mapping = std::mem::replace(&mut self.map, device);
+        draw(self);
+        self.map = mapping;
+    }
+
     pub fn set_map_mode(&mut self, mode: u32) {
         self.map.mode = mode;
     }

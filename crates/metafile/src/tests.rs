@@ -1546,6 +1546,21 @@ fn emfplus_record_after_get_dc_in_one_comment_closes_the_plain_window() {
     assert_eq!(path_segs(&p.items[0]).1, Some([255, 0, 0, 255]));
 }
 
+/// LibreOffice mixes the two: plain records under a window mapping, and EMF+ polygons for what is
+/// half-transparent. The mapping is not for the EMF+ records, and still holds after them.
+#[test]
+fn the_window_mapping_leaves_emfplus_records_alone() {
+    let mapping = [erec(17, &h32(8)), erec(9, &cat(vec![e32(1000), e32(1000)])), erec(11, &cat(vec![e32(100), e32(100)]))].concat();
+    let gdi = || erec(43, &cat(vec![e32(200), e32(200), e32(800), e32(800)]));
+    let fill = prec(0x400A, 0x8000, &cat(vec![h32(0x6600_00FF), h32(1), f32s(&[20.0, 20.0, 60.0, 60.0])]));
+    let plus = plus_comment(&[prec(0x4004, 0, &[]), fill, prec(0x4004, 0, &[])]);
+    let p = parse(&emf(&[plus_comment(&[plus_header(false)]), mapping, gdi(), plus, gdi()], [0, 0, 100, 100], [0, 0, 2646, 2646])).unwrap();
+    let [first, half, last] = &p.items[..] else { panic!("{:?}", p.items) };
+    assert_eq!(rect_extent(first), rect_extent(last));
+    let ((ax, ay, bx, by), (cx, cy, dx, dy)) = (rect_extent(first), rect_extent(half));
+    assert!(close(ax, cx) && close(ay, cy) && close(bx, dx) && close(by, dy), "{first:?} {half:?}");
+}
+
 #[test]
 fn an_emf_without_an_emfplus_header_plays_its_plain_records() {
     let gdi = erec(43, &cat(vec![e32(0), e32(0), e32(9), e32(9)]));
