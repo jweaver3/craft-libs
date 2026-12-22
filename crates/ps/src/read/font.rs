@@ -2,6 +2,7 @@
 //! or BuildChar procedures; other font types advance by their widths (or an estimate) without
 //! drawing until their glyph programs are read.
 
+use crate::read::composite::Key2;
 use crate::read::gstate::M;
 use crate::read::interp::{Interp, PsErr, R, err, matrix_obj};
 use crate::read::obj::{Key, Obj, PArr, PDict, PStr, name};
@@ -331,11 +332,11 @@ fn actual_text(font: &PDict, bytes: &[u8]) -> Option<String> {
     bytes.iter().map(|code| standard_glyph_char(&glyph_name(font, *code)).map(|c| c.to_string())).collect()
 }
 
-/// A glyph's advance from the font's Metrics or CharStrings-free estimate, in glyph space.
-fn estimated_width(font: &PDict, code: u8) -> (f64, f64) {
-    let g = glyph_name(font, code);
+/// The advance of the glyph a code shows, from the font's Metrics or CharStrings-free estimate,
+/// in glyph space.
+fn estimated_width(font: &PDict, code: u8, glyph: &[u8]) -> (f64, f64) {
     if let Some(Obj::Dict(m)) = font.get_name(b"Metrics")
-        && let Some(v) = m.get(&Key::Name(name(&g)))
+        && let Some(v) = m.get(&Key::Name(name(glyph)))
     {
         match v {
             Obj::Array(a, _) if a.len >= 2 => {
@@ -352,8 +353,8 @@ fn estimated_width(font: &PDict, code: u8) -> (f64, f64) {
     (if code == b' ' { 0.25 } else { 0.5 } * em, 0.0)
 }
 
-/// A Type 1 glyph of `font` (cached), None for fonts without charstrings.
-fn outline(ip: &mut Interp, font: &PDict, code: u8) -> Option<std::rc::Rc<crate::read::type1::Glyph>> {
+/// The glyph of `font` with the name `g` (cached), None for fonts without charstrings.
+fn outline(ip: &mut Interp, font: &PDict, g: Vec<u8>) -> Option<std::rc::Rc<crate::read::type1::Glyph>> {
     if font.get_name(b"CraftPsSubstitute").is_some() {
         return None;
     }
@@ -361,7 +362,6 @@ fn outline(ip: &mut Interp, font: &PDict, code: u8) -> Option<std::rc::Rc<crate:
         Some(Obj::FontId(f)) => f,
         _ => 0,
     };
-    let g = glyph_name(font, code);
     if let Some(hit) = ip.glyphs.get(&(fid, g.clone())) {
         return Some(hit.clone());
     }
@@ -423,8 +423,27 @@ fn glyph_to_device(ip: &Interp, fm: &M, v: (f64, f64)) -> R<M> {
     Ok(M([1.0, 0.0, 0.0, 1.0, -v.0, -v.1]).then(fm).then(&M([1.0, 0.0, 0.0, 1.0, ux, uy])).then(&ip.gs.ctm))
 }
 
+/// The name of a glyph of a font that is not a CIDFont.
+fn name_of(font: &PDict, glyph: &Key2) -> Vec<u8> {
+    match glyph {
+        Key2::Name(name) => name.clone(),
+        Key2::Code(code) => glyph_name(font, *code),
+        Key2::Cid(_) => b".notdef".to_vec(),
+    }
+}
+
+/// The character code of a glyph, for a Type 3 font that draws by code: the first one the
+/// Encoding gives the glyph's name, or else gives `.notdef`.
+fn code_of(font: &PDict, glyph: &Key2) -> R<i64> {
+    if let Key2::Code(code) = glyph {
+        return Ok(i64::from(*code));
+    }
+    let find = |name: &[u8]| (0..=u8::MAX).find(|code| glyph_name(font, *code) == name);
+    find(&name_of(font, glyph)).or_else(|| find(b".notdef")).map(i64::from).ok_or(PsErr::Ps("invalidfont"))
+}
+
 /// Run one Type 3 glyph at the current point: its advance in glyph space.
-fn type3_glyph(ip: &mut Interp, font: &PDict, code: u8) -> R<(f64, f64)> {
+fn type3_glyph(ip: &mut Interp, font: &PDict, glyph: &Key2) -> R<(f64, f64)> {
     let (x, y) = ip.gs.cur.ok_or(PsErr::Ps("nocurrentpoint"))?;
     let fm = font_matrix(font);
     ip.gsave()?;
@@ -436,11 +455,11 @@ fn type3_glyph(ip: &mut Interp, font: &PDict, code: u8) -> R<(f64, f64)> {
         ip.gs.char_width = None;
         if let Some(bg) = font.get_name(b"BuildGlyph") {
             ip.push(Obj::Dict(font.clone()))?;
-            ip.push(Obj::lit(&glyph_name(font, code)))?;
+            ip.push(Obj::lit(&name_of(font, glyph)))?;
             ip.call(bg)?;
         } else if let Some(bc) = font.get_name(b"BuildChar") {
             ip.push(Obj::Dict(font.clone()))?;
-            ip.push(Obj::Int(i64::from(code)))?;
+            ip.push(Obj::Int(code_of(font, glyph)?))?;
             ip.call(bc)?;
         }
         Ok(ip.gs.char_width.unwrap_or((0.0, 0.0)))
@@ -459,15 +478,31 @@ fn show_glyphs(ip: &mut Interp, s: &[u8], draw: bool, replace: bool, per_char: &
         Some(f) => f,
         None => return err("invalidfont"),
     };
-    let vertical = crate::read::composite::vertical(ip, &font);
     // The list of glyphs is made first: at most one per byte.
     ip.alloc(s.len().saturating_mul(GLYPH_JOB_BYTES))?;
-    let jobs: Vec<(u32, PDict, M, crate::read::composite::Key2)> = if font.get_name(b"FontType").and_then(|o| o.num()) == Some(0.0) {
+    let jobs: Vec<GlyphJob> = if font.get_name(b"FontType").and_then(|o| o.num()) == Some(0.0) {
         crate::read::composite::decode(ip, &font, s)?
     } else {
         let fm = font_matrix(&font);
-        s.iter().map(|c| (u32::from(*c), font.clone(), fm, crate::read::composite::Key2::Code(*c))).collect()
+        s.iter().map(|c| (u32::from(*c), font.clone(), fm, Key2::Code(*c))).collect()
     };
+    show_jobs(ip, &font, jobs, draw, replace, per_char, text)
+}
+
+/// A glyph to show: its character code, its font, glyph space → text space, and which glyph.
+type GlyphJob = (u32, PDict, M, Key2);
+
+/// Show (or measure) glyphs of `font`, as [`show_glyphs`] does those of a string.
+fn show_jobs(
+    ip: &mut Interp,
+    font: &PDict,
+    jobs: Vec<GlyphJob>,
+    draw: bool,
+    replace: bool,
+    per_char: &mut PerGlyph<'_>,
+    text: Option<&str>,
+) -> R<(f64, f64)> {
+    let vertical = crate::read::composite::vertical(ip, font);
     // Glyph procedures can issue arbitrary paint and clip operations. The selected jobs, not
     // the composite font's family, determine whether this show can have a synthetic wrapper.
     let marked = text.filter(|_| !jobs.iter().any(|(_, leaf, _, _)| leaf.get_name(b"FontType").and_then(|v| v.num()) == Some(3.0)));
@@ -481,7 +516,7 @@ fn show_glyphs(ip: &mut Interp, s: &[u8], draw: bool, replace: bool, per_char: &
         for (i, (code, leaf, fm, key)) in jobs.into_iter().enumerate() {
             let type3 = leaf.get_name(b"FontType").and_then(|o| o.num()) == Some(3.0);
             let w = match key {
-                crate::read::composite::Key2::Code(c) if type3 => {
+                key @ (Key2::Code(_) | Key2::Name(_)) if type3 => {
                     // Type 3 glyph procedures paint immediately. Commit any earlier staged
                     // outlines first so their paint order remains the same as the input string.
                     let pending = std::mem::take(&mut text_paths);
@@ -492,26 +527,27 @@ fn show_glyphs(ip: &mut Interp, s: &[u8], draw: bool, replace: bool, per_char: &
                     }
                     ip.charge(GLYPH_STEPS)?;
                     if draw && ip.gs.cur.is_some() {
-                        type3_glyph(ip, &leaf, c)?
+                        type3_glyph(ip, &leaf, &key)?
                     } else {
                         let saved = ip.gs.nulldev;
                         ip.gs.nulldev = true;
                         if ip.gs.cur.is_none() {
                             ip.gs.cur = Some((0.0, 0.0));
                         }
-                        let w = type3_glyph(ip, &leaf, c);
+                        let w = type3_glyph(ip, &leaf, &key);
                         ip.gs.nulldev = saved;
                         w?
                     }
                 }
                 key => {
                     let cid = match key {
-                        crate::read::composite::Key2::Cid(cid) => Some(cid),
-                        crate::read::composite::Key2::Code(_) => None,
+                        Key2::Cid(cid) => Some(cid),
+                        Key2::Code(_) | Key2::Name(_) => None,
                     };
-                    let g = match key {
-                        crate::read::composite::Key2::Code(c) => outline(ip, &leaf, c),
-                        crate::read::composite::Key2::Cid(cid) => cid_outline(ip, &leaf, cid),
+                    let glyph = name_of(&leaf, &key);
+                    let g = match cid {
+                        Some(cid) => cid_outline(ip, &leaf, cid),
+                        None => outline(ip, &leaf, glyph.clone()),
                     };
                     // Empty outlines (usually spaces) still advance but need little work; their
                     // outline cache/decoder has already charged what it actually did.
@@ -555,13 +591,13 @@ fn show_glyphs(ip: &mut Interp, s: &[u8], draw: bool, replace: bool, per_char: &
                             }
                             match (vmetrics, leaf.get_name(b"Metrics"), key_code(code)) {
                                 (Some((w1, _)), _, _) => w1,
-                                (None, Some(_), Some(c)) => estimated_width(&leaf, c),
+                                (None, Some(_), Some(c)) => estimated_width(&leaf, c, &glyph),
                                 _ => g.width,
                             }
                         }
                         None => match vmetrics {
                             Some((w1, _)) => w1,
-                            None => estimated_width(&leaf, key_code(code).unwrap_or(0)),
+                            None => estimated_width(&leaf, key_code(code).unwrap_or(0), &glyph),
                         },
                     }
                 }
@@ -714,15 +750,25 @@ pub fn cshow(ip: &mut Interp) -> R {
 }
 
 pub fn glyphshow(ip: &mut Interp) -> R {
-    let _ = ip.pop()?;
-    // Advance by an average glyph.
+    let glyph = ip.pop()?;
     let font = ip.gs.font.clone().ok_or(PsErr::Ps("invalidfont"))?;
-    let (wx, wy) = font_matrix(&font).delta(500.0, 0.0);
-    if let Some((cx, cy)) = ip.gs.cur {
-        let (dx, dy) = ip.gs.ctm.delta(wx, wy);
-        ip.gs.cur = Some((cx + dx, cy + dy));
+    if font.get_name(b"FontType").and_then(|o| o.num()) == Some(0.0) {
+        return err("invalidfont");
     }
-    Ok(())
+    if ip.gs.cur.is_none() {
+        return err("nocurrentpoint");
+    }
+    // A CIDFont has numbers for its glyphs, other fonts have names.
+    let (key, text) = match (glyph, font.get_name(b"CIDFontType").is_some()) {
+        (Obj::Name(n, _), false) => (Key2::Name(n.to_vec()), standard_glyph_char(&n)),
+        (Obj::Int(cid), true) => (Key2::Cid(u32::try_from(cid).map_err(|_| PsErr::Ps("rangecheck"))?), None),
+        _ => return err("typecheck"),
+    };
+    let text = text.filter(|c| !ip.charpath && !c.is_whitespace()).map(String::from);
+    // The code only tells a space from the letters where a width has to be estimated.
+    let code = if matches!(&key, Key2::Name(n) if n == b"space") { u32::from(b' ') } else { 0 };
+    let job = (code, font.clone(), font_matrix(&font), key);
+    show_jobs(ip, &font, vec![job], true, false, &mut |_, _, _| Ok((0.0, 0.0)), text.as_deref()).map(|_| ())
 }
 
 pub fn stringwidth(ip: &mut Interp) -> R {

@@ -422,6 +422,8 @@ pub fn vertical_metrics(cidfont: &PDict, cid: u32, w0: f64, em: f64) -> ((f64, f
 pub enum Key2 {
     Code(u8),
     Cid(u32),
+    /// A glyph asked for by its name (`glyphshow`).
+    Name(Vec<u8>),
 }
 
 /// The glyphs of a string in a Type 0 font: (code, leaf font, glyph → text-space matrix, key).
