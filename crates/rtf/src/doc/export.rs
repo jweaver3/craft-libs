@@ -906,6 +906,11 @@ impl Writer {
             if rtl {
                 out.push_str("\\rtlrow\\taprtl");
             }
+            match t.extra.as_ref().and_then(|x| x.align) {
+                Some(Align::Center) => out.push_str("\\trqc"),
+                Some(Align::Right) => out.push_str("\\trqr"),
+                _ => {}
+            }
             if r < header_rows {
                 out.push_str("\\trhdr");
             }

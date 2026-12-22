@@ -4,6 +4,9 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-rtf: centred and right-aligned tables stay so
+- RTF import and export keep where a table is between the margins (`\trqc`, `\trqr`).
+
 ### craft-rtf, craft-flow: tables keep their style's look in RTF
 - RTF export writes the borders, shading, vertical alignment and text formatting that a table's style gives its cells. A styled table was saved as a plain grid.
 - Only rows set to repeat are saved as repeating header rows, and their text is no longer made bold.

@@ -491,7 +491,8 @@ pub struct FlowOpts {
     /// Paragraph formatting beyond the [`Para`] fields ([`Para::extra`]).
     pub paras: bool,
     /// Table cells get what the table and its style give them: borders, shading, vertical
-    /// alignment and text formatting. A table says which rows repeat ([`TableExtra::header_rows`]).
+    /// alignment and text formatting. A table says how it is aligned and which rows repeat
+    /// ([`TableExtra::align`], [`TableExtra::header_rows`]).
     pub table_styles: bool,
     /// Resolve table-cell paragraphs' vertical margins when keeping cell formatting.
     pub cell_paragraph_margins: bool,

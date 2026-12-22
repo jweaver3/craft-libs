@@ -106,6 +106,9 @@ pub(super) struct Reader {
     pub(super) row_rtl: bool,
     /// The table being read runs right to left (its first row does).
     pub(super) table_rtl: bool,
+    /// Where the row, and the table by its first row, is between the margins (`\trqc`, `\trqr`).
+    pub(super) row_align: Option<super::Align>,
+    pub(super) table_align: Option<super::Align>,
     pub(super) created: Option<(u32, u32, u32, u32, u32)>,
     pub(super) rule_pending: bool,
     // Notes and comments (only when the caller wants them).
@@ -157,6 +160,8 @@ impl Reader {
         std::mem::swap(&mut o.row_header, &mut self.row_header);
         std::mem::swap(&mut o.row_rtl, &mut self.row_rtl);
         std::mem::swap(&mut o.table_rtl, &mut self.table_rtl);
+        std::mem::swap(&mut o.row_align, &mut self.row_align);
+        std::mem::swap(&mut o.table_align, &mut self.table_align);
         std::mem::swap(&mut o.rule_pending, &mut self.rule_pending);
         std::mem::swap(&mut o.table_rights, &mut self.table_rights);
         o
@@ -632,6 +637,7 @@ impl Reader {
             rights.truncate(out.len());
             if self.table.is_empty() {
                 self.table_rtl = self.row_rtl;
+                self.table_align = self.row_align;
             }
             self.table.push(out);
             self.table_rights.push(rights);
@@ -651,7 +657,8 @@ impl Reader {
             let rights = std::mem::take(&mut self.table_rights);
             let widths = column_grid(&mut rows, &rights);
             // Word draws only the borders the cells name: no grid style, each cell its own.
-            let extra = std::mem::take(&mut self.table_rtl).then(|| Box::new(model::TableExtra { rtl: true, ..Default::default() }));
+            let (rtl, align) = (std::mem::take(&mut self.table_rtl), self.table_align.take());
+            let extra = (rtl || align.is_some()).then(|| Box::new(model::TableExtra { rtl, align, ..Default::default() }));
             self.body.push(FBlock::Table(FTable { rows, widths, borderless: true, extra, kept: None, wrap: None }));
         }
     }

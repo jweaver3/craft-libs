@@ -39,6 +39,19 @@ fn basic_reader() {
     assert!(matches!(&l.inlines[0], Inline::Text(_, f) if f.link.as_deref() == Some("http://a.b")));
 }
 
+/// A centred or right-aligned table stays so, and the table after it is its own.
+#[test]
+fn a_table_keeps_its_alignment() {
+    let row = |words: &str| format!(r"\trowd{words}\cellx2000\intbl a\cell\row\trowd\cellx2000\intbl b\cell\row\pard x\par ");
+    let rtf = format!(r"{{\rtf1\ansi {}{}{}{}}}", row(r"\trqc"), row(r"\trqr\taprtl"), row(r"\trql"), row(""));
+    let d = import(rtf.as_bytes()).unwrap();
+    for d in [&d, &import(export(&d).as_bytes()).unwrap()] {
+        let tables =
+            d.body.iter().filter_map(|b| if let Block::Table(t) = &**b { Some((t.props.align, t.props.bidi_visual, t.rows.len())) } else { None });
+        assert_eq!(tables.collect::<Vec<_>>(), [(Some(Align::Center), false, 2), (Some(Align::Right), true, 2), (None, false, 2), (None, false, 2)]);
+    }
+}
+
 /// A table looks as its style says, and only a row set to repeat does.
 #[test]
 fn a_tables_style_is_kept_and_only_repeating_rows_repeat() {

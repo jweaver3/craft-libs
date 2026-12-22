@@ -1493,11 +1493,14 @@ fn flow_table(doc: &Document, t: &Table, depth: usize, tracked: FlowOpts, links:
             rtl: t.props.bidi_visual,
         }
     });
-    // The others still get its direction (RTF's `\taprtl`), when it runs right to left, and the
-    // rows that repeat, when they ask.
-    let header_rows = if tracked.table_styles { header_rows } else { 0 };
+    // The others still get its direction (RTF's `\taprtl`), when it runs right to left, and its
+    // alignment and the rows that repeat, when they ask.
     let extra = extra.or_else(|| {
-        (t.props.bidi_visual || header_rows > 0).then(|| super::types::TableExtra { rtl: t.props.bidi_visual, header_rows, ..Default::default() })
+        let mut x = super::types::TableExtra { rtl: t.props.bidi_visual, ..Default::default() };
+        if tracked.table_styles {
+            (x.align, x.header_rows) = (t.props.align, header_rows);
+        }
+        (x != Default::default()).then_some(x)
     });
     // Kept whole for formats that ask for it: its header rows count even without the rest.
     let extra = extra.map(Box::new);

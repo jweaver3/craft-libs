@@ -204,6 +204,8 @@ pub(super) struct Output {
     pub(super) row_header: bool,
     pub(super) row_rtl: bool,
     pub(super) table_rtl: bool,
+    pub(super) row_align: Option<Align>,
+    pub(super) table_align: Option<Align>,
     pub(super) rule_pending: bool,
     pub(super) table_rights: Vec<Vec<i32>>,
 }
