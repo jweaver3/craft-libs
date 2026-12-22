@@ -379,9 +379,14 @@ impl Time {
             let s = format!("{:02}{:02}{:02}{:02}{:02}{:02}Z", self.year % 100, self.month, self.day, self.hour, self.minute, self.second);
             tlv(tag::UTC_TIME, s.as_bytes())
         } else {
-            let s = format!("{:04}{:02}{:02}{:02}{:02}{:02}Z", self.year, self.month, self.day, self.hour, self.minute, self.second);
-            tlv(tag::GENERALIZED_TIME, s.as_bytes())
+            self.encode_generalized()
         }
+    }
+
+    /// GeneralizedTime whatever the year, for the fields that take nothing else.
+    pub(crate) fn encode_generalized(&self) -> Vec<u8> {
+        let s = format!("{:04}{:02}{:02}{:02}{:02}{:02}Z", self.year, self.month, self.day, self.hour, self.minute, self.second);
+        tlv(tag::GENERALIZED_TIME, s.as_bytes())
     }
 }
 
