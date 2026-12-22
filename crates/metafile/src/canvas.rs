@@ -842,6 +842,10 @@ impl Canvas {
         if self.arc_clockwise { (e, s) } else { (s, e) }
     }
 
+    pub fn arcs_run_clockwise(&self) -> bool {
+        self.arc_clockwise
+    }
+
     /// OFFSETWINDOWORG and OFFSETVIEWPORTORG (WMF): the window or viewport origin moved by `d`.
     pub fn offset_org(&mut self, window: bool, d: P) {
         let o = if window { &mut self.map.wo } else { &mut self.map.vo };
@@ -1107,12 +1111,17 @@ impl Canvas {
 
     /// Lines from the current point through `pts` (POLYLINETO), or a polyline from the current point.
     pub fn line_chain(&mut self, pts: &[P], fill: bool, stroke: bool) {
+        self.run_on(pts.iter().map(|p| Op::L(*p)).collect(), fill, stroke);
+    }
+
+    /// Lines and curves from the current point, which moves to their end.
+    pub fn run_on(&mut self, run: Vec<Op>, fill: bool, stroke: bool) {
         // Inside an open bracket the path already ends at the current point, so no MoveTo is needed.
         let mut ops = if self.in_path && !self.path.is_empty() { Vec::new() } else { self.start_figure() };
-        ops.extend(pts.iter().map(|p| Op::L(*p)));
-        if let Some(last) = pts.last() {
-            self.pos = *last;
+        if let Some(Op::M(end) | Op::L(end) | Op::C(_, _, end)) = run.last() {
+            self.pos = *end;
         }
+        ops.extend(run);
         self.shape(ops, fill, stroke);
     }
 

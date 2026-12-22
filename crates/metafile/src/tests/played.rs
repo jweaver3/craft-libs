@@ -92,9 +92,9 @@ fn hand_built_emf_plays_like_gdi() {
         (37, le(&[0x8000_0008u32 as i32])),
         // A rectangle of 10 x 5 mm at (10, 10) mm.
         (43, le(&[1000, 1000, 2000, 1500])),
-        // A record nobody knows, and one of a kind not read (ANGLEARC).
+        // A record nobody knows, and one of a kind not read (SETPIXELV).
         (9999, le(&[1, 2])),
-        (41, le(&[0, 0, 10, 0, 0])),
+        (15, le(&[0, 0, 0])),
         // Clip to a rectangle; a black pen draws two lines one after the other.
         (30, le(&[0, 0, 1500, 1500])),
         (37, le(&[0x8000_0007u32 as i32])),

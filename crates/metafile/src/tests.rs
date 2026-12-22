@@ -1467,6 +1467,55 @@ fn wmf_intersect_clip_rect_limits_later_records() {
     assert_eq!(item_region(&p.items[0]), Some(&[[10.0, 5.0, 40.0, 30.0]][..]));
 }
 
+/// The items of an EMF whose picture is the square 0..100, one unit per device pixel.
+fn in_square(recs: &[Vec<u8>]) -> Vec<Item> {
+    let square = erec(43, &cat(vec![e32(0), e32(0), e32(100), e32(100)]));
+    parse(&emf(&[&[square], recs].concat(), [0; 4], [0; 4])).unwrap().items.split_off(1)
+}
+
+/// Where each piece of a path ends.
+fn piece_ends(item: &Item) -> Vec<(f32, f32)> {
+    let end = |s: &Seg| match *s {
+        Seg::Move(x, y) | Seg::Line(x, y) | Seg::Cubic(_, _, _, _, x, y) => Some((x.round(), y.round())),
+        Seg::Close => None,
+    };
+    path_segs(item).0.iter().filter_map(end).collect()
+}
+
+/// ARCTO and ANGLEARC draw a line from the current point to the arc, and drawing goes on from the
+/// arc's end.
+#[test]
+fn emf_arcs_join_the_current_point() {
+    let at = |typ: u32, x: i32, y: i32| erec(typ, &cat(vec![e32(x), e32(y)]));
+    let after = |arc: Vec<u8>| {
+        let items = in_square(&[at(27, 0, 0), arc, at(54, 0, 100)]);
+        assert_eq!(items.len(), 2);
+        (piece_ends(&items[0]), piece_ends(&items[1]))
+    };
+    // From the right of the circle to its top.
+    let arc_to = erec(55, &cat([10, 10, 90, 90, 100, 50, 50, 0].map(e32).to_vec()));
+    let short = (vec![(0.0, 0.0), (90.0, 50.0), (50.0, 10.0)], vec![(50.0, 10.0), (0.0, 100.0)]);
+    assert_eq!(after(arc_to.clone()), short);
+    // Clockwise it goes the long way round.
+    let items = in_square(&[erec(57, &h32(2)), at(27, 0, 0), arc_to]);
+    assert_eq!(piece_ends(&items[0]), [(0.0, 0.0), (90.0, 50.0), (50.0, 90.0), (10.0, 50.0), (50.0, 10.0)]);
+    let angle = |start: f32, sweep: f32| erec(41, &cat(vec![e32(50), e32(50), h32(40), f32s(&[start, sweep])]));
+    assert_eq!(after(angle(0.0, 90.0)), short);
+    // Many turns end where the last one does.
+    let (drawn, next) = after(angle(0.0, 360.0 * 1000.0 + 90.0));
+    assert!(drawn.len() < 12 && next == short.1, "{drawn:?} {next:?}");
+    assert!(in_square(&[angle(f32::NAN, 90.0), angle(0.0, f32::INFINITY)]).is_empty());
+}
+
+#[test]
+fn an_emf_arc_continues_the_figure_of_a_path() {
+    let at = |typ: u32, x: i32, y: i32| erec(typ, &cat(vec![e32(x), e32(y)]));
+    let arc_to = erec(55, &cat([10, 10, 90, 90, 100, 50, 50, 0].map(e32).to_vec()));
+    let items = in_square(&[erec(59, &[]), at(27, 50, 50), arc_to, erec(61, &[]), erec(60, &[]), erec(62, &[0; 16])]);
+    assert_eq!(items.len(), 1);
+    assert_eq!(piece_ends(&items[0]), [(50.0, 50.0), (90.0, 50.0), (50.0, 10.0)]);
+}
+
 // ---- EMF+ ----
 
 fn f32s(v: &[f32]) -> Vec<u8> {
