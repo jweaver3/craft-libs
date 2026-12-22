@@ -3,7 +3,7 @@
 
 use super::*;
 use craft_wordmodel::fill::Fill;
-use craft_wordmodel::para::{Anchor, FloatAlign, ShapeKind, Wrap};
+use craft_wordmodel::para::{Anchor, FloatAlign, ShapeKind, Wrap, WrapText};
 
 /// The document's shapes, in order: kind, size, fill, outline, placement and text.
 /// (kind, width, height, fill, line colour, float, text) of each shape.
@@ -163,17 +163,98 @@ fn a_shape_behind_text_is_placed_on_the_page() {
 
 #[test]
 fn a_picture_shape_keeps_one_picture() {
-    // Shape type 75 (a picture frame) stays on its `\shprslt` copy: its `pib` picture isn't
-    // read a second time.
+    // Shape type 75 (a picture frame) has its picture in `pib` and a copy in `\shprslt`.
     let png = "89504e470d0a1a0a0000000d4948445200000001000000010806000000";
     let rtf = format!(
         r"{{\rtf1\ansi {{\shp{{\*\shpinst\shpleft0\shptop0\shpright1440\shpbottom1440\shpbxcolumn\shpbypara\shpwr2
-{{\sp{{\sn shapeType}}{{\sv 75}}}}{{\sp{{\sn pib}}{{\sv {{\pict\pngblip\picwgoal1440\pichgoal1440 {png}}}}}}}}}}}
+{{\sp{{\sn shapeType}}{{\sv 75}}}}{{\sp{{\sn pib}}{{\sv {{\pict\pngblip\picwgoal1440\pichgoal1440 {png}}}}}}}}}
 {{\shprslt\par\pard{{\pict\pngblip\picwgoal1440\pichgoal1440 {png}}}\par}}}}Text\par}}"
     );
     let d = import(rtf.as_bytes()).unwrap();
     assert!(shapes(&d).is_empty());
     assert_eq!(images(&d), 1);
+    // The copy is the only picture when the frame's own can't be read.
+    let d = import(rtf.replacen("\\pngblip", "\\macpict", 1).as_bytes()).unwrap();
+    assert_eq!(images(&d), 1);
+}
+
+/// LibreOffice writes a floating picture as a picture frame without a `\shprslt` copy.
+#[test]
+fn a_floating_picture_keeps_its_place_and_size() {
+    let png = "89504e470d0a1a0a0000000d4948445200000001000000010806000000";
+    let frame = |words: &str, props: &str| {
+        format!(
+            r"{{\rtf1\ansi Before {{\shp{{\*\shpinst\shpleft1134\shptop283\shpright2835\shpbottom1417\shpbypara\shpbxcolumn{words}{{\sp{{\sn shapeType}}{{\sv 75}}}}{props}{{\sp{{\sn pib}}{{\sv {{\pict\picscalex189\picscaley189\picwgoal900\pichgoal600\pngblip {png}}}}}}}}}}}after\par}}"
+        )
+    };
+    let read = |rtf: String| {
+        let d = import(rtf.as_bytes()).unwrap();
+        assert_eq!(d.body[0].as_para().unwrap().plain_text(), "Before after");
+        placed(&d)
+    };
+    let (w, h, float) = read(frame(r"\shpwr2\shpwrk1", ""));
+    assert_eq!((w, h), (1701.0 / 20.0, 1134.0 / 20.0));
+    assert_eq!((float.wrap, float.wrap_text), (Wrap::Square, WrapText::Left));
+    assert_eq!((float.h_rel, float.v_rel, float.x, float.y), (Anchor::Column, Anchor::Paragraph, 1134.0 / 20.0, 283.0 / 20.0));
+    let (.., float) = read(frame(r"\shpwr3\shpfblwtxt1", r"{\sp{\sn posh}{\sv 3}}"));
+    assert_eq!((float.wrap, float.h_align), (Wrap::BehindText, Some(FloatAlign::End)));
+    let (.., float) = read(frame("", r"{\sp{\sn fPseudoInline}{\sv 1}}"));
+    assert_eq!(float.wrap, Wrap::Inline);
+}
+
+/// The size and place of the only picture of `d`.
+fn placed(d: &Document) -> (f32, f32, craft_wordmodel::para::Float) {
+    let objects: Vec<&InlineObject> = d.body.iter().filter_map(|b| b.as_para()).flat_map(|p| &p.objects).collect();
+    match &objects[..] {
+        [InlineObject::Image { w, h, float, .. }] => (*w, *h, float.clone()),
+        o => panic!("{o:?}"),
+    }
+}
+
+#[test]
+fn a_floating_picture_is_saved_with_its_place() {
+    let start =
+        import(br"{\rtf1\ansi Before {\pict\pngblip\picwgoal1440\pichgoal720 89504e470d0a1a0a0000000d4948445200000001000000010806000000} after\par}")
+            .unwrap();
+    let saved = |float: craft_wordmodel::para::Float| {
+        let mut d = start.clone();
+        let craft_wordmodel::Block::Para(p) = std::sync::Arc::make_mut(&mut d.body[0]) else { panic!() };
+        let InlineObject::Image { float: f, .. } = p.objects.first_mut().unwrap() else { panic!() };
+        *f = float;
+        export(&d)
+    };
+    let float = craft_wordmodel::para::Float {
+        wrap: Wrap::Tight,
+        wrap_text: WrapText::Right,
+        h_rel: Anchor::Character,
+        v_rel: Anchor::Margin,
+        x: 90.0,
+        y: -18.0,
+        dist: 9.0,
+        dist_bottom: 4.5,
+        rot: 30.0,
+        flip_v: true,
+        ..Default::default()
+    };
+    let aligned = craft_wordmodel::para::Float {
+        wrap: Wrap::BehindText,
+        h_rel: Anchor::Page,
+        v_rel: Anchor::Line,
+        h_align: Some(FloatAlign::Outside),
+        v_align: Some(FloatAlign::Center),
+        ..Default::default()
+    };
+    for f in [float.clone(), aligned] {
+        let d = import(saved(f.clone()).as_bytes()).unwrap();
+        assert_eq!(placed(&d), (72.0, 36.0, f));
+        assert_eq!(d.body[0].as_para().unwrap().plain_text(), "Before  after");
+    }
+    // A place RTF has no word for, and no place at all: in line, as the text is.
+    for f in [craft_wordmodel::para::Float { h_rel: Anchor::RightMargin, ..float }, Default::default()] {
+        let rtf = saved(f);
+        assert!(!rtf.contains("\\shp"), "{rtf}");
+        assert_eq!(placed(&import(rtf.as_bytes()).unwrap()).2.wrap, Wrap::Inline);
+    }
 }
 
 #[test]
