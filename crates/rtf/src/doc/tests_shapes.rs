@@ -3,7 +3,7 @@
 
 use super::*;
 use craft_wordmodel::fill::Fill;
-use craft_wordmodel::para::{Anchor, FloatAlign, ShapeKind, Wrap};
+use craft_wordmodel::para::{Anchor, FloatAlign, ShapeKind, Wrap, WrapText};
 
 /// The document's shapes, in order: kind, size, fill, outline, placement and text.
 /// (kind, width, height, fill, line colour, float, text) of each shape.
@@ -163,17 +163,162 @@ fn a_shape_behind_text_is_placed_on_the_page() {
 
 #[test]
 fn a_picture_shape_keeps_one_picture() {
-    // Shape type 75 (a picture frame) stays on its `\shprslt` copy: its `pib` picture isn't
-    // read a second time.
+    // Shape type 75 (a picture frame) has its picture in `pib` and a copy in `\shprslt`.
     let png = "89504e470d0a1a0a0000000d4948445200000001000000010806000000";
     let rtf = format!(
         r"{{\rtf1\ansi {{\shp{{\*\shpinst\shpleft0\shptop0\shpright1440\shpbottom1440\shpbxcolumn\shpbypara\shpwr2
-{{\sp{{\sn shapeType}}{{\sv 75}}}}{{\sp{{\sn pib}}{{\sv {{\pict\pngblip\picwgoal1440\pichgoal1440 {png}}}}}}}}}}}
+{{\sp{{\sn shapeType}}{{\sv 75}}}}{{\sp{{\sn pib}}{{\sv {{\pict\pngblip\picwgoal1440\pichgoal1440 {png}}}}}}}}}
 {{\shprslt\par\pard{{\pict\pngblip\picwgoal1440\pichgoal1440 {png}}}\par}}}}Text\par}}"
     );
     let d = import(rtf.as_bytes()).unwrap();
     assert!(shapes(&d).is_empty());
     assert_eq!(images(&d), 1);
+    // The copy is the only picture when the frame's own can't be read.
+    let d = import(rtf.replacen("\\pngblip", "\\macpict", 1).as_bytes()).unwrap();
+    assert_eq!(images(&d), 1);
+}
+
+/// LibreOffice writes a floating picture as a picture frame without a `\shprslt` copy.
+#[test]
+fn a_floating_picture_keeps_its_place_and_size() {
+    let png = "89504e470d0a1a0a0000000d4948445200000001000000010806000000";
+    let frame = |words: &str, props: &str| {
+        format!(
+            r"{{\rtf1\ansi Before {{\shp{{\*\shpinst\shpleft1134\shptop283\shpright2835\shpbottom1417\shpbypara\shpbxcolumn{words}{{\sp{{\sn shapeType}}{{\sv 75}}}}{props}{{\sp{{\sn pib}}{{\sv {{\pict\picscalex189\picscaley189\picwgoal900\pichgoal600\pngblip {png}}}}}}}}}}}after\par}}"
+        )
+    };
+    let read = |rtf: String| {
+        let d = import(rtf.as_bytes()).unwrap();
+        assert_eq!(d.body[0].as_para().unwrap().plain_text(), "Before after");
+        placed(&d)
+    };
+    let (w, h, float) = read(frame(r"\shpwr2\shpwrk1", ""));
+    assert_eq!((w, h), (1701.0 / 20.0, 1134.0 / 20.0));
+    assert_eq!((float.wrap, float.wrap_text), (Wrap::Square, WrapText::Left));
+    assert_eq!((float.h_rel, float.v_rel, float.x, float.y), (Anchor::Column, Anchor::Paragraph, 1134.0 / 20.0, 283.0 / 20.0));
+    let (.., float) = read(frame(r"\shpwr3\shpfblwtxt1", r"{\sp{\sn posh}{\sv 3}}"));
+    assert_eq!((float.wrap, float.h_align), (Wrap::BehindText, Some(FloatAlign::End)));
+    let (.., float) = read(frame("", r"{\sp{\sn fPseudoInline}{\sv 1}}"));
+    assert_eq!(float.wrap, Wrap::Inline);
+}
+
+/// The size and place of the only picture of `d`.
+fn placed(d: &Document) -> (f32, f32, craft_wordmodel::para::Float) {
+    let objects: Vec<&InlineObject> = d.body.iter().filter_map(|b| b.as_para()).flat_map(|p| &p.objects).collect();
+    match &objects[..] {
+        [InlineObject::Image { w, h, float, .. }] => (*w, *h, float.clone()),
+        o => panic!("{o:?}"),
+    }
+}
+
+#[test]
+fn a_floating_picture_is_saved_with_its_place() {
+    let start =
+        import(br"{\rtf1\ansi Before {\pict\pngblip\picwgoal1440\pichgoal720 89504e470d0a1a0a0000000d4948445200000001000000010806000000} after\par}")
+            .unwrap();
+    let saved = |float: craft_wordmodel::para::Float| {
+        let mut d = start.clone();
+        let craft_wordmodel::Block::Para(p) = std::sync::Arc::make_mut(&mut d.body[0]) else { panic!() };
+        let InlineObject::Image { float: f, .. } = p.objects.first_mut().unwrap() else { panic!() };
+        *f = float;
+        export(&d)
+    };
+    let float = craft_wordmodel::para::Float {
+        wrap: Wrap::Tight,
+        wrap_text: WrapText::Right,
+        h_rel: Anchor::Character,
+        v_rel: Anchor::Margin,
+        x: 90.0,
+        y: -18.0,
+        dist: 9.0,
+        dist_bottom: 4.5,
+        rot: 30.0,
+        flip_v: true,
+        ..Default::default()
+    };
+    let aligned = craft_wordmodel::para::Float {
+        wrap: Wrap::BehindText,
+        h_rel: Anchor::Page,
+        v_rel: Anchor::Line,
+        h_align: Some(FloatAlign::Outside),
+        v_align: Some(FloatAlign::Center),
+        ..Default::default()
+    };
+    for f in [float.clone(), aligned] {
+        let d = import(saved(f.clone()).as_bytes()).unwrap();
+        assert_eq!(placed(&d), (72.0, 36.0, f));
+        assert_eq!(d.body[0].as_para().unwrap().plain_text(), "Before  after");
+    }
+    // A place RTF has no word for, and no place at all: in line, as the text is.
+    for f in [craft_wordmodel::para::Float { h_rel: Anchor::RightMargin, ..float }, Default::default()] {
+        let rtf = saved(f);
+        assert!(!rtf.contains("\\shp"), "{rtf}");
+        assert_eq!(placed(&import(rtf.as_bytes()).unwrap()).2.wrap, Wrap::Inline);
+    }
+}
+
+/// Shapes and text boxes are saved: what they are, where they are, how they look and their text.
+#[test]
+fn text_boxes_and_shapes_are_saved() {
+    let shape = |place: &str, shape_type: u8, props: &str, text: &str| {
+        let sp = |name: &str, value: &str| format!(r"{{\sp{{\sn {name}}}{{\sv {value}}}}}");
+        let props: String = props.split(' ').filter_map(|p| p.split_once('=')).map(|(n, v)| sp(n, v)).collect();
+        let text = if text.is_empty() { String::new() } else { format!(r"{{\shptxt {text}}}") };
+        let shape_type = sp("shapeType", &shape_type.to_string());
+        format!(r"{{\shp{{\*\shpinst\shpleft-200\shptop400\shpright5000\shpbottom1800{place}{shape_type}{props}{text}}}}}")
+    };
+    let page = r"\shpbxpage\shpbxignore\shpbypage\shpbyignore\shpwr2\shpwrk1";
+    let text = r"\pard\plain One {\b two}\par \pard\plain\qc Three\par";
+    let look = "posrelh=1 posrelv=1 posh=3 rotation=1966080 fFlipV=1 fillColor=16445672 lineColor=255 lineWidth=25400 dxTextLeft=0 fFitShapeToText=1";
+    let rtf = format!(
+        r"{{\rtf1\ansi{{\stylesheet{{\s1\b\fs40 heading 1;}}}}\pard\s1\b\fs40 Title {}{} end\par\pard\plain {}{}after\par}}",
+        shape(page, 202, look, text),
+        shape(page, 12, "fLine=0 fFilled=0", ""),
+        shape(r"\shpwr3\shpfblwtxt1", 3, "posrelh=0 posrelv=3 dxWrapDistLeft=0 dyWrapDistTop=25400", r"\pard\plain Round\par"),
+        shape(r"\shpwr3", 1, "fPseudoInline=1", r"\pard\plain In line\par"),
+    );
+    let d = import(rtf.as_bytes()).unwrap();
+    let saved = export(&d);
+    let again = import(saved.as_bytes()).unwrap();
+    let (a, b) = (shapes(&d), shapes(&again));
+    assert_eq!(a.iter().map(|s| s.0).collect::<Vec<_>>(), [ShapeKind::TextBox, ShapeKind::Star, ShapeKind::Ellipse, ShapeKind::Rectangle]);
+    assert_eq!(a.iter().map(|s| s.6.as_str()).collect::<Vec<_>>(), ["One two\nThree", "", "Round", "In line"]);
+    assert_eq!(a, b, "{saved}");
+    let objects = |d: &Document| -> Vec<InlineObject> { d.body.iter().filter_map(|b| b.as_para()).flat_map(|p| p.objects.clone()).collect() };
+    let widths = |d: &Document| -> Vec<f32> {
+        objects(d).iter().filter_map(|o| if let InlineObject::Shape { stroke_width, .. } = o { Some(*stroke_width) } else { None }).collect()
+    };
+    assert_eq!(widths(&d), widths(&again));
+    let bodies = |d: &Document| d.parts.values().map(|p| (p.body.auto_fit, p.body.insets_pt())).collect::<Vec<_>>();
+    assert_eq!(bodies(&d), bodies(&again));
+    // The formatting of the box's text, and of the heading's after the box.
+    for d in [&d, &again] {
+        let box_text = d.parts.values().filter_map(|p| p.blocks.first()?.as_para()).find(|p| p.text.starts_with("One")).unwrap();
+        assert_eq!(box_text.props_at(4).bold, None);
+        assert_eq!(box_text.props_at(7).bold, Some(true));
+    }
+    assert_eq!(parse(saved.as_bytes()).unwrap().blocks.len(), parse(rtf.as_bytes()).unwrap().blocks.len());
+}
+
+/// A shape RTF has no type for is saved as a text box when it has text, and one placed by an area
+/// RTF has no name for goes in line.
+#[test]
+fn a_shape_without_an_rtf_type_or_place_keeps_its_text() {
+    let mut d = import(TEXT_BOX.as_bytes()).unwrap();
+    for b in &mut d.body {
+        if let craft_wordmodel::Block::Para(p) = std::sync::Arc::make_mut(b) {
+            for o in &mut p.objects {
+                if let InlineObject::Shape { kind, float, .. } = o {
+                    *kind = ShapeKind::Frame;
+                    float.h_rel = Anchor::RightMargin;
+                }
+            }
+        }
+    }
+    let again = import(export(&d).as_bytes()).unwrap();
+    let s = shapes(&again);
+    assert_eq!(s.len(), 1, "{s:?}");
+    assert_eq!((s[0].0, s[0].5.wrap, s[0].6.as_str()), (ShapeKind::TextBox, Wrap::Inline, "Boxed note"));
 }
 
 #[test]

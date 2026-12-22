@@ -4,6 +4,15 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-rtf, craft-flow: text boxes and shapes are saved as RTF
+- RTF export writes text boxes and drawing shapes with their text, place, wrapping, fill and outline. They were left out, with the text in them. Lines, connectors, groups and drawings without text are still left out.
+- Stars, hearts and the flowchart "or" shape are read from RTF.
+- `FlowOpts::shapes` puts text boxes and shapes in the flow without the other objects that `boxes` adds.
+
+### craft-rtf: floating pictures are read and written
+- A picture in a picture frame (`\shp` with a `pib`) is read with its place, size and text wrapping. LibreOffice writes floating pictures only this way, and they were left out; Word's came in line with the text, from the copy it adds for older readers.
+- A floating picture is saved in such a frame too, with an inline copy for readers without shapes. It was saved in line. A picture placed by a page margin area, such as the right margin, still is.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
