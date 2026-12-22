@@ -485,6 +485,9 @@ pub struct FlowOpts {
     pub comments: bool,
     /// Text boxes and drawing shapes as [`Inline::Shape`] (otherwise left out).
     pub boxes: bool,
+    /// Text boxes and drawing shapes as [`Inline::Shape`] and [`Inline::Group`], without the other
+    /// objects that `boxes` keeps (charts, diagrams, form controls).
+    pub shapes: bool,
     /// Character formatting beyond the [`Fmt`] fields ([`Fmt::extra`]), hidden text kept (as
     /// hidden), and a monospaced font by its name rather than as code.
     pub chars: bool,

@@ -671,6 +671,9 @@ impl Writer {
             match i {
                 Inline::Text(t, f) => self.run(t, f, out),
                 Inline::Image(img) => self.picture(img, out),
+                Inline::Shape { kind, w, h, float, blocks, look, .. } => {
+                    self.shape(*kind, (*w, *h), float.as_deref(), blocks, look, out);
+                }
                 Inline::Anchor(a) => {
                     let a = esc(a);
                     out.push_str(&format!("{{\\*\\bkmkstart {a}}}{{\\*\\bkmkend {a}}}"));
@@ -686,7 +689,6 @@ impl Writer {
                 | Inline::Note { .. }
                 | Inline::Comment { .. }
                 | Inline::CommentEnd(_)
-                | Inline::Shape { .. }
                 | Inline::Group { .. }
                 | Inline::FieldStart(_)
                 | Inline::FieldEnd
@@ -817,7 +819,7 @@ impl Writer {
         out
     }
 
-    fn blocks(&mut self, blocks: &[FBlock], intbl: bool, last_end: &str, out: &mut String, depth: usize) {
+    pub(super) fn blocks(&mut self, blocks: &[FBlock], intbl: bool, last_end: &str, out: &mut String, depth: usize) {
         let mut counter = model::ListCounter::default();
         let mut cur_list: Option<usize> = None;
         let mut top_ordered = false;
@@ -1016,7 +1018,7 @@ pub fn export_with_generator(doc: &Document, generator: &str) -> String {
     });
     let doc = shown.as_ref().unwrap_or(doc);
     // `chars` keeps hidden text (`\v`) in the run's extra properties for the writer.
-    let flow = model::from_doc_with(doc, model::FlowOpts { tracked: true, chars: true, ..Default::default() });
+    let flow = model::from_doc_with(doc, model::FlowOpts { tracked: true, chars: true, shapes: true, ..Default::default() });
     let base_font = doc.styles.default_chr.font.clone().unwrap_or_else(|| craft_wordmodel::styles::BODY_FONT.to_string());
     let mut w = Writer {
         styles: doc.styles.clone(),

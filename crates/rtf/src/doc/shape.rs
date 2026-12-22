@@ -93,10 +93,13 @@ fn kind(shape_type: i64) -> Option<ShapeKind> {
         4 => ShapeKind::Diamond,
         5 => ShapeKind::Triangle,
         6 => ShapeKind::RightTriangle,
+        12 => ShapeKind::Star,
         13 => ShapeKind::Arrow,
         66 => ShapeKind::ArrowLeft,
         67 => ShapeKind::ArrowDown,
         68 => ShapeKind::ArrowUp,
+        74 => ShapeKind::Heart,
+        124 => ShapeKind::FlowchartOr,
         202 => ShapeKind::TextBox,
         _ => return None,
     })

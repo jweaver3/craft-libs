@@ -257,6 +257,70 @@ fn a_floating_picture_is_saved_with_its_place() {
     }
 }
 
+/// Shapes and text boxes are saved: what they are, where they are, how they look and their text.
+#[test]
+fn text_boxes_and_shapes_are_saved() {
+    let shape = |place: &str, shape_type: u8, props: &str, text: &str| {
+        let sp = |name: &str, value: &str| format!(r"{{\sp{{\sn {name}}}{{\sv {value}}}}}");
+        let props: String = props.split(' ').filter_map(|p| p.split_once('=')).map(|(n, v)| sp(n, v)).collect();
+        let text = if text.is_empty() { String::new() } else { format!(r"{{\shptxt {text}}}") };
+        let shape_type = sp("shapeType", &shape_type.to_string());
+        format!(r"{{\shp{{\*\shpinst\shpleft-200\shptop400\shpright5000\shpbottom1800{place}{shape_type}{props}{text}}}}}")
+    };
+    let page = r"\shpbxpage\shpbxignore\shpbypage\shpbyignore\shpwr2\shpwrk1";
+    let text = r"\pard\plain One {\b two}\par \pard\plain\qc Three\par";
+    let look = "posrelh=1 posrelv=1 posh=3 rotation=1966080 fFlipV=1 fillColor=16445672 lineColor=255 lineWidth=25400 dxTextLeft=0 fFitShapeToText=1";
+    let rtf = format!(
+        r"{{\rtf1\ansi{{\stylesheet{{\s1\b\fs40 heading 1;}}}}\pard\s1\b\fs40 Title {}{} end\par\pard\plain {}{}after\par}}",
+        shape(page, 202, look, text),
+        shape(page, 12, "fLine=0 fFilled=0", ""),
+        shape(r"\shpwr3\shpfblwtxt1", 3, "posrelh=0 posrelv=3 dxWrapDistLeft=0 dyWrapDistTop=25400", r"\pard\plain Round\par"),
+        shape(r"\shpwr3", 1, "fPseudoInline=1", r"\pard\plain In line\par"),
+    );
+    let d = import(rtf.as_bytes()).unwrap();
+    let saved = export(&d);
+    let again = import(saved.as_bytes()).unwrap();
+    let (a, b) = (shapes(&d), shapes(&again));
+    assert_eq!(a.iter().map(|s| s.0).collect::<Vec<_>>(), [ShapeKind::TextBox, ShapeKind::Star, ShapeKind::Ellipse, ShapeKind::Rectangle]);
+    assert_eq!(a.iter().map(|s| s.6.as_str()).collect::<Vec<_>>(), ["One two\nThree", "", "Round", "In line"]);
+    assert_eq!(a, b, "{saved}");
+    let objects = |d: &Document| -> Vec<InlineObject> { d.body.iter().filter_map(|b| b.as_para()).flat_map(|p| p.objects.clone()).collect() };
+    let widths = |d: &Document| -> Vec<f32> {
+        objects(d).iter().filter_map(|o| if let InlineObject::Shape { stroke_width, .. } = o { Some(*stroke_width) } else { None }).collect()
+    };
+    assert_eq!(widths(&d), widths(&again));
+    let bodies = |d: &Document| d.parts.values().map(|p| (p.body.auto_fit, p.body.insets_pt())).collect::<Vec<_>>();
+    assert_eq!(bodies(&d), bodies(&again));
+    // The formatting of the box's text, and of the heading's after the box.
+    for d in [&d, &again] {
+        let box_text = d.parts.values().filter_map(|p| p.blocks.first()?.as_para()).find(|p| p.text.starts_with("One")).unwrap();
+        assert_eq!(box_text.props_at(4).bold, None);
+        assert_eq!(box_text.props_at(7).bold, Some(true));
+    }
+    assert_eq!(parse(saved.as_bytes()).unwrap().blocks.len(), parse(rtf.as_bytes()).unwrap().blocks.len());
+}
+
+/// A shape RTF has no type for is saved as a text box when it has text, and one placed by an area
+/// RTF has no name for goes in line.
+#[test]
+fn a_shape_without_an_rtf_type_or_place_keeps_its_text() {
+    let mut d = import(TEXT_BOX.as_bytes()).unwrap();
+    for b in &mut d.body {
+        if let craft_wordmodel::Block::Para(p) = std::sync::Arc::make_mut(b) {
+            for o in &mut p.objects {
+                if let InlineObject::Shape { kind, float, .. } = o {
+                    *kind = ShapeKind::Frame;
+                    float.h_rel = Anchor::RightMargin;
+                }
+            }
+        }
+    }
+    let again = import(export(&d).as_bytes()).unwrap();
+    let s = shapes(&again);
+    assert_eq!(s.len(), 1, "{s:?}");
+    assert_eq!((s[0].0, s[0].5.wrap, s[0].6.as_str()), (ShapeKind::TextBox, Wrap::Inline, "Boxed note"));
+}
+
 #[test]
 fn shapes_inside_a_group_are_left_to_the_groups_copy() {
     // A group's members are placed in the group's own coordinates: they stay on the group's
