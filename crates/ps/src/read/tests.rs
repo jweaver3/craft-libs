@@ -202,6 +202,25 @@ fn an_uncoloured_pattern_paints_in_each_spot_base_it_is_used_with() {
     assert!(at(&p, "Teal", 80.0, 45.0) > 250 && at(&p, "Gold", 80.0, 45.0) < 5, "the second is Teal, not the Gold cell again");
 }
 
+/// A stroke with a pattern paints the pattern where the pen goes, as filling its outline does.
+#[test]
+fn strokes_paint_in_the_current_pattern() {
+    let shading = "<< /PatternType 2 /Shading << /ShadingType 2 /ColorSpace /DeviceRGB /Coords [0 0 100 0]
+         /Function << /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [0 0 1] /N 1 >> >> >> matrix makepattern setpattern";
+    let tiles = "<< /PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 4 4] /XStep 4 /YStep 4
+         /PaintProc { pop 1 0 0 setrgbcolor 0 0 2 4 rectfill } >> matrix makepattern setpattern";
+    for (pattern, paints) in [(shading, "/Sh0 sh"), (tiles, "/P0 scn")] {
+        let draw = |paint: &str| run(&format!("{pattern} 6 setlinewidth [9 5] 0 setdash 20 30 moveto 90 60 lineto {paint}")).0;
+        let stroked = draw("stroke");
+        assert!(stroked.contains(paints), "{stroked}");
+        assert_eq!(stroked, draw("strokepath fill"));
+    }
+    // The path of the program itself stays when `rectstroke` paints.
+    let (c, _) = run(&format!("{tiles} 20 30 moveto 40 30 lineto 40 50 lineto 60 30 10 10 rectstroke fill"));
+    assert_eq!(c.matches("/P0 scn").count(), 2, "{c}");
+    assert!(c.trim_end().ends_with("40 50 l\nf"), "{c}");
+}
+
 #[test]
 fn an_uncoloured_pattern_keeps_spot_bases_apart_after_the_earlier_one_is_released() {
     // Each spot space is released (by a device space) before the next is made, so the next

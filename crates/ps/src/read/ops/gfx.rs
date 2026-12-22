@@ -781,10 +781,23 @@ pub fn eofill(ip: &mut Interp) -> R {
     newpath(ip)
 }
 
+/// The outline of what `stroke` paints for `path`. The current path and point stay.
+fn stroke_outline(ip: &mut Interp, path: &[Seg]) -> R<Vec<Seg>> {
+    let kept = (std::mem::replace(&mut ip.gs.path, path.to_vec()), ip.gs.cur, ip.gs.start);
+    let made = strokepath(ip);
+    let outline = std::mem::replace(&mut ip.gs.path, kept.0);
+    (ip.gs.cur, ip.gs.start) = (kept.1, kept.2);
+    made.map(|()| outline)
+}
+
 pub fn stroke_path(ip: &mut Interp, path: &[Seg]) -> R {
     ip.charge_path(path.len())?;
     if ip.gs.nulldev {
         return Ok(());
+    }
+    if matches!(ip.gs.space, Space::Pattern) && ip.gs.pattern.is_some() {
+        let outline = stroke_outline(ip, path)?;
+        return fill_path(ip, &outline, false);
     }
     let paint = current_paint(ip)?;
     let g = &ip.gs;
