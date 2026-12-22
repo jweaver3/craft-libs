@@ -946,3 +946,13 @@ fn readline_partial_line_and_eof() {
     assert!(conv.warnings.is_empty(), "{:?}", conv.warnings);
     assert!(c.lines().any(|l| l == "f"), "{c}");
 }
+
+/// Prologs of older drawing programs check the halftone before they set their screen.
+#[test]
+fn the_current_halftone_describes_the_current_screen() {
+    let (c, conv) = run("currenthalftone /HalftoneType get 1 eq { 0 0 10 10 rectfill } if
+        currentscreen 3 1 roll currenthalftone dup /Angle get 3 -1 roll eq exch /Frequency get 3 -1 roll eq and { 20 0 10 10 rectfill } if
+        count 0.5 0.5 currenthalftone /SpotFunction get exec pop count 1 sub eq { 40 0 10 10 rectfill } if");
+    assert!(conv.warnings.is_empty(), "{:?}", conv.warnings);
+    assert_eq!(c.lines().filter(|l| *l == "f").count(), 3, "{c}");
+}

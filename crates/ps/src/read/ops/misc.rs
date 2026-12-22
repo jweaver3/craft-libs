@@ -433,10 +433,25 @@ pub fn currentpagedevice(ip: &mut Interp) -> R {
     ip.push(Obj::Dict(d))
 }
 
+/// The one screen every program is told about: its frequency, angle and spot function, which
+/// takes the two coordinates and gives one value. Nothing here is screened.
+fn screen() -> [Obj; 3] {
+    let pop = || Obj::Op(crate::read::ops::op_id(b"pop").unwrap_or(0));
+    [Obj::Real(60.0), Obj::Real(45.0), Obj::proc(vec![pop(), pop(), Obj::Real(0.0)])]
+}
+
 pub fn currentscreen(ip: &mut Interp) -> R {
-    ip.push(Obj::Real(60.0))?;
-    ip.push(Obj::Real(45.0))?;
-    ip.push(Obj::proc(vec![Obj::Op(crate::read::ops::op_id(b"pop").unwrap_or(0)), Obj::Real(0.0)]))
+    screen().into_iter().try_for_each(|value| ip.push(value))
+}
+
+/// The same screen as a type 1 halftone dictionary.
+pub fn currenthalftone(ip: &mut Interp) -> R {
+    let d = PDict::new(4);
+    d.put_name(b"HalftoneType", Obj::Int(1));
+    for (key, value) in [&b"Frequency"[..], b"Angle", b"SpotFunction"].into_iter().zip(screen()) {
+        d.put_name(key, value);
+    }
+    ip.push(Obj::Dict(d))
 }
 
 pub fn setscreen(ip: &mut Interp) -> R {

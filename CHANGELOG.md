@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-ps: EPS files that check the halftone
+- `currenthalftone` gives a type 1 halftone dictionary with the values of `currentscreen` instead of an empty one. A prolog that reads `HalftoneType` no longer stops the file.
+- The spot function that `currentscreen` gives takes both coordinates off the stack. It left one behind.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
