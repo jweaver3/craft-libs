@@ -5,7 +5,12 @@ use super::*;
 /// The page content stream of a converted EPS, inflated.
 fn content(pdf: &[u8]) -> String {
     // The content stream is object 4, written right after the page.
-    let at = pdf.windows(7).position(|w| w == b"4 0 obj").expect("content object");
+    stream(pdf, b"4 0 obj")
+}
+
+/// The data of the stream object that starts with `object`.
+fn stream(pdf: &[u8], object: &[u8]) -> String {
+    let at = pdf.windows(object.len()).position(|w| w == object).expect("stream object");
     let rest = &pdf[at..];
     let s = rest.windows(6).position(|w| w == b"stream").unwrap() + 6;
     let s = s + if rest[s] == b'\r' { 2 } else { 1 };
@@ -200,6 +205,29 @@ fn an_uncoloured_pattern_paints_in_each_spot_base_it_is_used_with() {
     ));
     assert!(at(&p, "Gold", 30.0, 45.0) > 250, "the first fill is Gold");
     assert!(at(&p, "Teal", 80.0, 45.0) > 250 && at(&p, "Gold", 80.0, 45.0) < 5, "the second is Teal, not the Gold cell again");
+}
+
+/// `setpattern` takes the colour of an uncoloured pattern from its operands, in the colour space
+/// that is current or that is already under a pattern.
+#[test]
+fn setpattern_takes_the_colour_of_an_uncoloured_pattern() {
+    // What the pattern paints, and whether `left` is all that stays on the operand stack.
+    let paint = |setup: &str, left: &str| {
+        let body = format!("{SOLID_PATTERN} 7 {setup} 20 30 20 30 rectfill {left} 7 eq count 1 eq and not {{ 1 0 div }} if");
+        let (_, conv) = run(&body);
+        assert!(conv.warnings.is_empty(), "{setup}: {:?}", conv.warnings);
+        // The first pattern cell is the object after the page's content.
+        stream(&conv.pdf, b"5 0 obj")
+    };
+    let green = paint("[/Pattern /DeviceRGB] setcolorspace 0 1 0 S setpattern", "");
+    assert!(green.contains("0 1 0 rg"), "{green}");
+    assert_eq!(paint("1 0 0 setrgbcolor 0 1 0 S setpattern", ""), green);
+    // `setcolor` leaves the numbers before the colour alone.
+    assert_eq!(paint("[/Pattern /DeviceRGB] setcolorspace 0 1 0 S setcolor", ""), green);
+    // In a grey space the colour is one number.
+    assert!(paint("0.5 setgray 3 0.25 S setpattern", "pop").contains("0.25 g"));
+    // Without a colour, the current one stays.
+    assert_eq!(paint("0 1 0 setrgbcolor pop S setpattern 7", ""), green);
 }
 
 #[test]
