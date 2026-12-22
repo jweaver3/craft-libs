@@ -1467,6 +1467,53 @@ fn wmf_intersect_clip_rect_limits_later_records() {
     assert_eq!(item_region(&p.items[0]), Some(&[[10.0, 5.0, 40.0, 30.0]][..]));
 }
 
+/// A GRADIENTFILL record: corners with their colours, and the pairs of corners to fill.
+fn gradient(mode: u32, corners: &[(i32, i32, [u8; 3])], pairs: &[u32], count: u32) -> Vec<u8> {
+    let mut v = cat(vec![vec![0; 16], h32(corners.len() as u32), h32(count), h32(mode)]);
+    for (x, y, rgb) in corners {
+        v.extend(cat(vec![e32(*x), e32(*y)]));
+        v.extend(rgb.iter().chain(&[0]).flat_map(|c| (u16::from(*c) << 8).to_le_bytes()));
+    }
+    v.extend(pairs.iter().flat_map(|n| n.to_le_bytes()));
+    erec(118, &v)
+}
+
+#[test]
+fn emf_gradient_rectangles_run_from_one_corner_to_the_other() {
+    let (red, blue) = ([255, 0, 0], [0, 0, 255]);
+    let draw = |rec: Vec<u8>| parse(&emf(&[rec], [0; 4], [0; 4])).unwrap();
+    // The first and last pixels of a gradient, and its shape.
+    let ends = |p: &Picture| {
+        let [Item::Bitmap { rect, width, height, rgba, .. }] = &p.items[..] else { panic!("{:?}", p.items) };
+        let px = rgba.as_chunks::<4>().0;
+        (*rect, *width > *height, px[0], px[px.len() - 1])
+    };
+    let (rect, across, a, b) = ends(&draw(gradient(0, &[(0, 0, red), (100, 40, blue)], &[0, 1], 1)));
+    assert!(across && rect == [0.0, 0.0, 100.0, 40.0]);
+    assert!(a[0] > 250 && a[2] < 5 && b[0] < 5 && b[2] > 250 && a[3] == 255, "{a:?} {b:?}");
+    let (_, across, a, b) = ends(&draw(gradient(1, &[(0, 0, red), (100, 40, blue)], &[0, 1], 1)));
+    assert!(!across && a[0] > 250 && b[2] > 250, "{a:?} {b:?}");
+    // From the right corner to the left one the colours change sides.
+    let (rect, _, a, b) = ends(&draw(gradient(0, &[(100, 0, red), (0, 40, blue)], &[0, 1], 1)));
+    assert!(rect == [0.0, 0.0, 100.0, 40.0] && a[2] > 250 && b[0] > 250, "{a:?} {b:?}");
+}
+
+#[test]
+fn hostile_emf_gradients_never_panic() {
+    let corners = [(0, 0, [255, 0, 0]), (100, 40, [0, 0, 255])];
+    let draw = |rec: Vec<u8>| parse(&emf(&[rec], [0; 4], [0; 4])).map_or(0, |p| p.items.len());
+    // A corner that is not there, more rectangles than the record holds, and a cut record.
+    assert_eq!(draw(gradient(0, &corners, &[0, 7, 0, 1], 2)), 1);
+    assert_eq!(draw(gradient(0, &corners, &[0, 1], u32::MAX)), 1);
+    let whole = gradient(0, &corners, &[0, 1], 1);
+    for len in 8..whole.len() {
+        draw(erec(118, &whole[8..len]));
+    }
+    // Triangles are not read, and say so.
+    let p = parse(&emf(&[erec(43, &cat(vec![e32(0), e32(0), e32(9), e32(9)])), gradient(2, &corners, &[0, 1, 1], 1)], [0; 4], [0; 4])).unwrap();
+    assert_eq!((p.items.len(), p.skipped_records), (1, 1));
+}
+
 // ---- EMF+ ----
 
 fn f32s(v: &[f32]) -> Vec<u8> {
