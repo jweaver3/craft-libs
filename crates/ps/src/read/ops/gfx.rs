@@ -1340,7 +1340,8 @@ pub fn setpattern(ip: &mut Interp) -> R {
     Ok(())
 }
 
-/// A pattern instance: a copy of the prototype with its pattern space (matrix · CTM).
+/// A pattern instance: a copy of the prototype with its pattern space (matrix · CTM) and the
+/// graphics state its PaintProc will start from.
 pub fn makepattern(ip: &mut Interp) -> R {
     let m = ip.pop_matrix()?;
     let d = ip.pop_dict()?;
@@ -1349,5 +1350,9 @@ pub fn makepattern(ip: &mut Interp) -> R {
         inst.put(k, v);
     }
     inst.put_name(b"CraftPsMatrix", matrix_obj(&m.then(&ip.gs.ctm)));
+    ip.charge_gstate()?;
+    let state = GState { path: Vec::new(), clip: None, clip_saves: Vec::new(), ..ip.gs.clone() };
+    inst.put_name(b"CraftPsState", Obj::GState(ip.gstates.len()));
+    ip.gstates.push(state);
     ip.push(Obj::Dict(inst))
 }
