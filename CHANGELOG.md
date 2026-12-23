@@ -4,6 +4,11 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-mesh: a GLB of an empty scene is valid glTF
+
+- `write_glb` leaves a scene's `nodes` out when the scene has none. It wrote an empty list, which glTF doesn't allow, so
+  the Khronos validator reported the file as invalid.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
