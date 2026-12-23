@@ -1845,8 +1845,8 @@ pub fn write_glb_with_options(scene: &Scene, limits: &Limits, options: &GlbWrite
     let mut root = Map::new();
     root.insert("asset".into(), json!({ "version": "2.0", "generator": "craft-mesh" }));
     root.insert("scene".into(), json!(0));
-    root.insert("scenes".into(), json!([{ "nodes": scene.roots }]));
-    // glTF does not allow empty arrays.
+    // glTF does not allow empty arrays: a scene without nodes leaves the list out.
+    root.insert("scenes".into(), if scene.roots.is_empty() { json!([{}]) } else { json!([{ "nodes": scene.roots }]) });
     let mut list = |key: &str, values: Vec<Value>| {
         if !values.is_empty() {
             root.insert(key.into(), Value::Array(values));

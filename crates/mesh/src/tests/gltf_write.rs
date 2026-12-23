@@ -95,6 +95,21 @@ fn skinning(mesh: &Mesh) -> Vec<([u16; 4], [f32; 4])> {
 }
 
 #[test]
+fn a_scene_without_nodes_has_no_empty_lists() {
+    // glTF 2.0's schema gives every array of the file at least one item, a scene's `nodes` included.
+    fn no_empty_array(v: &Value) -> bool {
+        match v {
+            Value::Array(a) => !a.is_empty() && a.iter().all(no_empty_array),
+            Value::Object(o) => o.values().all(no_empty_array),
+            _ => true,
+        }
+    }
+    let glb = write_glb(&Scene::default(), &Limits::default()).unwrap();
+    assert!(no_empty_array(&json_of(&glb)), "{}", json_of(&glb));
+    assert!(parse(&glb).unwrap().nodes.is_empty());
+}
+
+#[test]
 fn skins_and_morph_targets_read_back() {
     let scene = rig();
     let back = parse(&write_glb(&scene, &Limits::default()).unwrap()).unwrap();
