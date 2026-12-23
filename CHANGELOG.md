@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-text: codes and `\]` in a wildcard's brackets
+
+- With Use wildcards, `^` codes and a `\]` work between brackets: `[!^13]@` finds the rest of a paragraph, `[ ^s^t]{1,}` a run of spaces and tabs, and `[\[\]]` either bracket. They looked for the letters of the code, or found nothing.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

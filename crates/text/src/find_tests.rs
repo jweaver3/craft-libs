@@ -49,3 +49,33 @@ fn an_expression_spans_paragraphs_when_it_can_match_a_mark() {
 // without the signal clears it.
 
 // A pattern lists its named groups with their numbers; the lookup resolves `${name}` in a replacement.
+
+/// Codes and a `\]` between a wildcard's brackets mean there what they mean outside: `[!^13]@`
+/// (the rest of a paragraph) and `[ ^s^t]{1,}` (a run of spaces of any kind) looked for the
+/// letters of the code.
+#[trial]
+fn codes_and_escaped_brackets_work_in_a_wildcard_class() {
+    let wild = FindOptions { wildcards: true, ..Default::default() };
+    let found = |query: &str, text: &str| -> Vec<String> {
+        let chars: Vec<char> = text.chars().collect();
+        compile(query, wild).find_all(text, 100).into_iter().map(|r| chars[r].iter().collect()).collect()
+    };
+    for (query, text, expected) in [
+        ("[ ^s^t]{1,}", "a \u{A0}\tb st", &[" \u{A0}\t", " "][..]),
+        ("[!^13]@^13", "Item 13\rTwo\r", &["Item 13\r", "Two\r"]),
+        ("[!^1-^127]", "naïve 1-7\t—", &["ï", "—"]),
+        ("[^0145-^0148]", "“a” 'b'", &["“", "”"]),
+        (r"\[[!\]]@\]", "see [1] and [23]", &["[1]", "[23]"]),
+        (r"[\[\]]", r"[a\]", &["[", "]"]),
+        // As before: a backslash alone, a caret before no code, and a dash at the end.
+        (r"[ab\]", r"a\]", &["a", r"\"]),
+        ("[^,]", "^,t", &["^", ","]),
+        ("[a-]", "b-a", &["-", "a"]),
+    ] {
+        assert_eq!(found(query, text), expected, "{query}");
+    }
+    // Only a class that can match a paragraph mark is searched for across paragraphs.
+    for (query, spans) in [("[^13^l]", true), ("[^1-^31]", true), ("[^t^l]", false), ("[!^t]", false)] {
+        assert_eq!(compile(query, wild).spans_paragraphs(), spans, "{query}");
+    }
+}

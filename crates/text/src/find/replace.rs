@@ -110,7 +110,7 @@ pub fn expand_replacement(pieces: &[ReplacePiece], found: &str, group: &dyn Fn(u
 }
 
 /// What a `^` code stands for in Replace with.
-fn replace_code(c: char) -> Option<char> {
+pub(super) fn replace_code(c: char) -> Option<char> {
     Some(match c {
         'p' => PARAGRAPH_MARK,
         't' => '\t',
