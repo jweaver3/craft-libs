@@ -249,6 +249,38 @@ fn braces_and_brackets_are_unfilled_unless_filled_is_set() {
     );
 }
 
+/// The file turns a shape and then flips it; the word model flips first. With one flip the same
+/// angle turns the shape the other way, on the page and in a group.
+#[test]
+fn a_turned_shape_with_one_flip_turns_the_other_way() {
+    let (flip_h, flip_v) = (0x40, 0x80);
+    let turned =
+        |spid: u32, flips: u32, extra: &[Vec<u8>]| sp(&[[fsp(1, spid, 0xA00 | flips), fopt(&[(0x0004, 30 << 16)], &[])].as_slice(), extra].concat());
+    let rect = |typ: u16, r: [i32; 4]| rec(0, 0, typ, &r.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<_>>());
+    let member = turned(1031, flip_h, &[rect(0xF00F, [0, 0, 1440, 720])]);
+    let group = container(0xF003, &[sp(&[fsp(0, 1030, 0x201), rect(0xF009, [0, 0, 1440, 720])]), member]);
+    let art =
+        art_content(&[], &[turned(1026, 0, &[]), turned(1027, flip_h, &[]), turned(1028, flip_v, &[]), turned(1029, flip_h | flip_v, &[]), group]);
+    let spas = (1026..=1030).map(|spid| spa(spid, [0, 0, 1440, 720], spa_flags(0, 0, 3, false))).collect::<Vec<_>>().concat();
+    let text = "A\u{8}\u{8}\u{8}\u{8}\u{8}B\r";
+    let ccp = text.chars().count() as u32;
+    let spec = StructSpec { text, extra_pairs: vec![(40, plc(&[1, 2, 3, 4, 5, 7], &spas)), (50, art)], ..structured_spec(text, ccp) };
+    let doc = read(&struct_doc(&spec)).expect("opens");
+    let objects = &doc.body.first().and_then(|b| b.as_para()).expect("para").objects;
+    let angles: Vec<f32> = objects
+        .iter()
+        .map(|o| match o {
+            InlineObject::Shape { float, .. } => float.rot,
+            InlineObject::Group { children, .. } => match children.first().map(|c| &c.obj) {
+                Some(InlineObject::Shape { float, .. }) => float.rot,
+                other => panic!("{other:?}"),
+            },
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    assert_eq!(angles, [30.0, 330.0, 330.0, 30.0, 330.0]);
+}
+
 #[test]
 fn text_boxes_pointing_at_the_same_story_text_read_it_once() {
     // Two text boxes whose PlcftxbxTxt stories are both [0, 7) (the table steps back to CP 0
