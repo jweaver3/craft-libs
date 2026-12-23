@@ -5,8 +5,8 @@ use craft_theme::Srgba;
 use craft_ui::contract::Bind;
 use craft_ui::dialog::{DialogHost, DialogResult, StackDialog};
 use craft_ui::patterns::form_dialogs::{
-    Animation, ColorTableEdit, ColorTableEvent, Dither, HostedSaveForWeb, OptimizeAnswer, PALETTE_COLOR_KEY, SAVE_PATH_KEY, SaveForWebDialog,
-    SaveForWebOptions, TableMarks, WebFormat, WebPane, WebPictures, WebPreset, WebSlice, WebSlices, WebVariant,
+    Animation, ColorTableEdit, ColorTableEvent, Dither, HostedSaveForWeb, MATTE_COLOR_KEY, OptimizeAnswer, PALETTE_COLOR_KEY, SAVE_PATH_KEY,
+    SaveForWebDialog, SaveForWebOptions, TableMarks, WebFormat, WebPane, WebPictures, WebPreset, WebSlice, WebSlices, WebVariant,
 };
 use craft_ui::testing::access::NodeKey;
 use craft_ui::testing::focus::AccessActionKind;
@@ -838,6 +838,26 @@ fn programmatic_save_waits_for_the_pending_variant() {
     let web = host.get_mut::<HostedSaveForWeb>().expect("open");
     let path = web.pick_path().expect("the held confirmation opens the picker without a retry");
     assert_eq!(path.file_name.as_deref(), Some("poster.gif"));
+}
+
+/// A colour answered right before the confirmation, with no pass between, is part of what is saved.
+#[trial]
+fn a_color_answered_right_before_done_is_in_the_result() {
+    let (host, mut fixture) = ready_four_up(WebFormat::Png24);
+    let id = {
+        let mut host = host.borrow_mut();
+        let web = host.get_mut::<HostedSaveForWeb>().expect("open");
+        let id = web.id();
+        assert_ne!(web.current().matte, [255, 0, 255]);
+        host.set_json_field(fixture.ctx(), id, "choice", "done".into()).unwrap();
+        host.answer_color(id, MATTE_COLOR_KEY, Srgba::rgb(1.0, 0.0, 1.0));
+        host.confirm_by_id(fixture.ctx(), id);
+        id
+    };
+    fixture.settle();
+    assert_eq!(host.borrow().held_state(id), None, "the dialog is done");
+    let result = host.borrow_mut().take::<HostedSaveForWeb>().and_then(DialogResult::ok).expect("Done returns the settings");
+    assert_eq!(result.options.matte, [255, 0, 255]);
 }
 
 #[trial]

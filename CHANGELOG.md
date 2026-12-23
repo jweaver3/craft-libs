@@ -4,6 +4,9 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-ui-patterns: Save for Web keeps a color answered right before the confirmation
+- `HostedSaveForWeb` holds a confirmation while a color the host answered (the matte, a color table entry) waits for the next pass, as it does for a pending variant, so the saved settings have it. `held_state` says `HeldOk::Waiting` until then.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
