@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-timeline: find the images of an OpenTimelineIO image sequence
+
+- An image sequence is imported as the file of its first image and marked as an image sequence, with its own frame rate. It was imported as the folder the images are in, so it could not be opened, and all sequences in one folder became the same media.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

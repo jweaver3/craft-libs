@@ -1,7 +1,8 @@
 //! OpenTimelineIO JSON (`.otio`).
 //!
 //! Schemas read and written: `Timeline.1`, `Stack.1`, `Track.1`, `Clip.1`/`Clip.2`, `Gap.1`,
-//! `Transition.1`, `Marker.1`/`Marker.2`, `ExternalReference.1`, `MissingReference.1`,
+//! `Transition.1`, `Marker.1`/`Marker.2`, `ExternalReference.1`, `ImageSequenceReference.1` (read
+//! only, as the file of its first image), `MissingReference.1`,
 //! `GeneratorReference.1`, `LinearTimeWarp.1`, `FreezeFrame.1`, `Effect.1`, `RationalTime.1`,
 //! `TimeRange.1` and `SerializableCollection.1` (several timelines).
 //!
@@ -791,6 +792,20 @@ pub fn import_with_report_limit(text: &str, opts: &ImportOptions, report: &mut R
     Ok(imported)
 }
 
+/// The URL of the first image of an `ImageSequenceReference`, put together as the schema says: the
+/// folder, the prefix, the frame number padded with zeros, the suffix.
+fn first_image_url(r: &Value) -> String {
+    let text = |key: &str| r.get(key).and_then(Value::as_str).unwrap_or("");
+    let number = |key: &str| r.get(key).and_then(Value::as_i64);
+    let (folder, prefix, suffix) = (text("target_url_base"), text("name_prefix"), text("name_suffix"));
+    let slash = if folder.is_empty() || folder.ends_with('/') { "" } else { "/" };
+    let first = number("start_frame").unwrap_or(1);
+    let sign = if first < 0 { "-" } else { "" };
+    // no image number has more digits than an i64
+    let digits = number("frame_zero_padding").unwrap_or(0).clamp(0, 20) as usize;
+    format!("{folder}{slash}{prefix}{sign}{:0digits$}{suffix}", first.unsigned_abs())
+}
+
 fn collect_timelines<'v>(v: &'v Value, out: &mut Vec<&'v Value>) {
     match schema_name(v) {
         "Timeline" | "Stack" => out.push(v),
@@ -1112,17 +1127,19 @@ impl Imp<'_, '_, '_> {
             let n = name_of(r);
             if n.is_empty() { clip_name.to_string() } else { n }
         };
+        let image_sequence = schema_name(r) == "ImageSequenceReference";
+        let rate = image_sequence.then_some(r).and_then(read_rate).filter(|&rate| sequence_rate(rate)).unwrap_or_default();
         let spec = MediaSpec {
             duration: avail.map(|a| a.1),
-            video: (kind == TrackKind::Video).then(|| (1920, 1080, FrameRate::default())),
+            video: (kind == TrackKind::Video).then_some((1920, 1080, rate)),
             audio: (kind == TrackKind::Audio).then_some((48_000, 2)),
             start_tc: None,
-            kind: None,
+            kind: image_sequence.then_some(MediaKind::ImageSequence),
         };
         let id = match schema_name(r) {
             "ExternalReference" | "ImageSequenceReference" => {
-                let url = r.get("target_url").and_then(Value::as_str).or_else(|| r.get("target_url_base").and_then(Value::as_str)).unwrap_or("");
-                let path = resolve_url(url, self.opts.base_dir);
+                let url = if image_sequence { first_image_url(r) } else { r.get("target_url").and_then(Value::as_str).unwrap_or("").to_string() };
+                let path = resolve_url(&url, self.opts.base_dir);
                 let display = if name.is_empty() { file_name(&path).to_string() } else { name.clone() };
                 let key = format!("file:{path}");
                 let existed = self.b.find_media(&key);
