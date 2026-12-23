@@ -648,6 +648,8 @@ impl StackDialog for HostedGuideLayoutDialog {
 
     /// Answers what OK answers: the guide list of `layout_guides`; `None` while the layout is invalid.
     fn confirm(&mut self, _ctx: &egui::Context) -> Option<Self::Result> {
+        // A colour answered since the last pass is written first, as the next pass would.
+        apply_color_answers(self.requests.take_answers(), GUIDE_LAYOUT_COLOR_KEY, &mut self.values.color);
         let GuideLayoutDialog { units, document, artboards, existing, first_key, .. } = (self.build)(Bind::bound(&mut self.values));
         let values = self.values;
         let guides = layout_guides(&values, &units, &document, &artboards, &existing, first_key).ok()?;

@@ -4,6 +4,9 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-ui-patterns: a host's answer right before OK is in the dialog's result
+- `HostedParamDialog`, `HostedPropertiesDialog`, `HostedGuideLayoutDialog` and `HostedNewGuideDialog` write what the host answered since the last pass (a picked color, an eyedropper color, a path, a folder's files) into their values before they accept, so an OK that comes before the next pass has it.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

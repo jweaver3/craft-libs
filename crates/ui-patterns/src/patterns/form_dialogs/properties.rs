@@ -859,6 +859,12 @@ impl StackDialog for HostedPropertiesDialog {
         if self.held.is_waiting() || self.refusal.is_some() {
             return None;
         }
+        // What the host answered since the last pass is written first, as the next pass would.
+        let answers = self.requests.take_answers();
+        if !answers.is_empty() {
+            let (_, params) = self.params();
+            apply_answers(&params, &mut self.fields, answers);
+        }
         let (enabled, read_only) = {
             let dialog = (self.build)(Bind::bound(&mut self.fields));
             (dialog.ok_enabled, dialog.read_only)
