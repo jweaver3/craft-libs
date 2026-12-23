@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-ui-contract, craft-draw: lengths in documents of less than 1 px/in
+- `UnitKind::from_pixels`, `UnitKind::to_pixels` and `Units::document_reader` convert at any resolution above 0. They raised a lower one to 1 px/in, so a typed `2 in` at 0.5 px/in was 2 px instead of 1. A resolution that is not a finite number above 0 still counts as 1.
+- The crop bar converts columns by the same rule.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

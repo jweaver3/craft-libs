@@ -576,6 +576,26 @@ fn a_media_unit_reads_only_its_own_spelling() {
     }
 }
 
+/// A document can have less than one pixel per inch: lengths convert at that resolution, typed and shown. A resolution
+/// that says nothing counts as 1.
+#[trial]
+fn lengths_convert_below_one_pixel_per_inch() {
+    use craft_ui::runtime::env::UnitKind;
+    let (low, points) = (0.5, UnitKind::POINTS_PER_INCH);
+    let pixels = UnitKind::Inches.to_pixels(2.0, 100.0, low, points).expect("a length");
+    assert!((pixels - 2.0 * low).abs() < 1e-9, "2 in at {low} px/in is {pixels} px");
+    let back = UnitKind::Inches.from_pixels(pixels, 100.0, low, points).expect("a length");
+    assert!((back - 2.0).abs() < 1e-9, "the length comes back as {back} in");
+    let mut typed = None;
+    Frames::new().frame(vec![], |ui| {
+        typed = Env::of(ui).units().document_reader(UnitKind::Pixels, 100.0, low, points).read("2 in", None).ok();
+    });
+    assert!(typed.is_some_and(|typed| (typed - pixels).abs() < 1e-9), "a typed 2 in is {typed:?} px");
+    for unknown in [0.0, -300.0, f64::NAN, f64::INFINITY] {
+        assert_eq!(UnitKind::Inches.to_pixels(2.0, 100.0, unknown, points), UnitKind::Inches.to_pixels(2.0, 100.0, 1.0, points));
+    }
+}
+
 /// A read-only zoom text follows the env's zoom precision: whole under `Whole`, with its fraction by default.
 #[trial]
 fn zoom_percent_follows_the_zoom_precision() {

@@ -127,7 +127,7 @@ impl Lengths {
     /// `value` in `unit` as pixels; Columns through the column size, `None` without one.
     fn to_pixels(self, value: f64, unit: UnitKind) -> Option<f64> {
         match unit {
-            UnitKind::Columns => Some(self.columns?.points(value, false) / self.points_per_inch * self.pixels_per_inch.max(1.0)),
+            UnitKind::Columns => self.to_pixels(self.columns?.points(value, false), UnitKind::Points),
             _ => unit.to_pixels(value, 1.0, self.pixels_per_inch, self.points_per_inch),
         }
     }
@@ -135,7 +135,7 @@ impl Lengths {
     /// `pixels` in `unit`; the inverse of [`to_pixels`](Self::to_pixels).
     fn in_unit(self, pixels: f64, unit: UnitKind) -> Option<f64> {
         match unit {
-            UnitKind::Columns => Some(self.columns?.columns(pixels / self.pixels_per_inch.max(1.0) * self.points_per_inch, false)),
+            UnitKind::Columns => Some(self.columns?.columns(self.in_unit(pixels, UnitKind::Points)?, false)),
             _ => unit.from_pixels(pixels, 1.0, self.pixels_per_inch, self.points_per_inch),
         }
     }
