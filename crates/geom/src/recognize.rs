@@ -169,12 +169,18 @@ fn right_angles(corners: &[Point], size: f64) -> bool {
     })
 }
 
+/// The mean of the vertices: a regular polygon's centre, which its bounding box's is not when the
+/// number of sides is odd.
+fn polygon_center(corners: &[Point]) -> Point {
+    let Some(&origin) = corners.first() else { return Point::ZERO };
+    let n = corners.len() as f64;
+    origin + corners.iter().fold(Vec2::ZERO, |sum, p| sum + (*p - origin) / n)
+}
+
 /// Fit all vertices, so neither the starting point nor drawing direction picks the orientation.
 fn polygon_rotation(corners: &[Point], step: f64) -> f64 {
-    let Some(&origin) = corners.first() else { return 0.0 };
-    let n = corners.len() as f64;
-    let center = origin + corners.iter().fold(Vec2::ZERO, |sum, p| sum + (*p - origin) / n);
-    let period = 360.0 / n;
+    let center = polygon_center(corners);
+    let period = 360.0 / corners.len() as f64;
     let error = |rotation: f64| {
         corners
             .iter()
@@ -284,7 +290,7 @@ pub fn recognize(pts: &[Point]) -> Option<Recognized> {
     if !fill.is_finite() {
         return None;
     }
-    let center = b.center();
+    let center = polygon_center(&corners);
     let square = |r: Rect| {
         let (w, h) = (r.width(), r.height());
         if (w - h).abs() < 0.1 * w.max(h) {
@@ -447,6 +453,20 @@ mod tests {
                 );
                 stroke.rotate_right(start);
             }
+        }
+    }
+
+    /// The clean polygon lies on the drawn one: a triangle's bounding box is centred a quarter of
+    /// the radius off the triangle's own centre.
+    #[test]
+    fn a_recognized_polygon_stays_where_it_was_drawn() {
+        let (drawn, size) = (Point::new(200.0, 300.0), 80.0);
+        for (sides, turn) in [(3, 0.0), (3, 180.0), (5, 0.0), (6, 0.0), (7, 0.0)] {
+            let path = crate::shapes::polygon(drawn, size, sides, turn);
+            let corners: Vec<Point> = path.anchors().map(|(_, _, a)| a.p).collect();
+            let Some(Recognized::Polygon { center, radius, sides: n, .. }) = recognize(&wobbly(&corners, 24, 0.5)) else { panic!("{sides} sides") };
+            assert_eq!(n, sides);
+            assert!(center.distance(drawn) < 0.05 * size && (radius - size).abs() < 0.05 * size, "{sides} sides, {turn}: {center:?}, {radius}");
         }
     }
 
