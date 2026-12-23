@@ -4,8 +4,8 @@
 use super::support;
 
 use craft_timeline::interchange::{
-    AudioChannels, ClipId, Generator, ItemId, Keyframe, Label, Marker, MarkerId, MarkerKind, MediaRef, Param, ParamValue, Project, TrackKind,
-    TransitionAlign,
+    AudioChannels, ClipId, Generator, ItemId, Keyframe, Label, Marker, MarkerId, MarkerKind, MediaKind, MediaRef, Param, ParamValue, Project,
+    TrackKind, TransitionAlign,
 };
 use craft_timeline::{ExportOptions, Format, detect_text as detect};
 use craft_timeline::{FrameRate, TICKS_PER_SECOND, Tick};
@@ -669,6 +669,40 @@ fn relative_target_urls_are_percent_decoded() {
     let p = &imp.project;
     let clip = &p.sequence(imp.sequences[0]).unwrap().video_tracks[0].items[0];
     assert_eq!(media_key(p, clip.item), "/proj/media/Clip A.mov");
+}
+
+/// An image sequence is the files its reference describes: sequences that share a folder stay apart,
+/// and each is found by the file of its first image.
+#[trial]
+fn image_sequences_name_their_first_image() {
+    let time = |value: i64| serde_json::json!({"OTIO_SCHEMA": "RationalTime.1", "rate": 25.0, "value": value});
+    let range = |start: i64, duration: i64| serde_json::json!({"OTIO_SCHEMA": "TimeRange.1", "start_time": time(start), "duration": time(duration)});
+    let shot = |folder: &str, prefix: &str, first: i64, padding: i64| {
+        serde_json::json!({"OTIO_SCHEMA": "Clip.2", "name": prefix, "source_range": range(first + 10, 20), "media_references": {"DEFAULT_MEDIA": {
+            "OTIO_SCHEMA": "ImageSequenceReference.1", "target_url_base": folder, "name_prefix": prefix, "name_suffix": ".exr", "start_frame": first,
+            "frame_step": 1, "rate": 25.0, "frame_zero_padding": padding, "available_range": range(first, 100)}}})
+    };
+    let shots = [
+        shot("file:///m/plates/", "sh010.", 1001, 4),
+        shot("file:///m/plates", "sh020.", 1, 4),
+        shot("file:///m/plates/", "handles.", -5, 4),
+        shot("plates%20b/", "sh030.", 7, 0),
+    ];
+    let track = serde_json::json!({"OTIO_SCHEMA": "Track.1", "kind": "Video", "children": shots});
+    let doc = serde_json::json!({"OTIO_SCHEMA": "Timeline.1", "tracks": {"OTIO_SCHEMA": "Stack.1", "children": [track]}}).to_string();
+    let (imported, report) = import(doc.as_bytes(), Format::Otio, Some("/proj")).unwrap();
+    assert!(!report.has_warnings(), "{report}");
+    let p = &imported.project;
+    let clips = &p.sequence(imported.sequences[0]).unwrap().video_tracks[0].items;
+    let files: Vec<_> = clips.iter().map(|c| media_key(p, c.item)).collect();
+    // what the official library's `target_url_for_image_number(0)` gives for each
+    assert_eq!(files, ["/m/plates/sh010.1001.exr", "/m/plates/sh020.0001.exr", "/m/plates/handles.-0005.exr", "/proj/plates b/sh030.7.exr"]);
+    for clip in clips {
+        let info = &p.item(clip.item).unwrap().as_media().unwrap().info;
+        assert_eq!(info.kind, MediaKind::ImageSequence);
+        assert_eq!(info.video.as_ref().unwrap().frame_rate, FrameRate::FPS_25);
+        assert_eq!(clip.source_in, FrameRate::FPS_25.tick_of(10));
+    }
 }
 
 #[trial]
