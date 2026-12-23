@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-text: a list that changes its numbering style starts again
+
+- `lists::markers`, which numbers the notes editor's lists, starts again where the style, punctuation or start number changes: 1. 2. a) b), not 1. 2. c) d). A list set to start at 7 after five other items shows 7, not 12.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

@@ -24,6 +24,28 @@ fn numbers_count_per_level_and_restart_after_an_outer_unnumbered_paragraph() {
     assert_eq!(markers(&paragraphs).iter().map(Option::as_deref).collect::<Vec<_>>(), shown);
 }
 
+/// A list that changes from numbers to letters starts its letters at a, as PowerPoint and
+/// LibreOffice show it; they went on from the numbers (1. 2. c) d)).
+#[trial]
+fn a_change_of_style_or_start_restarts_the_count() {
+    let item = |level, scheme, start| ListParagraph::new(level, Some(ListMarker::from_autonum(scheme, start)));
+    let paragraphs = [
+        item(0, "arabicPeriod", 1),
+        item(0, "arabicPeriod", 1),
+        item(0, "alphaLcParenR", 1),
+        item(0, "alphaLcParenR", 1),
+        item(0, "arabicPeriod", 1),
+        item(0, "arabicPeriod", 7),
+        item(0, "arabicPeriod", 7),
+        item(1, "arabicPeriod", 1),
+        item(1, "romanLcPeriod", 1),
+        item(0, "arabicPeriod", 7),
+        item(1, "romanLcPeriod", 1),
+    ];
+    let shown = ["1.", "2.", "a)", "b)", "1.", "7.", "8.", "1.", "i.", "9.", "i."];
+    assert_eq!(markers(&paragraphs).iter().flatten().collect::<Vec<_>>(), shown);
+}
+
 #[trial]
 fn autonum_formats() {
     assert_eq!(autonum("arabicParenBoth", 1), format!("({})", autonum("arabicPlain", 1)));
