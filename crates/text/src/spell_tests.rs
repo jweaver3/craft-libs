@@ -19,5 +19,22 @@ fn suggestions_rank_by_distance_then_frequency() {
     assert_eq!(d.suggest("abcxyf", 2), vec!["abcxyz", "abcdef"]);
 }
 
+/// A misspelled possessive is corrected as one: "goverment's" was offered only "governments".
+#[trial]
+fn suggestions_keep_a_possessive() {
+    let d = Dictionary::english();
+    for (word, first) in
+        [("goverment's", "government's"), ("freind’s", "friend's"), ("Freind's", "Friend's"), ("FREIND'S", "FRIEND'S"), ("teh's", "the's")]
+    {
+        let suggestions = d.suggest(word, 5);
+        assert_eq!(suggestions.first().map(String::as_str), Some(first), "{word}: {suggestions:?}");
+        assert!(suggestions.iter().all(|s| s.matches('\'').count() == 1), "one possessive each, {word}: {suggestions:?}");
+    }
+    let plurals = d.suggest("freind's", 5);
+    assert!(plurals.contains(&"friends'".to_owned()), "a plural takes only the apostrophe: {plurals:?}");
+    // No word near "xq": the whole of it is tried.
+    assert_eq!(Dictionary::from_list("xqxs").suggest("xq's", 5), ["xqxs"]);
+}
+
 // A word added with a curly apostrophe is accepted when the text uses either apostrophe, is stored
 // straight, and is found again by the curly spelling for removal.
