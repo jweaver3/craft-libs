@@ -17,6 +17,9 @@ metadata that is.
 - `expand` gives a whole file name: the original extension is always added, characters a file name
   can't hold (`/ \ : * ? " < > |` and control characters) become `-`, and a name that comes out empty
   keeps the original name.
+- A name stays within the 255 bytes a file system holds (255 UTF-16 code units when the original has
+  more bytes than that): the longest values taken from the file are cut, and typed text, numbers and
+  dates stay, so numbered files keep different names. Folder levels and names from parts do the same.
 - `expand_folder` gives folder levels for a folder template; a value can never add a level or climb
   out, and `folder_template_error` says why a template can't be used.
 - `expand_tokens` / `expand_tokens_with` replace the tokens only, the second with the caller's extra

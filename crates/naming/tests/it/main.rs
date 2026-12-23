@@ -284,6 +284,44 @@ fn windows_device_names_become_ordinary_names() {
 
 /// The extension asked for is kept as it is, even one that spells a device name; the device check
 /// is for the part before the first dot.
+/// Names a file system refuses can't be saved. What tells the files apart stays.
+#[test]
+fn a_long_value_is_cut_to_a_name_a_file_system_holds() {
+    let units = |s: &str| s.encode_utf16().count();
+    for title in ["A very long caption. ".repeat(40), "日本語の長い題名".repeat(40), "🏔️".repeat(200)] {
+        let mut input = NameInput::sample();
+        input.title = title.clone();
+        let names: Vec<_> = (1..=2).map(|seq| expand("{title} by {creator}_{seq:3}", &input, seq)).collect();
+        for (name, end) in names.iter().zip([" by Ann Lee_001.CR3", " by Ann Lee_002.CR3"]) {
+            assert!(name.len() <= 255 && name.len() > 240, "{} {name}", name.len());
+            assert!(name.ends_with(end), "{name}");
+            assert!(title.starts_with(name.strip_suffix(end).unwrap()), "{name}");
+        }
+        // Alone, in a folder, and twice.
+        for name in expand_folder("{title}/{title}{title}", &input, 1) {
+            assert!(name.len() <= 255 && name.len() > 200, "{} {name}", name.len());
+            assert_eq!(name, name.trim_matches(['.', ' ']));
+        }
+    }
+
+    let long = NameInput::new(format!("{}.psd", "n".repeat(250)));
+    let parts = [NamePart::Name(NameCase::Upper), NamePart::Text("_web_".into()), NamePart::Serial { digits: 2 }];
+    let name = name_from_parts(&parts, &long, 7, 0, "jpeg");
+    assert!(name.len() <= 255 && name.starts_with("NNN") && name.ends_with("N_web_07.jpeg"), "{name}");
+    // Typed text alone.
+    assert!(name_from_parts(&[NamePart::Text("t".repeat(400))], &long, 7, 0, "jpeg").ends_with("t.jpeg"));
+    assert!(expand(&"t".repeat(400), &long, 1).len() <= 255);
+    // The end of the original name isn't lost to a cut.
+    let numbered = NameInput::new(format!("{}0042.CR3", "n".repeat(247)));
+    assert!(expand("{name} {num}", &numbered, 1).ends_with("n 0042.CR3"));
+
+    // Windows and macOS count UTF-16 code units, so an original past 255 bytes keeps its name there.
+    let japanese = NameInput::new(format!("{}.CR3", "長".repeat(200)));
+    assert_eq!(expand("{name}", &japanese, 1), japanese.file_name);
+    let name = expand("{name}{name}_{seq}", &japanese, 1);
+    assert!(units(&name) <= 255 && units(&name) > 240 && name.ends_with("_1.CR3"), "{name}");
+}
+
 #[test]
 fn an_extension_is_kept_even_when_it_spells_a_device_name() {
     let input = &shoot(1)[0];
