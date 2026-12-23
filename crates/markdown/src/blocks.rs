@@ -647,7 +647,8 @@ fn parse_list(lines: &[String], mut i: usize, depth: usize, level: u8, out: &mut
             break;
         }
         let t = line.trim_start_matches([' ', '\t']);
-        let Some(m) = list_marker(t) else { break };
+        // `* * *` is a rule, also after items marked `*`.
+        let Some(m) = list_marker(t).filter(|_| !thematic_break(t)) else { break };
         if m.ordered != first.ordered || m.ch != first.ch {
             break;
         }
