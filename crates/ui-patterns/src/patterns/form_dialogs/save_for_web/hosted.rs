@@ -384,8 +384,9 @@ impl StackDialog for HostedSaveForWeb {
 
     /// Done (the `choice` field) answers at once with the settings and no path. Otherwise it answers only once the app
     /// answered the save request with a path, as the dialog's own Save… does: without a path it asks for the file
-    /// dialog as Save… does and answers none. A pending variant holds the confirmation until the choice resolves.
-    fn confirm(&mut self, _: &egui::Context) -> Option<Self::Result> {
+    /// dialog as Save… does and answers none. A pending variant holds the confirmation until the choice resolves, and a
+    /// colour the host answered since the last pass holds it for the pass that applies the colour.
+    fn confirm(&mut self, ctx: &egui::Context) -> Option<Self::Result> {
         self.refused_after_variant = None;
         if let Some((_, result)) = self.accepted_after_variant.take() {
             return Some(result);
@@ -394,8 +395,9 @@ impl StackDialog for HostedSaveForWeb {
             return None;
         }
         let action = if std::mem::take(&mut self.done) { FinishAction::Done } else { FinishAction::Save };
-        if self.variant_pending {
+        if self.variant_pending || self.requests.has_color_answer() {
             self.confirm_after_variant = Some(action);
+            ctx.request_repaint();
             return None;
         }
         self.finish(action)
@@ -409,7 +411,7 @@ impl StackDialog for HostedSaveForWeb {
         self.requests.answer_color(key, color);
     }
 
-    /// Waiting on a pending variant or file dialog, or Accepted while a deferred result awaits collection.
+    /// Waiting on a pending variant, an answered colour or a file dialog, or Accepted while a deferred result awaits collection.
     fn held_state(&self) -> Option<HeldOk> {
         if self.accepted_after_variant.is_some() {
             Some(HeldOk::Accepted)

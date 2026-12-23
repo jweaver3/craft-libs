@@ -169,6 +169,11 @@ impl HostRequests {
         std::mem::take(&mut self.answers)
     }
 
+    /// Whether the host answered a colour the dialog has not applied yet.
+    pub(super) fn has_color_answer(&self) -> bool {
+        self.answers.iter().any(|answer| matches!(answer, HostAnswer::Color { .. }))
+    }
+
     /// Moves the requests and answers of `other` in; its requests replace the ones not taken yet.
     pub fn extend(&mut self, other: HostRequests) {
         let HostRequests {
