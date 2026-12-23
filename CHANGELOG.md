@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-proof: the Dutch dictionary loads
+
+- A Hunspell `.aff` file may have its `FLAG` line anywhere: the first one now applies to every flag in the file, also those above it, as in Hunspell. The Dutch dictionary (OpenTaal) has `KEEPCASE Kc` before `FLAG long` and was refused, so Dutch text got no spelling check.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
