@@ -4,6 +4,11 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-score: chords with neighbouring notes
+
+- Notes a step apart in a chord are drawn on both sides of the stem, and their sharps in columns. They were drawn over each other: C–D–E was a blob, and of C and C♯ together only one showed.
+- A measure that starts with such a chord, or with a sharp, leaves room for it after the bar line, on every staff.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

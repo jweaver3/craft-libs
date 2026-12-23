@@ -187,6 +187,67 @@ fn staff_step(pitch: u8, bass: bool) -> i32 {
     diatonic - if bass { 2 * 7 + 4 } else { 4 * 7 + 2 }
 }
 
+/// Where a note of a chord is drawn, sideways from the chord's own place.
+#[derive(Clone, Copy, Default)]
+struct NoteOffset {
+    /// The notehead.
+    head: f64,
+    /// Its accidental, when it has one.
+    accidental: Option<f64>,
+}
+
+/// How the notes of a chord make room for each other, in the order of `pitches`. Of two notes a
+/// step apart or on one step, one goes on the other side of the stem; the accidentals go left of
+/// all the notes, in as many columns as keep those at nearly the same height apart.
+fn chord_offsets(pitches: &[u8], bass: bool) -> Vec<NoteOffset> {
+    const HEAD_WIDTH: f64 = 8.6;
+    const ACCIDENTAL_WIDTH: f64 = 8.0;
+    // Steps between two accidentals of one column.
+    const ACCIDENTAL_STEPS: i32 = 4;
+    let mut offsets = vec![NoteOffset::default(); pitches.len()];
+    let mut notes: Vec<(i32, bool, &mut NoteOffset)> =
+        pitches.iter().zip(&mut offsets).map(|(&pitch, offset)| (staff_step(pitch, bass), spell(pitch).1 != 0, offset)).collect();
+    // From the end of the stem without the flag, on whose side the chord's own column is.
+    notes.sort_by_key(|(step, ..)| *step);
+    let up = notes.first().zip(notes.last()).is_some_and(|((low, ..), (high, ..))| low + high < 8);
+    if !up {
+        notes.reverse();
+    }
+    let mut left: f64 = 0.0;
+    let mut in_column: Option<i32> = None;
+    for (step, _, offset) in &mut notes {
+        if in_column.is_some_and(|other| (*step - other).abs() <= 1) {
+            offset.head = if up { HEAD_WIDTH } else { -HEAD_WIDTH };
+            left = left.min(offset.head);
+            in_column = None;
+        } else {
+            in_column = Some(*step);
+        }
+    }
+    // The last step with an accidental of each column.
+    let mut columns: Vec<i32> = Vec::new();
+    for (step, _, offset) in notes.iter_mut().filter(|(_, sharp, _)| *sharp) {
+        let column = columns.iter().position(|last| (*step - last).abs() >= ACCIDENTAL_STEPS).unwrap_or(columns.len());
+        match columns.get_mut(column) {
+            Some(last) => *last = *step,
+            None => columns.push(*step),
+        }
+        offset.accidental = Some(left - 14.0 - ACCIDENTAL_WIDTH * column as f64);
+    }
+    offsets
+}
+
+/// The room measure `mi` needs right of its bar line, beyond the usual, for the accidentals and
+/// shifted notes of its first chords. All parts share it, so notes played together stay aligned.
+fn first_chord_room(parts: &[Part], mi: usize) -> f64 {
+    let first_chords = parts.iter().filter_map(|p| Some((p.measures.get(mi)?.items.first()?, p.bass)));
+    first_chords
+        .flat_map(|(it, bass)| chord_offsets(&it.pitches, bass))
+        // The left edge of the accidental, or of the notehead.
+        .map(|offset| -offset.accidental.unwrap_or(offset.head - 4.6) - 7.0)
+        .fold(0.0, f64::max)
+}
+
 /// An engraved score as a printable SVG page (A4 portrait width, as tall as needed).
 pub fn svg(parts: &[Part], setup: &ScoreSetup) -> Result<String, String> {
     svg_budgeted(parts, setup, MAX_OUTPUT_BYTES)
@@ -212,6 +273,7 @@ pub fn svg_budgeted(parts: &[Part], setup: &ScoreSetup, budget: usize) -> Result
     let sys_h = parts.len().max(1) as f64 * STAFF_GAP + SYSTEM_GAP;
     let top = 110.0;
     let h = top + systems as f64 * sys_h + MARGIN;
+    let leads: Vec<f64> = (0..n_measures).map(|mi| first_chord_room(parts, mi)).collect();
     let mut o = String::new();
     let _ =
         writeln!(o, "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{W}\" height=\"{h:.0}\" viewBox=\"0 0 {W} {h:.0}\" font-family=\"serif\">");
@@ -262,8 +324,9 @@ pub fn svg_budgeted(parts: &[Part], setup: &ScoreSetup, budget: usize) -> Result
                 }
                 let total: u32 = m.items.iter().map(|i| i.units).sum::<u32>().max(1);
                 let mut acc = 0u32;
+                let lead = leads.get(mi).copied().unwrap_or(0.0);
                 for it in &m.items {
-                    let x = x0 + 10.0 + (bar_w - 16.0) * f64::from(acc) / f64::from(total);
+                    let x = x0 + 10.0 + lead + (bar_w - 16.0 - lead) * f64::from(acc) / f64::from(total);
                     acc += it.units;
                     let (_, dot) = note_type(it.units);
                     if it.pitches.is_empty() {
@@ -275,7 +338,10 @@ pub fn svg_budgeted(parts: &[Part], setup: &ScoreSetup, budget: usize) -> Result
                     }
                     let steps: Vec<i32> = it.pitches.iter().map(|p2| staff_step(*p2, p.bass)).collect();
                     let filled = it.units < 8;
-                    for (pitch, st) in it.pitches.iter().zip(&steps) {
+                    let offsets = chord_offsets(&it.pitches, p.bass);
+                    let dot_x = x + 8.0 + offsets.iter().map(|o| o.head).fold(0.0, f64::max);
+                    for (st, offset) in steps.iter().zip(&offsets) {
+                        let head_x = x + offset.head;
                         let y = bottom - f64::from(*st) * SP / 2.0;
                         // Ledger lines.
                         let mut l = if *st < 0 { -2 } else { 10 };
@@ -284,21 +350,21 @@ pub fn svg_budgeted(parts: &[Part], setup: &ScoreSetup, budget: usize) -> Result
                             let _ = writeln!(
                                 o,
                                 "<line x1=\"{:.1}\" y1=\"{ly:.1}\" x2=\"{:.1}\" y2=\"{ly:.1}\" stroke=\"black\" stroke-width=\"0.8\"/>",
-                                x - 7.0,
-                                x + 7.0
+                                head_x - 7.0,
+                                head_x + 7.0
                             );
                             l += if *st < 0 { -2 } else { 2 };
                         }
                         let fill = if filled { "black" } else { "white" };
                         let _ = writeln!(
                             o,
-                            "<ellipse cx=\"{x:.1}\" cy=\"{y:.1}\" rx=\"4.6\" ry=\"3.3\" transform=\"rotate(-20 {x:.1} {y:.1})\" fill=\"{fill}\" stroke=\"black\" stroke-width=\"1.1\"/>"
+                            "<ellipse cx=\"{head_x:.1}\" cy=\"{y:.1}\" rx=\"4.6\" ry=\"3.3\" transform=\"rotate(-20 {head_x:.1} {y:.1})\" fill=\"{fill}\" stroke=\"black\" stroke-width=\"1.1\"/>"
                         );
-                        if spell(*pitch).1 != 0 {
-                            let _ = writeln!(o, "<text x=\"{:.1}\" y=\"{:.1}\" font-size=\"12\">♯</text>", x - 14.0, y + 4.0);
+                        if let Some(accidental) = offset.accidental {
+                            let _ = writeln!(o, "<text x=\"{:.1}\" y=\"{:.1}\" font-size=\"12\">♯</text>", x + accidental, y + 4.0);
                         }
                         if dot {
-                            let _ = writeln!(o, "<circle cx=\"{:.1}\" cy=\"{:.1}\" r=\"1.3\"/>", x + 8.0, y - 1.5);
+                            let _ = writeln!(o, "<circle cx=\"{:.1}\" cy=\"{:.1}\" r=\"1.3\"/>", dot_x, y - 1.5);
                         }
                     }
                     if it.units < 16 {
@@ -464,6 +530,51 @@ mod tests {
         assert!(notes[1].contains("<tie type=\"start\"/>") && notes[1].contains("<chord/>"));
         assert!(notes[2].contains("<duration>12</duration>") && notes[2].contains("<tie type=\"stop\"/>"));
         assert_eq!(svg(&parts, &setup()).unwrap().matches("stroke-width=\"0.9\"").count(), 1);
+    }
+    /// Notes a step apart, or a note and its sharp, would hide each other in one column.
+    #[test]
+    fn neighbouring_notes_and_accidentals_of_a_chord_do_not_overlap() {
+        let number = |line: &str, name: &str| -> f64 { line.split(name).nth(1).unwrap().split('"').nth(1).unwrap().parse().unwrap() };
+        for bass in [false, true] {
+            for pitches in [&[60, 62, 64][..], &[60, 61], &[72, 74], &[76, 77, 79], &[61, 63, 66], &[80, 78, 73], &[40, 41], &[73, 75, 77]] {
+                let measure = |pitches: &[u8]| Measure {
+                    numerator: 4,
+                    denominator: 4,
+                    items: vec![Item { pitches: pitches.to_vec(), units: 4, tie_start: vec![], tie_stop: vec![] }],
+                };
+                let drawn = svg(&[Part { name: String::new(), bass, measures: vec![measure(&[]), measure(pitches)] }], &setup()).unwrap();
+                let at = |start: &str, x: &str, y: &str| -> Vec<(f64, f64)> {
+                    drawn.lines().filter(|l| l.starts_with(start)).map(|l| (number(l, x), number(l, y))).collect()
+                };
+                let heads = at("<ellipse", " cx=", " cy=");
+                assert_eq!(heads.len(), pitches.len());
+                let sharps: Vec<_> = drawn.lines().filter(|l| l.contains('♯')).map(|l| (number(l, " x="), number(l, " y="))).collect();
+                assert_eq!(sharps.len(), pitches.iter().filter(|p| spell(**p).1 != 0).count());
+                for (all, width, height) in [(&heads, 8.0, 6.0), (&sharps, 6.0, 9.0)] {
+                    for (i, a) in all.iter().enumerate() {
+                        let clear = |b: &(f64, f64)| (a.0 - b.0).abs() >= width || (a.1 - b.1).abs() >= height;
+                        assert!(all.iter().skip(i + 1).all(clear), "{pitches:?} bass {bass}: {all:?}");
+                    }
+                }
+                let first_head = heads.iter().map(|h| h.0).fold(f64::MAX, f64::min);
+                let bar_line = drawn.lines().filter(|l| l.ends_with("stroke-width=\"1\"/>")).map(|l| number(l, " x1=")).fold(f64::MAX, f64::min);
+                assert!(sharps.iter().all(|s| s.0 + 6.0 < first_head && s.0 > bar_line), "{pitches:?} bass {bass}");
+                assert!(first_head - 4.6 > bar_line, "{pitches:?} bass {bass}");
+            }
+        }
+    }
+    /// The room one part's accidentals take moves the notes of every part.
+    #[test]
+    fn notes_played_together_stay_aligned() {
+        let mut both = vec![parts().remove(0), parts().remove(0)];
+        both[0].measures[0].items[0].pitches = vec![61, 63];
+        both[1].measures[0].items[0].pitches = vec![60];
+        let drawn = svg(&both, &setup()).unwrap();
+        let stems: Vec<&str> = drawn.lines().filter(|l| l.contains("stroke-width=\"1\"")).filter_map(|l| l.split('"').nth(1)).collect();
+        let mut distinct = stems.clone();
+        distinct.sort_unstable();
+        distinct.dedup();
+        assert_eq!(stems.len(), distinct.len() * 2, "{stems:?}");
     }
     #[test]
     fn byte_budgets_and_hostile_durations_fail() {
