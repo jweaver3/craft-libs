@@ -4,6 +4,17 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-audio: CAF files start on time, on the right speakers
+
+- Core Audio Format files with PCM, AAC, ALAC or MPEG audio have a native reader (`decode`, `probe`, `Decoder`), also
+  without the `symphonia` feature, and are read packet by packet instead of whole.
+- AAC in CAF starts and ends where the file says, and seeks are exact. The encoder's priming, typically 2,112 samples,
+  and its padding were played as audio.
+- ALAC with seven or eight channels has them in the right order, and `probe` gives the length that decodes.
+- Four- and five-channel files no longer call a surround channel the subwoofer. A layout that is not in WAV order, or is
+  missing from a file of more than two channels, is reported as unknown.
+- 8-bit PCM in CAF opens.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

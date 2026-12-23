@@ -1,6 +1,7 @@
 //! Size checks on CAF chunks before symphonia reads them: it allocates whatever a magic cookie,
 //! a packet table or a packet claims, and a failed allocation aborts the process.
 
+use super::caf_file::varint;
 use crate::pcm::{be_u16, be_u32, be_u64};
 use crate::{AudioError, Result};
 
@@ -70,18 +71,4 @@ fn packet_table(b: &[u8], body: usize, lists_sizes: bool, lists_frames: bool) ->
         }
     }
     Ok(Some((at - body) as u64))
-}
-
-/// A CAF variable-length integer at `at` and its length in bytes.
-fn varint(b: &[u8], at: usize) -> Option<(u64, usize)> {
-    let mut v = 0u64;
-    for i in 0..9 {
-        let x = *b.get(at + i)?;
-        v |= u64::from(x & 0x7f);
-        if x & 0x80 == 0 {
-            return Some((v, i + 1));
-        }
-        v <<= 7;
-    }
-    None
 }

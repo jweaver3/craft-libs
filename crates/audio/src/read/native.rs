@@ -1,5 +1,5 @@
 //! The native decode path: craft-media's demuxers (ISO BMFF / QuickTime, Matroska / WebM), raw
-//! ADTS, AC-3 and MPEG audio streams, and WAV / AIFF PCM, feeding [`TrackDecoder`].
+//! ADTS, AC-3 and MPEG audio streams, CAF, and WAV / AIFF PCM, feeding [`TrackDecoder`].
 //! [`Native::open`] answers `None` for a stream with no native codec (FLAC, Vorbis in Matroska,
 //! ...) or a container these demuxers do not read; the caller then uses symphonia.
 //!
@@ -10,6 +10,7 @@
 //! delay and padding from its LAME tag, so a file decodes to exactly its presentation length.
 
 use super::aiff;
+use super::caf_file;
 use super::id3v2_len;
 use super::source::{Src, io_error};
 use super::wav::{self, WavParse};
@@ -84,9 +85,9 @@ enum Packets<'a> {
         /// The packets that follow a granule position jump [`bound_gaps`] took out.
         jumps: Vec<bool>,
     },
-    /// Frames of a raw stream: `(offset, length, decoded frames)`.
+    /// Frames of a raw stream or packets of a CAF file: `(offset, length, decoded frames)`.
     Raw { frames: Vec<(u64, u32, u32)>, src: Src<'a>, next: usize },
-    /// Interleaved PCM in `start..start + frames * frame_bytes` (WAV, AIFF).
+    /// Interleaved PCM in `start..start + frames * frame_bytes` (WAV, AIFF, CAF).
     Pcm { src: Src<'a>, start: u64, frames: u64, frame_bytes: u64, next_frame: u64 },
 }
 
@@ -425,6 +426,7 @@ impl<'a> Native<'a> {
         match sniffed.or(detected) {
             Some(Container::Wav) if wav::is_wav(&head) => single(open_wav(src)),
             Some(Container::Aiff) if aiff::is_aiff(&head) => single(open_aiff(src)),
+            Some(Container::Caf) if head.starts_with(b"caff") => single(open_caf(src)),
             Some(Container::Ogg) if ogg::sniff(body) => open_ogg(src, track),
             Some(c @ (Container::Mp4 | Container::QuickTime)) if head.get(4..8) == Some(b"ftyp") => open_mp4(src, c, track),
             Some(c @ (Container::Matroska | Container::WebM)) if body.starts_with(&[0x1A, 0x45, 0xDF, 0xA3]) => open_mkv(src, c, track),
@@ -657,7 +659,46 @@ fn open_aiff<'a>(src: &Src<'a>) -> Option<Result<Native<'a>>> {
     }
 }
 
-/// A WAV or AIFF file's samples as a PCM track.
+/// A CAF file with PCM, or with AAC, ALAC or MPEG audio packets; `None` for the other codecs.
+fn open_caf<'a>(src: &Src<'a>) -> Option<Result<Native<'a>>> {
+    let caf = caf_file::parse(src)?;
+    let file = match caf.audio {
+        caf_file::Audio::Pcm { kind, format, start, len } => {
+            let frames = len / (kind.bytes() as u64 * u64::from(caf.channels));
+            let info = AudioInfo::new(Container::Caf, CodecId::Pcm, format, caf.rate, caf.layout, frames);
+            return pcm_track(src, Container::Caf, info, kind, start, len);
+        }
+        caf_file::Audio::Packets(file) => file,
+    };
+    let mut packets = file.packets;
+    let lookahead = match raw_lookahead(src, &packets, crate::track::LOOKAHEAD_PACKETS) {
+        Ok(lookahead) => lookahead,
+        Err(e) => return Some(Err(e)),
+    };
+    let params = CodecParams::new(file.codec).with_sample_rate(caf.rate).with_channels(caf.channels).with_extradata(file.extradata);
+    let dec = TrackDecoder::new(&params, &lookahead.iter().map(Vec::as_slice).collect::<Vec<_>>()).ok()?;
+    // The file counts frames at its own rate, and AAC with band replication decodes to twice that.
+    let output = |frames: u64| rescale(frames, u64::from(caf.rate), u64::from(dec.sample_rate()));
+    for packet in &mut packets {
+        packet.2 = u32::try_from(output(u64::from(packet.2))).ok().filter(|&n| u64::from(n) <= MAX_PACKET_FRAMES)?;
+    }
+    // The last ALAC packet can be shorter than the file says each one is; its header has its length.
+    if let (Some(read), Some(last)) = (dec.packet_frames_reader(), packets.last_mut()) {
+        let head = src.bytes_upto(last.0, last.1.min(64) as usize);
+        last.2 = read(&head, u64::from(last.2)).and_then(|n| u32::try_from(n).ok()).unwrap_or(last.2).min(last.2);
+    }
+    let decoded = packets.iter().map(|p| u64::from(p.2)).sum::<u64>();
+    let skip = output(file.priming);
+    let present = decoded.saturating_sub(skip);
+    let frames = match output(file.valid) {
+        0 => present.saturating_sub(output(file.remainder)),
+        valid => valid.min(present),
+    };
+    let packets = Packets::Raw { frames: packets, src: src.clone(), next: 0 };
+    Some(Ok(with_decoder(Container::Caf, packets, dec, skip, Some(frames), Some(frames))))
+}
+
+/// The samples of a WAV, AIFF or CAF file as a PCM track.
 fn pcm_track<'a>(
     src: &Src<'a>,
     container: Container,

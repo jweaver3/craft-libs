@@ -538,7 +538,7 @@ match craft_audio::decode(&bytes, None) {
 | Raw ADTS AAC, AC-3, E-AC-3, MP1/MP2 | native frame sync | — |
 | Raw MP3 | native frame sync; symphonia for the free format | Xing / Info / VBRI frame skipped; LAME tag encoder delay and padding |
 | FLAC | symphonia | — |
-| CAF | symphonia | — |
+| CAF | native for PCM, AAC, ALAC and MP1/MP2/MP3; symphonia for the others (ADPCM, A-law, µ-law) | packet table: priming, valid frames and remainder |
 
 ## Limits
 
@@ -598,8 +598,7 @@ match craft_audio::decode(&bytes, None) {
   ffmpeg and `flac -d` ignore that mask and use their default layout for the channel count.
 - Not decoded at all: Speex.
 - `TrackDecoder` returns `Unsupported` for FLAC; `decode` and `Decoder` read it through
-  symphonia. Vorbis in Matroska and ALAC in CAF also go through symphonia (craft-media has no CAF
-  demuxer).
+  symphonia. Vorbis in Matroska also goes through symphonia.
 - ALAC: craft-media's MP4 muxer writes no `chan` box, so an M4A of more than two channels (from
   `EncodeFormat::Alac` or muxed from `alac::Encoder` packets) carries no explicit layout; decoders
   then use the standard ALAC layout for the count, which is the one written.
@@ -799,8 +798,6 @@ Notes while symphonia is in use:
   streams through `Decoder`.
 - symphonia allocates sizes taken from the file. Container size fields of WAV, FLAC, MP4 and CAF
   files are checked against the file length before symphonia reads them.
-- AAC in CAF: the priming is not trimmed and `Decoder::seek` is not sample-exact, as CAF goes
-  through symphonia.
 - A panic inside symphonia is caught and returned as `AudioError::Malformed` only where panics
   unwind: native builds with the default `panic = "unwind"`. On `wasm32-unknown-unknown`, and in
   an app built with `panic = "abort"`, such a panic aborts. The native decoders do not panic.
@@ -908,8 +905,7 @@ The codec modules' public items keep their names, so apps can re-export them
   short slices instead of filling them with silence.
 - `DecodeOptions` is not `Copy`.
 - The FLAC encoder's vendor string is `craft-audio <version>`.
-- `decode` tries native decoders first. AAC, ALAC, Opus, AC-3 and MP2 no longer go through symphonia, except AAC in
-  CAF.
+- `decode` tries native decoders first. AAC, ALAC, Opus, AC-3 and MP2 no longer go through symphonia.
   MP4 and Matroska files decode to presentation length. A packet that fails is concealed, not
   dropped. A failed source read is `AudioError::Io`.
 
