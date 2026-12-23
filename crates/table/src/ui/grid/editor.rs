@@ -1,9 +1,10 @@
 //! The in-cell editor of the grid: the draft, its modes and formula point mode.
 
 use craft_behavior::{EditorInput, Granularity, MoveMods, NavMove, TextPos};
+use std::collections::VecDeque;
 use std::ops::Range;
 
-use super::{CellAt, CellRange, absolute_range_reference};
+use super::{CellAt, CellEdit, CellRange, absolute_range_reference};
 
 /// The characters after which a formula expects a reference.
 const OPERATORS: &str = "=+-*/(,^&<>:;";
@@ -206,6 +207,10 @@ pub(super) struct EditState {
     pub(super) point: Option<Point>,
     /// End was pressed and no arrow has followed: the next arrow jumps to the edge of the data region.
     pub(super) end_mode: bool,
+    /// What was typed after a key of the last pass that moves to another cell: it goes to the cell that key moved to.
+    pub(super) typed_ahead: Vec<EditorInput>,
+    /// Finished edits still to report, oldest first: a pass reports one.
+    pub(super) finished: VecDeque<CellEdit>,
 }
 
 impl EditState {

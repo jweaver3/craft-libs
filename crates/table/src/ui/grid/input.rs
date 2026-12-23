@@ -3,10 +3,11 @@
 
 use std::sync::Arc;
 
-use craft_behavior::{EditEvent, EditorInput, GestureId, ItemLayout as _, Mixed, PointerButton, PressCancel, PressPhase, PressState};
+use craft_behavior::{EditEvent, EditorInput, GestureId, Intent, ItemLayout as _, Mixed, PointerButton, PressCancel, PressPhase, PressState};
 use craft_keymap::{Chord, Key, Mods};
 use craft_ui::contract::{Cx, Focus as _, Pointer as _, Remember as _};
-use craft_ui::runtime::commands::{ClipContent, Commands as _};
+use craft_ui::runtime::commands::{ClipContent, CommandAccess as _, Commands as _};
+use craft_ui::runtime::keys::take_first_claimed_placed;
 use craft_ui::runtime::pending::Pending;
 use egui::{Pos2, Rect};
 
@@ -91,6 +92,23 @@ fn fill_range(source: &CellRange<u32>, target: CellAt<u32>) -> CellRange<u32> {
     }
 }
 
+/// An input of the in-cell editor with its order among the frame's events.
+type Placed = ((usize, u8), EditorInput);
+
+/// `inputs` before and from the event at `place` on.
+fn split_at_place(inputs: Vec<Placed>, place: usize) -> (Vec<Placed>, Vec<Placed>) {
+    inputs.into_iter().partition(|((at, _), _)| *at < place)
+}
+
+/// `inputs` for this pass, and the ones typed after the move at `moved_at` that wait for the cell it goes to. A
+/// composition is not held back: the input method reads the draft in the pass its text arrives.
+fn hold_typed(inputs: Vec<Placed>, moved_at: usize) -> (Vec<Placed>, Vec<Placed>) {
+    if inputs.iter().any(|(_, input)| matches!(input, EditorInput::Preedit { .. })) {
+        return (inputs, Vec::new());
+    }
+    inputs.into_iter().partition(|((at, _), input)| *at < moved_at || !matches!(input, EditorInput::Text(_) | EditorInput::Delete { .. }))
+}
+
 /// One arrow press and the state it runs in.
 struct ArrowStep {
     direction: CellDirection,
@@ -102,6 +120,12 @@ struct ArrowStep {
 
 /// The grid's claimed keys that were pressed in a pass.
 struct ClaimedKeys {
+    /// The place among the frame's events of the first Enter or Tab.
+    advance_at: Option<usize>,
+    /// The place of the first key that selects another cell while none is open.
+    to_cell_at: Option<usize>,
+    /// The place of the first plain arrow or page key, which the collection moves by once the grid's keys have run.
+    moved_at: Option<usize>,
     escape: bool,
     advance: Option<(CellAdvance, bool)>,
     /// F2, Alt+Enter or Ctrl+Enter.
@@ -126,37 +150,64 @@ struct ReadyKeys {
 
 impl ClaimedKeys {
     fn take(cx: &mut Cx<'_, CellGrid<'_>>) -> Self {
+        let id = cx.response.id;
+        let arrows_with = |cmd, shift| ARROWS.map(|(key, _)| Chord::new(mods(cmd, shift), key));
+        let to_cell: Vec<Chord> = [[false, false], [false, true], [true, false], [true, true]]
+            .into_iter()
+            .flat_map(|[cmd, shift]| arrows_with(cmd, shift))
+            .chain([HOME, CMD_HOME, CMD_END])
+            .collect();
+        let mut pressed = Vec::new();
+        let mut first_place = |chords: &[Chord]| {
+            let from = pressed.len();
+            pressed.extend(std::iter::from_fn(|| take_first_claimed_placed(cx.command_ctx(), id, chords)));
+            pressed[from..].iter().find_map(|&(_, place)| place)
+        };
+        let advance_at = first_place(&ADVANCES.map(|(chord, ..)| chord));
+        let to_cell_at = first_place(&to_cell);
+        let took = |chord: Chord| pressed.iter().any(|&(taken, _)| taken == chord);
+        // The collection reads these after the grid's own keys.
+        let moved_at = cx.intents.clone().take_where_placed(|intent| matches!(intent, Intent::Move(..))).and_then(|(_, place)| place);
         let escape = cx.take_claimed(ESCAPE);
-        let advance = ADVANCES.iter().find_map(|&(chord, along, back)| cx.take_claimed(chord).then_some((along, back)));
+        let advance = ADVANCES.iter().find_map(|&(chord, along, back)| took(chord).then_some((along, back)));
         let f2 = cx.take_claimed(F2);
         let edit_key = EDIT_KEYS.iter().filter(|&&chord| cx.take_claimed(chord)).count() > 0;
         let mut arrows = Vec::new();
         for shift in [false, true] {
             for (key, direction) in ARROWS {
-                if cx.take_claimed(Chord::new(mods(false, shift), key)) {
+                if took(Chord::new(mods(false, shift), key)) {
                     arrows.push((direction, shift, false));
                 }
-                if cx.take_claimed(Chord::new(mods(true, shift), key)) {
+                if took(Chord::new(mods(true, shift), key)) {
                     arrows.push((direction, shift, true));
                 }
             }
         }
         ClaimedKeys {
+            advance_at,
+            to_cell_at,
+            moved_at,
             escape,
             advance,
             f2: f2 || edit_key,
             arrows,
-            home: cx.take_claimed(HOME),
+            home: took(HOME),
             end: cx.take_claimed(END),
             ready: ReadyKeys {
-                cmd_home: cx.take_claimed(CMD_HOME),
-                cmd_end: cx.take_claimed(CMD_END),
+                cmd_home: took(CMD_HOME),
+                cmd_end: took(CMD_END),
                 next_sheet: cx.take_claimed(NEXT_SHEET),
                 previous_sheet: cx.take_claimed(PREVIOUS_SHEET),
                 column_key: cx.take_claimed(COLUMN_KEY),
                 row_key: cx.take_claimed(ROW_KEY),
             },
         }
+    }
+
+    /// The place among the frame's events of the first key that takes a grid in `mode` to another cell.
+    fn leaves_at(&self, mode: Mode) -> Option<usize> {
+        let to_cell = self.to_cell_at.filter(|_| mode == Mode::Ready);
+        [self.advance_at, to_cell, self.moved_at].into_iter().flatten().min()
     }
 
     /// Whether a key other than an arrow or End was pressed, or an editor input arrived.
@@ -230,6 +281,53 @@ impl CellGrid<'_> {
         }
     }
 
+    /// One input of the in-cell editor: it opens the active cell or changes the open one. True for a Paste into a
+    /// grid with no open cell, which the caller reads from the clipboard.
+    fn type_input(
+        &self,
+        state: &mut EditState,
+        selection: &mut CellSelection<u32>,
+        space: &CellSpace<'_, u32>,
+        edits: &mut Vec<GridEdit>,
+        input: EditorInput,
+    ) -> bool {
+        match (state.mode, input) {
+            (Mode::Ready, EditorInput::Delete { forward: true, .. }) => edits.push(GridEdit::Clear),
+            (Mode::Ready, EditorInput::Delete { forward: false, .. }) => {
+                if let Some(cell) = selection.active().copied() {
+                    edits.push(GridEdit::ClearAndEdit);
+                    state.open(cell, Mode::Enter, "");
+                }
+            }
+            (Mode::Ready, EditorInput::Edit(craft_behavior::EditCommand::Copy)) => edits.push(GridEdit::Copy),
+            (Mode::Ready, EditorInput::Edit(craft_behavior::EditCommand::Cut)) => edits.push(GridEdit::Cut),
+            (Mode::Ready, EditorInput::Edit(craft_behavior::EditCommand::Paste)) => return true,
+            (Mode::Ready, EditorInput::Edit(craft_behavior::EditCommand::SelectAll)) => {
+                if let Some(all) = space.all() {
+                    selection.select_range(all, space);
+                }
+            }
+            (Mode::Ready, input @ (EditorInput::Text(_) | EditorInput::Preedit { .. })) => {
+                if let Some(cell) = selection.active().copied() {
+                    let typed = match &input {
+                        EditorInput::Text(text) => Some(text.to_string()),
+                        _ => None,
+                    };
+                    state.open(cell, Mode::Enter, "");
+                    state.draft.apply(input);
+                    edits.push(GridEdit::BeginEdit { typed });
+                }
+            }
+            (Mode::Ready, _) | (_, EditorInput::Newline { .. } | EditorInput::Tab | EditorInput::Cancel) => {}
+            (_, EditorInput::Move(..)) if state.pointing() => {}
+            (_, input) => {
+                state.point = None;
+                state.draft.apply(input);
+            }
+        }
+        false
+    }
+
     /// The Ready-mode keys that jump the selection to the start or end of the data, change the sheet or take a whole
     /// column or row.
     fn ready_keys(
@@ -273,10 +371,7 @@ impl CellGrid<'_> {
     }
 
     fn next_gesture(cx: &mut Cx<'_, Self>) -> GestureId {
-        {
-            use craft_ui::runtime::commands::CommandAccess as _;
-            craft_ui::runtime::edit::next_gesture_id(cx.command_ctx())
-        }
+        craft_ui::runtime::edit::next_gesture_id(cx.command_ctx())
     }
 
     /// Keys and pointer gestures of one pass.
@@ -297,10 +392,11 @@ impl CellGrid<'_> {
         let mut preview = Preview::default();
 
         let keys = ClaimedKeys::take(cx);
-        let inputs: Vec<EditorInput> = cx.editor_input().collect();
+        let mut inputs: Vec<Placed> = cx.placed_editor_inputs().collect();
         // Any key other than an arrow or End, and any press, ends the mode.
         let other_key = keys.ends_end_mode(!inputs.is_empty());
-        let ClaimedKeys { escape, advance, f2, arrows, home, end, ready } = keys;
+        let leaves_at = keys.leaves_at(if state.typed_ahead.is_empty() { state.mode } else { Mode::Enter });
+        let ClaimedKeys { moved_at, escape, advance, f2, arrows, home, end, ready, .. } = keys;
         // End mode (Excel): a bare End toggles it in Ready mode and while pointing at a reference. The key stage hands
         // the bare End to a grid that declares `EndKey::EndMode` as a claimed chord; in an edit it moves the caret.
         let end_mode_allowed = state.mode == Mode::Ready || state.pointing();
@@ -309,29 +405,39 @@ impl CellGrid<'_> {
         state.end_mode =
             if end_mode_key { !armed } else { armed && arrows.is_empty() && !other_key && !matches!(cx.press().phase, PressPhase::Down { .. }) };
 
-        let mut deferred = Vec::new();
+        let mut paste = false;
         let mut edits = Vec::new();
-        let mut committed: Option<CellEdit> = None;
         {
             let space = self.space(&order, &hidden_rows, &hidden_columns);
             let model = self.model;
-            let commit = |state: &mut EditState, committed: &mut Option<CellEdit>| {
+            let commit = |state: &mut EditState| {
                 if let Some(cell) = state.cell {
-                    *committed = Some(CellEdit::new(cell, state.draft.text()));
+                    state.finished.push_back(CellEdit::new(cell, state.draft.text()));
                 }
                 state.close();
             };
             if state.mode != Mode::Ready && lead.is_some_and(|lead| Some(lead) != state.cell) {
-                commit(&mut state, &mut committed);
+                commit(&mut state);
+            }
+            for input in std::mem::take(&mut state.typed_ahead) {
+                paste |= self.type_input(&mut state, &mut selection, &space, &mut edits, input);
             }
             if state.mode != Mode::Ready && escape {
                 state.close();
             } else if state.mode == Mode::Ready && escape && !self.copy_mark.is_empty() {
                 edits.push(GridEdit::ClearCopyMark);
             }
+            // What was typed before the key that leaves the cell goes into the cell.
+            if let Some(place) = leaves_at {
+                let (before, after) = split_at_place(inputs, place);
+                inputs = after;
+                for (_, input) in before {
+                    paste |= self.type_input(&mut state, &mut selection, &space, &mut edits, input);
+                }
+            }
             if let Some((along, back)) = advance {
                 if state.mode != Mode::Ready {
-                    commit(&mut state, &mut committed);
+                    commit(&mut state);
                 }
                 if state.mode == Mode::Ready && !self.copy_mark.is_empty() && !back && along == CellAdvance::Enter {
                     edits.push(GridEdit::PasteAtActive);
@@ -365,50 +471,24 @@ impl CellGrid<'_> {
                 }
                 self.ready_keys(&mut selection, &space, &mut edits, ready, frozen.1);
             }
-            for input in inputs {
-                match (state.mode, input) {
-                    (Mode::Ready, EditorInput::Delete { forward: true, .. }) => edits.push(GridEdit::Clear),
-                    (Mode::Ready, EditorInput::Delete { forward: false, .. }) => {
-                        if let Some(cell) = lead {
-                            edits.push(GridEdit::ClearAndEdit);
-                            state.open(cell, Mode::Enter, "");
-                        }
-                    }
-                    (Mode::Ready, EditorInput::Edit(craft_behavior::EditCommand::Copy)) => edits.push(GridEdit::Copy),
-                    (Mode::Ready, EditorInput::Edit(craft_behavior::EditCommand::Cut)) => edits.push(GridEdit::Cut),
-                    (Mode::Ready, EditorInput::Edit(craft_behavior::EditCommand::Paste)) => deferred.push(()),
-                    (Mode::Ready, EditorInput::Edit(craft_behavior::EditCommand::SelectAll)) => {
-                        if let Some(all) = space.all() {
-                            selection.select_range(all, &space);
-                        }
-                    }
-                    (Mode::Ready, input @ (EditorInput::Text(_) | EditorInput::Preedit { .. })) => {
-                        if let Some(cell) = lead {
-                            let typed = match &input {
-                                EditorInput::Text(text) => Some(text.to_string()),
-                                _ => None,
-                            };
-                            state.open(cell, Mode::Enter, "");
-                            state.draft.apply(input);
-                            edits.push(GridEdit::BeginEdit { typed });
-                        }
-                    }
-                    (Mode::Ready, _) | (_, EditorInput::Newline { .. } | EditorInput::Tab | EditorInput::Cancel) => {}
-                    (_, EditorInput::Move(..)) if state.pointing() => {}
-                    (_, input) => {
-                        state.point = None;
-                        state.draft.apply(input);
-                    }
-                }
+            // What was typed after a plain arrow waits for the pass that sees the new cell.
+            let (now, ahead) = match moved_at {
+                Some(place) => hold_typed(inputs, place),
+                None => (inputs, Vec::new()),
+            };
+            for (_, input) in now {
+                paste |= self.type_input(&mut state, &mut selection, &space, &mut edits, input);
             }
+            state.typed_ahead = ahead.into_iter().map(|(_, input)| input).collect();
         }
         self.pass.edits.extend(edits);
-        if committed.is_some() {
-            self.pass.committed = committed;
+        if let Some(edit) = state.finished.pop_front() {
+            self.pass.committed = Some(edit);
         }
-        if !deferred.is_empty()
-            && let Pending::Ready(ClipContent { text: Some(text), .. }) = cx.clipboard().paste()
-        {
+        if !state.typed_ahead.is_empty() || !state.finished.is_empty() {
+            craft_ui::runtime::frame::request_repaint(cx.command_ctx());
+        }
+        if paste && let Pending::Ready(ClipContent { text: Some(text), .. }) = cx.clipboard().paste() {
             self.pass.edits.push(GridEdit::Paste(text.to_string()));
         }
         // A key that moves the active cell moves the collection's lead there and scrolls it into view (Excel).
