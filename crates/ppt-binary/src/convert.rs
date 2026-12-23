@@ -1162,7 +1162,8 @@ impl Map {
 }
 
 /// A box in points from an anchor. A shape turned by 45–135° or 225–315° stores the box of its
-/// turned outline: swap it back.
+/// turned outline: swap it back. The file's shape is turned and then flipped, a DrawingML shape
+/// flipped and then turned, so one flip (not two) turns the angle the other way.
 fn xfrm(a: &draw::Anchor, m: Map, rot: f64, flip_h: bool, flip_v: bool) -> Xfrm {
     let finite = |v: f64| if v.is_finite() { v } else { 0.0 };
     let (l, t, r, b) = (finite(a.left * m.sx + m.ox), finite(a.top * m.sy + m.oy), finite(a.right * m.sx + m.ox), finite(a.bottom * m.sy + m.oy));
@@ -1174,6 +1175,7 @@ fn xfrm(a: &draw::Anchor, m: Map, rot: f64, flip_h: bool, flip_v: bool) -> Xfrm 
         x = cx - w / 2.0;
         y = cy - h / 2.0;
     }
+    let rot = if flip_h == flip_v { rot } else { (360.0 - rot) % 360.0 };
     Xfrm { x, y, w, h, rot, flip_h, flip_v }
 }
 
@@ -1233,6 +1235,25 @@ mod tests {
     #![allow(clippy::unwrap_used)]
 
     use super::*;
+
+    /// A point of the shape lands in the same place whether the file's order (turn, then flip) or
+    /// DrawingML's (flip, then turn) places it.
+    #[test]
+    fn a_turned_and_flipped_shape_keeps_its_place() {
+        let turn = |(x, y): (f64, f64), deg: f64| {
+            let (sin, cos) = deg.to_radians().sin_cos();
+            (x * cos - y * sin, x * sin + y * cos)
+        };
+        let flip = |(x, y): (f64, f64), h: bool, v: bool| (if h { -x } else { x }, if v { -y } else { y });
+        let anchor = draw::Anchor { left: 0.0, top: 0.0, right: 800.0, bottom: 400.0 };
+        for (h, v) in [(false, false), (true, false), (false, true), (true, true)] {
+            for deg in [0.0, 30.0, 90.0, 200.0] {
+                let t = xfrm(&anchor, TOP, deg, h, v);
+                let (file, drawingml) = (flip(turn((3.0, 1.0), deg), h, v), turn(flip((3.0, 1.0), t.flip_h, t.flip_v), t.rot));
+                assert!((file.0 - drawingml.0).hypot(file.1 - drawingml.1) < 1e-9, "{h} {v} {deg}: {file:?} {drawingml:?}");
+            }
+        }
+    }
 
     /// [MS-ODRAW] `fillFocus` is where the back colour sits; LibreOffice draws 0° from the top
     /// (storytold/deckcraft#1137 review: the linear gradient's colours were reversed, the radial one inside out).
