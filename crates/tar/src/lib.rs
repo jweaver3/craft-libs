@@ -318,7 +318,8 @@ fn tar_kind(typeflag: u8, name: &str) -> MemberKind {
         b'1' => MemberKind::Hardlink,
         b'2' => MemberKind::Symlink,
         b'3' | b'4' => MemberKind::Device,
-        b'5' => MemberKind::Dir,
+        // `D` is a folder in a GNU incremental archive; its data lists the files that were in it.
+        b'5' | b'D' => MemberKind::Dir,
         b'6' => MemberKind::Fifo,
         _ => MemberKind::Other,
     }
