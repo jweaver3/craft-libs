@@ -4,6 +4,9 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-file-formats: older DesignCraft documents are recognized
+- `detect` looks for the key `nextId`, as DesignCraft writes it, and no longer for `next_id`. It also takes a document with other keys after the ten it looks for, or one that goes on past the first mebibyte.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
