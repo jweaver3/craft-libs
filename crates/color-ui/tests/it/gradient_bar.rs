@@ -396,6 +396,92 @@ fn a_stop_dragged_off_the_bar_comes_off_unless_it_returns_or_is_one_of_the_last_
     assert_eq!(*rig.stops.borrow(), before, "the last two stops of a row cannot be torn off");
 }
 
+/// An app that keeps the stops in a form of its own: it applies every edit to what it holds and hands that back through
+/// `stored`.
+fn rig_storing(start: GradientStops, stored: fn(GradientStops) -> GradientStops) -> Rig {
+    let stops = Rc::new(RefCell::new(stored(start)));
+    let seen = Rc::new(RefCell::new(Seen::default()));
+    let (shared, report) = (stops.clone(), seen.clone());
+    let mut fixture = Fixture::new(move |ui| {
+        ui.add_space(500.0);
+        let held = shared.borrow().clone();
+        let out = GradientEditor::new("Gradient", Bind::given(held)).fields(false).show(ui);
+        for event in &out.edit.events {
+            let mut stops = shared.borrow_mut();
+            event.apply(&mut stops);
+            *stops = stored(stops.clone());
+        }
+        report.borrow_mut().events.extend(out.edit.events.iter().map(kind));
+    });
+    fixture.room(vec2(400.0, 1300.0));
+    fixture.settle();
+    Rig { fixture, stops, seen }
+}
+
+/// An app that hands the dragged stops back with tags of its own, with the stops at one location in its own order or
+/// without opaque opacity stops has stored the drag, not changed the gradient under it: the drag goes on.
+#[trial]
+fn a_drag_goes_on_when_the_app_stores_the_stops_in_its_own_form() {
+    // Drags the marker `name` through `by`, a step a frame, and releases it.
+    let drag = |rig: &mut Rig, name: &str, by: &[Vec2]| {
+        let from = rig.marker(name).center();
+        rig.seen.borrow_mut().events.clear();
+        rig.fixture.drag_hold_at(from, by[0]);
+        for by in by {
+            rig.fixture.frame(vec![Event::PointerMoved(from + *by)]).idle(1);
+        }
+        rig.fixture.release_at(from + by[by.len() - 1]);
+        rig.fixture.idle(2);
+        let events = rig.seen.borrow().events.clone();
+        assert!(!events.contains(&"cancel") && events.last() == Some(&"commit"), "{name}: {events:?}");
+    };
+    let length = |rig: &Rig| rig.marker("Color stop 3 of 3").center().x - rig.marker("Color stop 1 of 3").center().x;
+
+    let mut rig = rig_storing(three(), |mut stops| {
+        stops.color.iter_mut().zip(1..).for_each(|(stop, place)| stop.tag = place);
+        stops
+    });
+    let by = length(&rig);
+    drag(&mut rig, "Color stop 1 of 3", &[vec2(by * 0.3, 0.0), vec2(by * 0.6, 0.0), vec2(by * 0.75, 0.0)]);
+    let colors: Vec<Srgba> = rig.stops.borrow().color.iter().map(|stop| stop.color).collect();
+    assert_eq!(colors, [Srgba::BLACK, RED, BLUE], "the first stop passed the middle one");
+
+    let mut rig = rig_storing(three(), |mut stops| {
+        stops.color.sort_by(|a, b| a.location.total_cmp(&b.location).then(b.tag.cmp(&a.tag)));
+        stops
+    });
+    let by = length(&rig);
+    drag(&mut rig, "Color stop 2 of 3", &[vec2(by * 0.6, 0.0), vec2(by * 0.2, 0.0)]);
+    let at = rig.stops.borrow().color[1].location;
+    assert!(at > 0.5 && at < 1.0, "the middle stop went to the end and came back: {at}");
+
+    let mut rig = rig_storing(three_and_three(), |mut stops| {
+        if stops.opacity.iter().all(|stop| stop.opacity >= 1.0) {
+            stops.opacity.clear();
+        }
+        stops
+    });
+    let off = vec2(0.0, -rig.marker("Gradient").rect.height() * 4.0);
+    drag(&mut rig, "Opacity stop 2 of 3", &[off, vec2(4.0, 0.0)]);
+    assert_eq!(rig.opacity_tags(), [11, 12, 13], "the translucent stop came back");
+}
+
+/// The app replaces the stops while the button is down, as an undo or a second editor does: the release leaves the new
+/// ones alone.
+#[trial]
+fn a_release_after_the_app_replaced_the_stops_keeps_the_new_ones() {
+    let mut rig = rig(three(), StopRules::default(), false);
+    let from = rig.marker("Color stop 3 of 3").center();
+    rig.fixture.drag_hold_at(from, vec2(-20.0, 0.0));
+    let replaced = GradientStops::new([0.0, 0.25, 0.75].map(|at| ColorStop::new(at, Srgba::WHITE)).to_vec());
+    *rig.stops.borrow_mut() = replaced.clone();
+    rig.fixture.idle(2);
+    rig.fixture.frame(vec![Event::PointerMoved(from - vec2(40.0, 0.0))]);
+    rig.fixture.release_at(from - vec2(40.0, 0.0));
+    rig.fixture.idle(2);
+    assert_eq!(*rig.stops.borrow(), replaced);
+}
+
 /// Four colour stops, the middle two at the same location: tags 1 at 0, 2 and 3 at 0.5, 4 at 1.
 fn tied_in_the_middle() -> GradientStops {
     GradientStops::new(vec![
