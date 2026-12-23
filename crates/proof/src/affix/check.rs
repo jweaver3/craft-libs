@@ -99,6 +99,14 @@ impl AffixDict {
         self.is_forbidden(&self.normalize(w))
     }
 
+    /// Is `w` a forbidden stem or an affixed form of one, and of no other stem? Then it is no word
+    /// either: neither its parts (Swedish `solstålarna`, from the forbidden `solstål`, as
+    /// `sol` + `stålarna`) nor its lower-case form make it one, as in Hunspell.
+    fn is_forbidden_form(&self, w: &str) -> bool {
+        let any = Excluded::default();
+        self.forbidden.is_some() && (self.is_forbidden(w) || (self.simple_word(w, any) && !self.simple_word(w, any.and(self.forbidden))))
+    }
+
     /// Flag set of the stem `w`, whatever flags it carries.
     pub(super) fn stem_set(&self, w: &str) -> Option<&[u16]> {
         self.stem_lookup(w).map(|(_, set)| set)
@@ -242,7 +250,7 @@ impl AffixDict {
         let mut left = allowed;
         let found = self.flag_compound_spending(&w, e, matches!(casing(&w), Casing::Initial | Casing::Upper), &mut left, Some(pieces));
         *budget = budget.saturating_sub(allowed - left);
-        found
+        found && !self.is_forbidden_form(&w)
     }
 
     /// Whether the dictionary compounds by flags (suggestion candidates then cost more).
@@ -276,7 +284,7 @@ impl AffixDict {
     /// starts with a capital (`w` may be its lower-case form): a compound whose last part has
     /// `FORCEUCASE` is right only then.
     fn contains_in(&self, w: &str, excluded: Excluded, capitalized: bool) -> bool {
-        self.simple_word(w, excluded) || self.compound(w, excluded) || self.flag_compound(w, excluded, capitalized)
+        self.simple_word(w, excluded) || ((self.compound(w, excluded) || self.flag_compound(w, excluded, capitalized)) && !self.is_forbidden_form(w))
     }
 
     /// Is `w` a stem or an affixed form of one (no compound)? Affixes that are only valid inside
@@ -609,6 +617,9 @@ impl AffixDict {
         let keep = excluded.keeping(self.keepcase);
         match casing(&w) {
             Casing::Lower => false,
+            // A spelling forbidden with its capitals isn't looked up without them (Dutch lists
+            // `Koekhuis` as forbidden: `koek` + `huis` doesn't make it right).
+            _ if self.is_forbidden_form(&w) => false,
             // A compound may join a capitalized stem to others, and the word start with a
             // capital (`FooQux` from `foo` and `Qux`: right in the CLI).
             Casing::Mixed => w.chars().next().is_some_and(char::is_uppercase) && self.flag_compound(&decapitalize(&w), keep, true),
@@ -620,10 +631,12 @@ impl AffixDict {
             }
             Casing::Upper => {
                 let lower = w.to_lowercase();
-                self.contains_except(&capitalize(&lower), keep)
-                    || self.contains_in(&lower, keep, true)
-                    || self.mixed_case(&lower, keep)
-                    || (self.check_sharps && self.sharps(&lower, excluded))
+                let initial = capitalize(&lower);
+                self.contains_except(&initial, keep)
+                    || (!self.is_forbidden_form(&initial)
+                        && (self.contains_in(&lower, keep, true)
+                            || self.mixed_case(&lower, keep)
+                            || (self.check_sharps && self.sharps(&lower, excluded))))
             }
         }
     }
