@@ -366,25 +366,6 @@ pub fn svg_budgeted(parts: &[Part], setup: &ScoreSetup, budget: usize) -> Result
     Ok(o)
 }
 
-/// The meter of `m` from `x`, its numbers over each other and each two staff spaces high, when the
-/// measure `before` it has another or there is none; returns the width it takes.
-fn time_signature(o: &mut String, x: f64, y0: f64, sp: f64, m: &Measure, before: Option<&Measure>) -> f64 {
-    if before.is_some_and(|b| (b.numerator, b.denominator) == (m.numerator, m.denominator)) {
-        return 0.0;
-    }
-    let digits = m.numerator.max(m.denominator).to_string().len();
-    let width = sp * 1.5 * digits as f64;
-    for (number, baseline) in [(m.numerator, y0 + 2.0 * sp), (m.denominator, y0 + 4.0 * sp)] {
-        let _ = writeln!(
-            o,
-            "<text x=\"{:.1}\" y=\"{baseline:.1}\" font-size=\"{:.1}\" font-weight=\"bold\" text-anchor=\"middle\">{number}</text>",
-            x + width / 2.0,
-            sp * 3.0
-        );
-    }
-    width + sp / 2.0
-}
-
 fn rest(o: &mut String, x: f64, y0: f64, sp: f64, units: u32) {
     let mid = y0 + 2.0 * sp;
     match units {
@@ -417,6 +398,25 @@ fn rest(o: &mut String, x: f64, y0: f64, sp: f64, units: u32) {
             }
         }
     }
+}
+
+/// The meter of `m` from `x`, its numbers over each other and each two staff spaces high, when the
+/// measure `before` it has another or there is none; returns the width it takes.
+fn time_signature(o: &mut String, x: f64, y0: f64, sp: f64, m: &Measure, before: Option<&Measure>) -> f64 {
+    if before.is_some_and(|b| (b.numerator, b.denominator) == (m.numerator, m.denominator)) {
+        return 0.0;
+    }
+    let digits = m.numerator.max(m.denominator).to_string().len();
+    let width = sp * 1.5 * digits as f64;
+    for (number, baseline) in [(m.numerator, y0 + 2.0 * sp), (m.denominator, y0 + 4.0 * sp)] {
+        let _ = writeln!(
+            o,
+            "<text x=\"{:.1}\" y=\"{baseline:.1}\" font-size=\"{:.1}\" font-weight=\"bold\" text-anchor=\"middle\">{number}</text>",
+            x + width / 2.0,
+            sp * 3.0
+        );
+    }
+    width + sp / 2.0
 }
 
 // Public notation data can come from callers other than SoundCraft's bounded layout.
