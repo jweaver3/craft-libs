@@ -173,6 +173,21 @@ fn a_fixed_layout_book_declares_its_rendition_and_lists_pages() {
     assert!(Epub::open(&bytes).unwrap().package.pre_paginated);
 }
 
+/// EPUB 3.3: the navigation document has exactly one `toc` list, also when the book's
+/// navigation is a page list. Readers and stores refuse a book without one.
+#[test]
+fn a_page_list_comes_with_a_table_of_contents() {
+    let mut b = book();
+    let page = |href: &str, label: &str| NavItem { href: href.into(), label: label.into(), level: 1 };
+    b.nav = Nav { kind: NavKind::PageList, heading: "Pages".into(), items: vec![page("content2.xhtml", "ii"), page("content.xhtml", "1")] };
+    let bytes = write(&b).unwrap();
+    let nav = text(&bytes, "OEBPS/nav.xhtml");
+    assert_eq!((nav.matches("epub:type=\"toc\"").count(), nav.matches("epub:type=\"page-list\"").count()), (1, 1), "{nav}");
+    let toc = Epub::open(&bytes).unwrap().toc().unwrap();
+    assert_eq!(toc.iter().map(|e| e.label.as_str()).collect::<Vec<_>>(), [b.metadata.title.as_str()], "{nav}");
+    craft_xml::Options::default().strict().parse(nav.as_bytes()).expect("well formed");
+}
+
 #[test]
 fn a_huge_title_is_capped() {
     let mut b = book();

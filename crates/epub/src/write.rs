@@ -6,7 +6,7 @@ use std::fmt::Write as _;
 
 use craft_xml::{esc, esc_attr, is_name};
 
-use crate::text::{valid_language_tag, w3cdtf};
+use crate::text::{contents_title, valid_language_tag, w3cdtf};
 use crate::{Error, MIMETYPE};
 
 /// Characters of the title the package keeps. A title is usually repeated in every content
@@ -93,7 +93,9 @@ pub enum NavKind {
     /// A table of contents (`epub:type="toc"`).
     #[default]
     Toc,
-    /// A list of pages (`epub:type="page-list"`), for a fixed-layout book.
+    /// A list of pages (`epub:type="page-list"`), for a fixed-layout book. A table of contents
+    /// with one entry, to the first spine item, is written beside it: EPUB 3.3 asks for one in
+    /// every book.
     PageList,
 }
 
@@ -315,18 +317,28 @@ fn nav_items<'b>(book: &'b Book) -> Cow<'b, [NavItem]> {
     if !book.nav.items.is_empty() {
         return Cow::Borrowed(&book.nav.items);
     }
+    Cow::Owned(vec![first_page(book)])
+}
+
+/// An entry to the first spine item, labelled with the title.
+fn first_page(book: &Book) -> NavItem {
     let path = book.spine.first().and_then(|id| book.resources.iter().find(|r| &r.id == id)).map(|r| href(&r.path)).unwrap_or_default();
-    Cow::Owned(vec![NavItem { href: path, label: capped_title(&book.metadata.title).to_string(), level: 1 }])
+    NavItem { href: path, label: capped_title(&book.metadata.title).to_string(), level: 1 }
 }
 
 fn nav_document(book: &Book) -> String {
-    let kind = match book.nav.kind {
-        NavKind::Toc => "toc",
-        NavKind::PageList => "page-list",
-    };
     let start = |_: usize, i: &NavItem| format!("<li><a href=\"{}\">{}</a>", esc_attr(&i.href), esc(&i.label));
-    let list = nested(&nav_items(book), &Nesting { start: &start, end: "</li>", sub_start: "<ol>", sub_end: "</ol>" });
-    let body = format!("<nav epub:type=\"{kind}\" id=\"toc\"><h1>{}</h1><ol>{list}</ol></nav>", esc(&book.nav.heading));
+    let nav = |kind: &str, id: &str, heading: &str, items: &[NavItem]| {
+        let list = nested(items, &Nesting { start: &start, end: "</li>", sub_start: "<ol>", sub_end: "</ol>" });
+        format!("<nav epub:type=\"{kind}\" id=\"{id}\"><h1>{}</h1><ol>{list}</ol></nav>", esc(heading))
+    };
+    let items = nav_items(book);
+    let body = match book.nav.kind {
+        NavKind::Toc => nav("toc", "toc", &book.nav.heading, &items),
+        NavKind::PageList => {
+            nav("toc", "contents", contents_title(&book.metadata.language), &[first_page(book)]) + &nav("page-list", "toc", &book.nav.heading, &items)
+        }
+    };
     xhtml(&book.metadata.language, capped_title(&book.metadata.title), "", "", &body)
 }
 
