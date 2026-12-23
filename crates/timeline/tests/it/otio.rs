@@ -658,6 +658,79 @@ fn marker_urls_roundtrip_in_otio_and_warn_in_other_formats() {
     assert_eq!(retained, unsafe_url);
 }
 
+fn frames(start: i64, duration: i64) -> serde_json::Value {
+    let at = |value: i64| serde_json::json!({"OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": value});
+    serde_json::json!({"OTIO_SCHEMA": "TimeRange.1", "start_time": at(start), "duration": at(duration)})
+}
+
+fn clip_of(name: &str, duration: i64) -> serde_json::Value {
+    let media = serde_json::json!({"OTIO_SCHEMA": "ExternalReference.1", "target_url": format!("file:///m/{name}.mov")});
+    serde_json::json!({"OTIO_SCHEMA": "Clip.2", "name": name, "source_range": frames(0, duration), "media_references": {"DEFAULT_MEDIA": media}})
+}
+
+/// An item that holds others, with no `source_range`: it lasts as long as what it holds.
+fn holder(schema: &str, name: &str, children: serde_json::Value) -> serde_json::Value {
+    serde_json::json!({"OTIO_SCHEMA": schema, "name": name, "source_range": null, "children": children})
+}
+
+/// The clips of a track holding `children`: name, start and end in frames, and the media of what is
+/// nested in it, track by track.
+fn read_track(children: serde_json::Value) -> Vec<(String, i64, i64, Vec<Vec<String>>)> {
+    let stack = holder("Stack.1", "", serde_json::json!([holder("Track.1", "V1", children)]));
+    let doc = serde_json::json!({"OTIO_SCHEMA": "Timeline.1", "name": "T", "tracks": stack}).to_string();
+    let (imported, report) = import(doc.as_bytes(), Format::Otio, None).unwrap();
+    assert!(!report.has_warnings(), "{report}");
+    let project = &imported.project;
+    let frame = |t: Tick| FrameRate::FPS_24.frame_at(t);
+    let media = |item: ItemId| {
+        let tracks = project.sequence(item).map(|s| s.video_tracks.as_slice()).unwrap_or_default();
+        tracks.iter().map(|t| t.items.iter().map(|c| media_key(project, c.item)).collect()).collect()
+    };
+    let track = &project.sequence(imported.sequences[0]).unwrap().video_tracks[0];
+    track.items.iter().map(|c| (c.name.clone(), frame(c.start), frame(c.end()), media(c.item))).collect()
+}
+
+/// `source_range` is optional: without one, a nested item is all of its content, and what follows it
+/// stays in place.
+#[trial]
+fn nested_items_without_a_source_range_are_read_in_full() {
+    for schema in ["Stack.1", "Track.1"] {
+        let inner = serde_json::json!([clip_of("A", 20), clip_of("B", 30)]);
+        let nested = if schema == "Track.1" {
+            holder(schema, "Nest", inner)
+        } else {
+            holder(
+                schema,
+                "Nest",
+                serde_json::json!([holder("Track.1", "short", serde_json::json!([clip_of("C", 5)])), holder("Track.1", "long", inner)]),
+            )
+        };
+        let read = read_track(serde_json::json!([clip_of("X", 10), nested, clip_of("Y", 10)]));
+        let places: Vec<_> = read.iter().map(|(name, start, end, _)| (name.as_str(), *start, *end)).collect();
+        assert_eq!(places, [("X", 0, 10), ("Nest", 10, 60), ("Y", 60, 70)], "{schema}");
+        assert_eq!(read[1].3.last().unwrap(), &["/m/A.mov", "/m/B.mov"], "{schema}");
+    }
+}
+
+/// A clip can sit directly in a stack: each is a layer.
+#[trial]
+fn clips_directly_in_a_nested_stack_are_layers() {
+    let read = read_track(serde_json::json!([holder("Stack.1", "Layers", serde_json::json!([clip_of("A", 20), clip_of("B", 20)]))]));
+    assert_eq!(read[0].3, [["/m/A.mov"], ["/m/B.mov"]]);
+}
+
+/// Names do not identify a stack: two with one name, or none, keep their own content, and two of the
+/// same content share a sequence.
+#[trial]
+fn nested_stacks_of_one_name_keep_their_own_content() {
+    for name in ["", "Nest"] {
+        let nest = |media: &str| holder("Stack.1", name, serde_json::json!([holder("Track.1", "", serde_json::json!([clip_of(media, 20)]))]));
+        let read = read_track(serde_json::json!([nest("A"), nest("B"), nest("A")]));
+        let media: Vec<_> = read.iter().map(|clip| clip.3[0][0].as_str()).collect();
+        assert_eq!(media, ["/m/A.mov", "/m/B.mov", "/m/A.mov"], "name {name:?}");
+    }
+}
+
 /// filmcraft#2195: a relative `target_url` is a URL: `Clip%20A.mov` is the file `Clip A.mov`.
 #[trial]
 fn relative_target_urls_are_percent_decoded() {

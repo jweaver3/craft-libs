@@ -4,6 +4,12 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-timeline: read every nested item of an OpenTimelineIO file
+
+- A nested stack without a `source_range` (which OpenTimelineIO allows) is read with all its content. It was left out without a warning, and everything after it moved earlier.
+- A track inside a track, and a clip placed directly in a stack, are read. Both were skipped.
+- Nested stacks that share a name, or have none, each keep their own content. Every one showed the content of the first.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
