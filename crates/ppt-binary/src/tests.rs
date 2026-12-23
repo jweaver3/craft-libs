@@ -1107,26 +1107,20 @@ fn headers_and_footers_become_footer_placeholders() {
     }
 }
 
-/// Numbered paragraphs (storytold/deckcraft#1137 review: drawn with the bullet character) take their numbering from
-/// the document's `___PPT9` tag: the slide's outline block of that text type, and the entry the
-/// run's `pp9rt` names. The tag's name ends in a NUL here, as some writers add one.
-#[test]
-fn outline_numbering_from_the_ppt9_tag() {
-    // Entry 0: nothing. Entry 1: numbered, "1." (scheme 3), from 4.
+/// A `StyleTextProp9Atom`'s entries. Entry 0: nothing. Entry 1: numbered, "1." (scheme 3), from 4.
+fn numbered_from_4() -> Vec<u8> {
     let mut prop9 = vec![0u8; 12];
     prop9.extend_from_slice(&0x0300_0000u32.to_le_bytes());
     prop9.extend_from_slice(&1u16.to_le_bytes());
     prop9.extend_from_slice(&3u16.to_le_bytes());
     prop9.extend_from_slice(&4i16.to_le_bytes());
     prop9.extend_from_slice(&[0; 8]);
-    let tag_data = [atom(rt::OUTLINE_TEXT_PROPS_HEADER, 1, &le32(&[SLIDE_ID, 1])), atom(rt::STYLE_TEXT_PROP9, 0, &prop9)];
-    let tag = container(
-        rt::PROG_BINARY_TAG,
-        0,
-        &[atom(rt::CSTRING, 0, &utf16("___PPT9\0")), atom(rt::BINARY_TAG_DATA, 0, &container(rt::OUTLINE_TEXT_PROPS9, 0, &tag_data))],
-    );
-    let list = container(rt::LIST, 0, &[container(rt::PROG_TAGS, 0, &[tag])]);
-    // Two bulleted paragraphs: the second's run names entry 1 (pp9rt in fontStyle bits 10–13).
+    prop9
+}
+
+/// The records of a text "One", "Two" of `text_type`: two bulleted paragraphs, the second's run
+/// naming entry 1 (`pp9rt` in fontStyle bits 10–13).
+fn two_bullets_the_second_naming_entry_1(text_type: u32) -> [Vec<u8>; 3] {
     let pp9rt = |i: u16| [&0x0000_0400u32.to_le_bytes()[..], &(i << 10).to_le_bytes()].concat();
     let mut style = vec![];
     style.extend_from_slice(&8u32.to_le_bytes());
@@ -1136,7 +1130,22 @@ fn outline_numbering_from_the_ppt9_tag() {
         style.extend_from_slice(&n.to_le_bytes());
         style.extend_from_slice(&pp9rt(i));
     }
-    let outline = [atom(rt::TEXT_HEADER, 0, &1u32.to_le_bytes()), atom(rt::TEXT_CHARS, 0, &utf16("One\rTwo")), atom(rt::STYLE_TEXT_PROP, 0, &style)];
+    [atom(rt::TEXT_HEADER, 0, &text_type.to_le_bytes()), atom(rt::TEXT_CHARS, 0, &utf16("One\rTwo")), atom(rt::STYLE_TEXT_PROP, 0, &style)]
+}
+
+/// Numbered paragraphs (storytold/deckcraft#1137 review: drawn with the bullet character) take their numbering from
+/// the document's `___PPT9` tag: the slide's outline block of that text type, and the entry the
+/// run's `pp9rt` names. The tag's name ends in a NUL here, as some writers add one.
+#[test]
+fn outline_numbering_from_the_ppt9_tag() {
+    let tag_data = [atom(rt::OUTLINE_TEXT_PROPS_HEADER, 1, &le32(&[SLIDE_ID, 1])), atom(rt::STYLE_TEXT_PROP9, 0, &numbered_from_4())];
+    let tag = container(
+        rt::PROG_BINARY_TAG,
+        0,
+        &[atom(rt::CSTRING, 0, &utf16("___PPT9\0")), atom(rt::BINARY_TAG_DATA, 0, &container(rt::OUTLINE_TEXT_PROPS9, 0, &tag_data))],
+    );
+    let list = container(rt::LIST, 0, &[container(rt::PROG_TAGS, 0, &[tag])]);
+    let outline = two_bullets_the_second_naming_entry_1(1);
     let body = container(
         rt::SP_CONTAINER,
         0,
@@ -1149,6 +1158,31 @@ fn outline_numbering_from_the_ppt9_tag() {
     );
     let slide = container(rt::SLIDE, 0, &[slide_atom(1, MASTER_ID, 0x7), drawing(None, &[body])]);
     let p = open_streams(streams_with_document(0xE391_C05F, 1, master(), slide, None, &outline, &[list]));
+    let paras = &p.slides[0].shapes[0].text.as_ref().unwrap().paragraphs;
+    assert!(matches!(paras[0].props.bullet, Some(Bullet::Char { .. })), "{:?}", paras[0].props.bullet);
+    assert_eq!(paras[1].props.bullet, Some(Bullet::AutoNum { scheme: "arabicPeriod".into(), start_at: 4 }));
+}
+
+/// The numbering of a text box's own text is in the shape's `___PPT9` tag, not the document's.
+#[test]
+fn text_box_numbering_from_the_shapes_ppt9_tag() {
+    let tag = container(
+        rt::PROG_BINARY_TAG,
+        0,
+        &[atom(rt::CSTRING, 0, &utf16("___PPT9")), atom(rt::BINARY_TAG_DATA, 0, &atom(rt::STYLE_TEXT_PROP9, 0, &numbered_from_4()))],
+    );
+    let text_box = container(
+        rt::SP_CONTAINER,
+        0,
+        &[
+            fsp(202, 2049, 0xA00),
+            anchor(1300, 500, 5260, 3000),
+            container(rt::CLIENT_DATA, 0, &[container(rt::PROG_TAGS, 0, &[tag])]),
+            container(rt::CLIENT_TEXTBOX, 0, &two_bullets_the_second_naming_entry_1(4)),
+        ],
+    );
+    let slide = container(rt::SLIDE, 0, &[slide_atom(1, MASTER_ID, 0x7), drawing(None, &[text_box])]);
+    let p = open_streams(streams_with_document(0xE391_C05F, 1, master(), slide, None, &[], &[]));
     let paras = &p.slides[0].shapes[0].text.as_ref().unwrap().paragraphs;
     assert!(matches!(paras[0].props.bullet, Some(Bullet::Char { .. })), "{:?}", paras[0].props.bullet);
     assert_eq!(paras[1].props.bullet, Some(Bullet::AutoNum { scheme: "arabicPeriod".into(), start_at: 4 }));
