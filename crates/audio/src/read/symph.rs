@@ -5,6 +5,7 @@ use std::io::{Cursor, Seek, SeekFrom};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 
+use symphonia::core::audio::GenericAudioBufferRef;
 use symphonia::core::codecs::audio::AudioDecoder;
 use symphonia::core::codecs::audio::AudioDecoderOptions;
 use symphonia::core::codecs::audio::well_known::CODEC_ID_ALAC;
@@ -16,6 +17,7 @@ use symphonia::core::meta::MetadataOptions;
 use symphonia::core::units::{Duration, TimeBase, Timestamp};
 
 use crate::pcm::{MAX_DECODE_SAMPLES, be_u32};
+use crate::track::TrackDecoder;
 use crate::{AudioBuffer, AudioError, AudioInfo, ChannelLayout, CodecId, Container, Result};
 
 /// The most frames a packet may declare: decoders allocate a packet's frames up front, and ALAC
@@ -178,11 +180,42 @@ fn corrupt_packet(errors: usize, frames: u64, msg: &str) -> Result<()> {
     Ok(())
 }
 
+/// The samples of a block symphonia decoded, by channel; `interleaved` is scratch space.
+fn planes(decoded: &GenericAudioBufferRef<'_>, interleaved: &mut Vec<f32>) -> Result<Vec<Vec<f32>>> {
+    // The interleaved copy below is laid out by planes: use their count so a decoder whose channel spec disagrees with
+    // its planes cannot trip the copy's length assertion.
+    let ch = decoded.num_planes();
+    if ch == 0 {
+        return Ok(Vec::new());
+    }
+    let n = decoded.frames();
+    let needed = n
+        .checked_mul(ch)
+        .filter(|&t| t as u64 <= MAX_DECODE_SAMPLES)
+        .ok_or_else(|| AudioError::TooLarge(format!("a decoded block exceeds the {MAX_DECODE_SAMPLES}-sample decode limit")))?;
+    if interleaved.len() < needed {
+        interleaved.try_reserve(needed - interleaved.len()).map_err(|_| AudioError::TooLarge("cannot allocate decoded audio".into()))?;
+        interleaved.resize(needed, 0.0);
+    }
+    decoded.copy_to_slice_interleaved(&mut interleaved[..needed]);
+    let mut planar = crate::pcm::planar(ch, n)?;
+    for frame in interleaved[..needed].chunks_exact(ch) {
+        for (dst, &s) in planar.iter_mut().zip(frame) {
+            dst.push(if s.is_finite() { s } else { 0.0 });
+        }
+    }
+    Ok(planar)
+}
+
 /// A file decoded by symphonia, block by block.
 pub(crate) struct Symph {
     /// `None` for a stream with no audio frames (a zero-frame FLAC).
     reader: Option<Box<dyn FormatReader>>,
     decoder: Option<Box<dyn AudioDecoder>>,
+    /// Decodes the packets of a Vorbis track in Matroska in place of `decoder`: symphonia's Vorbis decoder gives
+    /// the wrong samples for many streams of more than two channels, as the classes of one channel's last residue
+    /// partitions can overwrite the next channel's first. `None` when its headers cannot be read.
+    vorbis: Option<TrackDecoder>,
     track_id: u32,
     time_base: Option<TimeBase>,
     info: AudioInfo,
@@ -225,6 +258,7 @@ impl Symph {
                     return Ok(Symph {
                         reader: None,
                         decoder: None,
+                        vorbis: None,
                         track_id: 0,
                         time_base: None,
                         info,
@@ -271,10 +305,16 @@ impl Symph {
             let counts_frames = t.time_base.is_none_or(|tb| tb.numer.get() == 1 && tb.denom.get() == info.sample_rate);
             let flac_next = (info.container == Container::Flac && info.codec == CodecId::Flac && counts_frames).then_some(0);
             let mkv_vorbis = info.codec == CodecId::Vorbis && matches!(info.container, Container::Matroska | Container::WebM);
+            let vorbis = params.extra_data.as_deref().filter(|_| mkv_vorbis).and_then(mkv_vorbis::decoder);
+            if let Some(vorbis) = &vorbis {
+                info.layout = vorbis.layout();
+                info.channels = info.layout.channels();
+            }
             Ok(Symph {
                 time_base: t.time_base,
                 reader: Some(reader),
                 decoder: Some(decoder),
+                vorbis,
                 track_id,
                 info,
                 frames_known,
@@ -369,33 +409,17 @@ impl Symph {
                 }
                 self.flac_next = Some(pts.saturating_add(packet.dur.get()));
             }
-            let block = match decoder.decode(&packet) {
-                Ok(decoded) => {
-                    // The interleaved copy below is laid out by planes: use their count so a
-                    // decoder whose channel spec disagrees with its planes cannot trip the copy's
-                    // length assertion.
-                    let ch = decoded.num_planes();
-                    if ch == 0 {
-                        continue;
-                    }
-                    let n = decoded.frames();
-                    let needed = n
-                        .checked_mul(ch)
-                        .filter(|&t| t as u64 <= MAX_DECODE_SAMPLES)
-                        .ok_or_else(|| AudioError::TooLarge(format!("a decoded block exceeds the {MAX_DECODE_SAMPLES}-sample decode limit")))?;
-                    if self.interleaved.len() < needed {
-                        self.interleaved
-                            .try_reserve(needed - self.interleaved.len())
-                            .map_err(|_| AudioError::TooLarge("cannot allocate decoded audio".into()))?;
-                        self.interleaved.resize(needed, 0.0);
-                    }
-                    decoded.copy_to_slice_interleaved(&mut self.interleaved[..needed]);
-                    let mut planar = crate::pcm::planar(ch, n)?;
-                    for frame in self.interleaved[..needed].chunks_exact(ch) {
-                        for (dst, &s) in planar.iter_mut().zip(frame) {
-                            dst.push(if s.is_finite() { s } else { 0.0 });
-                        }
-                    }
+            let decoded = match &mut self.vorbis {
+                Some(vorbis) => vorbis.decode(&packet.data).map(|block| block.channels).map_err(|_| SymError::DecodeError("vorbis: damaged packet")),
+                None => match decoder.decode(&packet) {
+                    Ok(decoded) => Ok(planes(&decoded, &mut self.interleaved)?),
+                    Err(e) => Err(e),
+                },
+            };
+            let block = match decoded {
+                Ok(planar) => {
+                    let ch = planar.len();
+                    let Some(n) = planar.first().map(Vec::len) else { continue };
                     // The decoded stream is authoritative for the channel count.
                     if usize::from(self.info.channels) != ch {
                         self.info.channels = u16::try_from(ch).map_err(|_| AudioError::Unsupported("too many channels".into()))?;
@@ -467,6 +491,9 @@ impl Symph {
                 Err(e) => return Err(map_err(e)),
             };
             decoder.reset();
+            if let Some(vorbis) = &mut self.vorbis {
+                vorbis.reset();
+            }
             // the packet before the seek says nothing about the length of one lost after it
             self.last_frames = 0;
             self.gap = 0;
@@ -490,6 +517,9 @@ impl Symph {
         }
         let (frame, before) = self.mkv_vorbis.as_mut()?.seek(frame);
         self.decoder.as_mut()?.reset();
+        if let Some(vorbis) = &mut self.vorbis {
+            vorbis.reset();
+        }
         self.last_frames = 0;
         // its packets count in frames
         self.time_base = None;

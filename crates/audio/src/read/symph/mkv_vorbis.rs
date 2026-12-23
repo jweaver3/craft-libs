@@ -1,4 +1,4 @@
-//! Vorbis in Matroska after a seek: packets with their exact places on the decoded timeline.
+//! Vorbis in Matroska: its decoder, and its packets after a seek, with their exact places on the decoded timeline.
 
 use std::io::Cursor;
 
@@ -10,8 +10,10 @@ use symphonia::core::units::{Duration, Timestamp};
 use symphonia::default::formats::MkvReader;
 
 use craft_media::matroska::{self, MkvFile};
+use craft_media::{CodecParams, xiph_lace};
 
 use super::Bytes;
+use crate::CodecId;
 use crate::track::TrackDecoder;
 
 /// The packets of a Vorbis track in Matroska, from craft-media's index of the file, which symphonia's reader does not
@@ -87,6 +89,19 @@ impl MkvVorbis {
         self.next += 1;
         Ok(Some(Packet::new(self.id, Timestamp::new(start.cast_signed()), Duration::new(end - start), data)))
     }
+}
+
+/// A decoder for the headers symphonia's reader gives for a Vorbis track: the identification header, then the setup
+/// header. `None` when they cannot be read.
+pub(super) fn decoder(headers: &[u8]) -> Option<TrackDecoder> {
+    /// The length of an identification header (Vorbis I §4.2.2).
+    const IDENTIFICATION: usize = 30;
+    let (identification, setup) = headers.split_at_checked(IDENTIFICATION)?;
+    // The reader leaves out the comment header: an empty one stands in, as no comment changes the audio.
+    let comment = b"\x03vorbis\0\0\0\0\0\0\0\0\x01";
+    let mut params = CodecParams::new(CodecId::Vorbis);
+    params.extradata = xiph_lace(&[identification.to_vec(), comment.to_vec(), setup.to_vec()])?;
+    TrackDecoder::new(&params, &[]).ok()
 }
 
 /// The durations symphonia's reader gives the packets of track `id`, in order: from their blocks or the track, in whole
