@@ -4,6 +4,11 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-audio: seeking in ADPCM WAV files
+
+- `Decoder::seek` in a WAV with ADPCM audio continues at the frame asked for. Any seek but one to the start ended the
+  audio.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

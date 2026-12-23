@@ -1,5 +1,7 @@
 //! Integration tests, built as one test binary: each file is a module.
 
+#[cfg(feature = "adpcm")]
+mod adpcm_seek;
 mod decode_extensions;
 mod encode_format;
 mod flac_damage;

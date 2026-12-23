@@ -13,6 +13,7 @@ use symphonia::core::formats::probe::Hint;
 use symphonia::core::formats::{FormatOptions, FormatReader, SeekMode, SeekTo};
 use symphonia::core::io::{MediaSourceStream, MediaSourceStreamOptions};
 use symphonia::core::meta::MetadataOptions;
+use symphonia::core::packet::Packet;
 use symphonia::core::units::{Duration, TimeBase, Timestamp};
 
 use crate::pcm::{MAX_DECODE_SAMPLES, be_u32};
@@ -196,6 +197,8 @@ pub(crate) struct Symph {
     last_frames: usize,
     /// Frames still to drop after a seek landed before its target.
     discard: u64,
+    /// The packet a seek in an ADPCM WAV read up to, to decode next.
+    ahead: Option<Packet>,
     /// The file of a Vorbis track in Matroska, until the first seek in it.
     mkv_bytes: Option<Bytes>,
     /// Where the packets of a Vorbis track in Matroska come from after the first seek in it.
@@ -233,6 +236,7 @@ impl Symph {
                         errors: 0,
                         last_frames: 0,
                         discard: 0,
+                        ahead: None,
                         mkv_bytes: None,
                         mkv_vorbis: None,
                         flac_next: None,
@@ -282,6 +286,7 @@ impl Symph {
                 errors: 0,
                 last_frames: 0,
                 discard: 0,
+                ahead: None,
                 mkv_bytes: mkv_vorbis.then_some(bytes),
                 mkv_vorbis: None,
                 flac_next,
@@ -334,9 +339,10 @@ impl Symph {
                 }
                 return Ok(None);
             }
-            let next = match &mut self.mkv_vorbis {
-                Some(packets) => packets.next_packet(),
-                None => reader.next_packet(),
+            let next = match (self.ahead.take(), &mut self.mkv_vorbis) {
+                (Some(packet), _) => Ok(Some(packet)),
+                (None, Some(packets)) => packets.next_packet(),
+                (None, None) => reader.next_packet(),
             };
             let packet = match next {
                 Ok(Some(packet)) => packet,
@@ -452,7 +458,10 @@ impl Symph {
             // Timestamps count `numer / denom` seconds; without a time base they count frames.
             let (numer, denom) = self.time_base.map_or((1, rate), |tb| (u64::from(tb.numer.get()), u64::from(tb.denom.get())));
             let to_ts = |f: u64| u128::from(f) * u128::from(denom) / (u128::from(numer) * u128::from(rate));
-            let ts = i64::try_from(to_ts(frame)).unwrap_or(i64::MAX);
+            // symphonia's WAV reader takes each frame of an ADPCM track for a whole block of bytes, so any seek but one
+            // to the start lands past the end of the file. Go to the start and read up to the packet instead.
+            let adpcm_wav = self.info.container == Container::Wav && self.info.codec == CodecId::Adpcm;
+            let ts = if adpcm_wav { 0 } else { i64::try_from(to_ts(frame)).unwrap_or(i64::MAX) };
             let seeked = match reader.seek(SeekMode::Accurate, SeekTo::Timestamp { ts: Timestamp::new(ts), track_id: self.track_id }) {
                 Ok(s) => s,
                 // Past the end of a stream whose length is unknown: the stream is over.
@@ -471,6 +480,10 @@ impl Symph {
             self.last_frames = 0;
             self.gap = 0;
             self.held = None;
+            self.ahead = None;
+            if adpcm_wav {
+                return self.skip_to(frame);
+            }
             let actual = u64::try_from(seeked.actual_ts.get()).unwrap_or(0);
             let actual = u64::try_from(u128::from(actual) * u128::from(numer) * u128::from(rate) / u128::from(denom)).unwrap_or(u64::MAX);
             // A seek into lost frames lands on the next one that survived: the stream is where the
@@ -480,6 +493,30 @@ impl Symph {
             self.ended = false;
             Ok(frame)
         })
+    }
+
+    /// Read from the start of the file up to the packet that holds frame `frame`, which decodes next. For a track whose
+    /// timestamps count frames and whose packets decode on their own.
+    fn skip_to(&mut self, frame: u64) -> Result<u64> {
+        let Some(reader) = self.reader.as_mut() else { return Ok(0) };
+        self.ended = false;
+        self.discard = 0;
+        loop {
+            let packet = match reader.next_packet() {
+                Ok(Some(packet)) => packet,
+                Ok(None) | Err(SymError::ResetRequired | SymError::IoError(_)) => {
+                    self.ended = true;
+                    return Ok(frame);
+                }
+                Err(e) => return Err(map_err(e)),
+            };
+            let start = u64::try_from(packet.pts.get()).unwrap_or(0);
+            if frame < start.saturating_add(packet.dur.get()) {
+                self.discard = frame.saturating_sub(start);
+                self.ahead = Some(packet);
+                return Ok(frame);
+            }
+        }
     }
 
     /// Seek in a Vorbis track in Matroska by the places of its packets, which the first seek finds; returns the frame
