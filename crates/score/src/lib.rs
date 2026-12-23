@@ -56,6 +56,42 @@ fn spell(pitch: u8) -> (char, i32, i32) {
     (step, alter, i32::from(pitch / 12) - 1)
 }
 
+/// The accidental written before a note.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Accidental {
+    Sharp,
+    Natural,
+}
+
+/// The staff positions a sharp holds for in a measure: it does up to the barline, so a later
+/// note there without one needs a natural.
+#[derive(Default)]
+struct Sharps(Vec<(char, i32)>);
+
+impl Sharps {
+    /// The accidentals of the next item's `pitches`, in their order.
+    fn next(&mut self, pitches: &[u8]) -> Vec<Option<Accidental>> {
+        let sharp = |pitch: u8| spell(pitch).1 != 0;
+        let position = |pitch: u8| (spell(pitch).0, spell(pitch).2);
+        let written = pitches
+            .iter()
+            .map(|&pitch| {
+                if sharp(pitch) {
+                    Some(Accidental::Sharp)
+                } else {
+                    let at = position(pitch);
+                    // Also beside its own sharp in one chord (C and C♯).
+                    let held = self.0.contains(&at) || pitches.iter().any(|&other| sharp(other) && position(other) == at);
+                    held.then_some(Accidental::Natural)
+                }
+            })
+            .collect();
+        self.0.retain(|at| !pitches.iter().any(|&pitch| position(pitch) == *at));
+        self.0.extend(pitches.iter().filter(|&&pitch| sharp(pitch)).map(|&pitch| position(pitch)));
+        written
+    }
+}
+
 fn xml_escape(s: &str) -> String {
     // Keep the score export's existing literal whitespace and quote spelling. The
     // shared attribute writer owns XML legality/escaping; only its generated
@@ -121,8 +157,10 @@ pub fn musicxml_budgeted(parts: &[Part], setup: &ScoreSetup, budget: usize) -> R
                 x.push_str("</attributes>\n");
                 meter = (m.numerator, m.denominator);
             }
+            let mut sharps = Sharps::default();
             for it in &m.items {
                 let (ty, dot) = note_type(it.units);
+                let accidentals = sharps.next(&it.pitches);
                 if it.pitches.is_empty() {
                     let _ = writeln!(
                         x,
@@ -132,7 +170,7 @@ pub fn musicxml_budgeted(parts: &[Part], setup: &ScoreSetup, budget: usize) -> R
                     );
                     continue;
                 }
-                for (k, pitch) in it.pitches.iter().enumerate() {
+                for (k, (pitch, accidental)) in it.pitches.iter().zip(accidentals).enumerate() {
                     let (step, alter, octave) = spell(*pitch);
                     x.push_str("      <note>");
                     if k > 0 {
@@ -153,8 +191,10 @@ pub fn musicxml_budgeted(parts: &[Part], setup: &ScoreSetup, budget: usize) -> R
                     if dot {
                         x.push_str("<dot/>");
                     }
-                    if alter != 0 {
-                        x.push_str("<accidental>sharp</accidental>");
+                    match accidental {
+                        Some(Accidental::Sharp) => x.push_str("<accidental>sharp</accidental>"),
+                        Some(Accidental::Natural) => x.push_str("<accidental>natural</accidental>"),
+                        None => {}
                     }
                     if it.tie_stop.contains(pitch) || it.tie_start.contains(pitch) {
                         x.push_str("<notations>");
@@ -262,6 +302,7 @@ pub fn svg_budgeted(parts: &[Part], setup: &ScoreSetup, budget: usize) -> Result
                 }
                 let total: u32 = m.items.iter().map(|i| i.units).sum::<u32>().max(1);
                 let mut acc = 0u32;
+                let mut sharps = Sharps::default();
                 for it in &m.items {
                     let x = x0 + 10.0 + (bar_w - 16.0) * f64::from(acc) / f64::from(total);
                     acc += it.units;
@@ -275,7 +316,7 @@ pub fn svg_budgeted(parts: &[Part], setup: &ScoreSetup, budget: usize) -> Result
                     }
                     let steps: Vec<i32> = it.pitches.iter().map(|p2| staff_step(*p2, p.bass)).collect();
                     let filled = it.units < 8;
-                    for (pitch, st) in it.pitches.iter().zip(&steps) {
+                    for (st, accidental) in steps.iter().zip(sharps.next(&it.pitches)) {
                         let y = bottom - f64::from(*st) * SP / 2.0;
                         // Ledger lines.
                         let mut l = if *st < 0 { -2 } else { 10 };
@@ -294,9 +335,7 @@ pub fn svg_budgeted(parts: &[Part], setup: &ScoreSetup, budget: usize) -> Result
                             o,
                             "<ellipse cx=\"{x:.1}\" cy=\"{y:.1}\" rx=\"4.6\" ry=\"3.3\" transform=\"rotate(-20 {x:.1} {y:.1})\" fill=\"{fill}\" stroke=\"black\" stroke-width=\"1.1\"/>"
                         );
-                        if spell(*pitch).1 != 0 {
-                            let _ = writeln!(o, "<text x=\"{:.1}\" y=\"{:.1}\" font-size=\"12\">♯</text>", x - 14.0, y + 4.0);
-                        }
+                        draw_accidental(&mut o, accidental, x - 14.0, y + 4.0);
                         if dot {
                             let _ = writeln!(o, "<circle cx=\"{:.1}\" cy=\"{:.1}\" r=\"1.3\"/>", x + 8.0, y - 1.5);
                         }
@@ -361,6 +400,15 @@ pub fn svg_budgeted(parts: &[Part], setup: &ScoreSetup, budget: usize) -> Result
     o.push_str("</svg>\n");
     over_budget(&o, budget)?;
     Ok(o)
+}
+
+fn draw_accidental(o: &mut String, accidental: Option<Accidental>, x: f64, y: f64) {
+    let sign = match accidental {
+        Some(Accidental::Sharp) => '♯',
+        Some(Accidental::Natural) => '♮',
+        None => return,
+    };
+    let _ = writeln!(o, "<text x=\"{x:.1}\" y=\"{y:.1}\" font-size=\"12\">{sign}</text>");
 }
 
 fn rest(o: &mut String, x: f64, y0: f64, sp: f64, units: u32) {
@@ -464,6 +512,31 @@ mod tests {
         assert!(notes[1].contains("<tie type=\"start\"/>") && notes[1].contains("<chord/>"));
         assert!(notes[2].contains("<duration>12</duration>") && notes[2].contains("<tie type=\"stop\"/>"));
         assert_eq!(svg(&parts, &setup()).unwrap().matches("stroke-width=\"0.9\"").count(), 1);
+    }
+    /// A sharp holds to the barline: C♯ then C in a measure is read as C♯ twice without a natural.
+    #[test]
+    fn a_natural_ends_a_sharp_within_its_measure() {
+        let measure = |chords: &[&[u8]]| Measure {
+            numerator: 4,
+            denominator: 4,
+            items: chords.iter().map(|p| Item { pitches: p.to_vec(), units: 4, tie_start: vec![], tie_stop: vec![] }).collect(),
+        };
+        for (chords, signs) in [
+            (&[&[61][..], &[60], &[60], &[61]][..], "♯♮♯"),
+            // Another octave, another step, and a rest between.
+            (&[&[61], &[72], &[62], &[], &[60]], "♯♮"),
+            (&[&[60], &[62]], ""),
+            // Both in one chord.
+            (&[&[60, 61]], "♮♯"),
+        ] {
+            // The next measure starts without the last one's sharps.
+            let part = Part { name: String::new(), bass: false, measures: vec![measure(chords), measure(&[&[60]])] };
+            let drawn = svg(std::slice::from_ref(&part), &setup()).unwrap();
+            assert_eq!(drawn.chars().filter(|c| "♯♮".contains(*c)).collect::<String>(), signs, "{chords:?}");
+            let xml = musicxml(&[part], &setup()).unwrap();
+            let written: String = xml.split("<accidental>").skip(1).map(|a| if a.starts_with("sharp<") { '♯' } else { '♮' }).collect();
+            assert_eq!(written, signs, "{chords:?}");
+        }
     }
     #[test]
     fn byte_budgets_and_hostile_durations_fail() {
