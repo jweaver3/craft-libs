@@ -38,6 +38,12 @@ pub(super) const ISO_8859_7_HIGH: &str =
 pub(super) const ISO_8859_15_HIGH: &str =
     "\u{a0}¡¢£€¥Š§š©ª«¬\u{ad}®¯°±²³Žµ¶·ž¹º»ŒœŸ¿ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÐÑÒÓÔÕÖ×ØÙÚÛÜÝÞßàáâãäåæçèéêëìíîïðñòóôõö÷øùúûüýþÿ";
 
+/// ISO 8859-13 (Latin-7, Baltic) code points 0xA0..=0xFF. The Unicode Consortium's mapping
+/// `MAPPINGS/ISO8859/8859-13.TXT`, by way of Python's `iso8859_13` codec, which is generated from
+/// it. The encoding of the Lithuanian dictionary (`SET ISO8859-13`).
+pub(super) const ISO_8859_13_HIGH: &str =
+    "\u{a0}”¢£¤„¦§Ø©Ŗ«¬\u{ad}®Æ°±²³“µ¶·ø¹ŗ»¼½¾æĄĮĀĆÄÅĘĒČÉŹĖĢĶĪĻŠŃŅÓŌÕÖ×ŲŁŚŪÜŻŽßąįāćäåęēčéźėģķīļšńņóōõö÷ųłśūüżž’";
+
 /// Decode an ISO 8859 part whose bytes 0xA0..=0xFF are `high` (0x00..=0x9F map to themselves).
 fn decode_iso(bytes: &[u8], high: &str) -> String {
     let high: Vec<char> = high.chars().collect();
@@ -61,8 +67,8 @@ pub(super) fn decode_high(bytes: &[u8], high: &str) -> String {
 
 /// Decode an `.aff`/`.dic` pair to UTF-8 from the encoding the `.aff`'s `SET` line names
 /// (UTF-8 when there is none; ISO 8859-2 is the other one Polish dictionaries use, ISO 8859-1 the
-/// one the original Portuguese VERO uses, ISO 8859-7 the Greek one, ISO 8859-15 the Estonian one,
-/// ISO 8859-9 the one older Turkish dictionaries use, KOI8-R
+/// one the original Portuguese VERO uses, ISO 8859-7 the Greek one, ISO 8859-13 the Lithuanian
+/// one, ISO 8859-15 the Estonian one, ISO 8859-9 the one older Turkish dictionaries use, KOI8-R
 /// and Windows-1251 the ones older Russian dictionaries use).
 ///
 /// Under a UTF-8 `SET` with single-byte flags (no `FLAG` line, or `FLAG DEFAULT`), flags are bytes,
@@ -85,6 +91,7 @@ pub fn decode(aff: &[u8], dic: &[u8]) -> Result<(String, String), String> {
         "ISO8859-1" | "ISO-8859-1" => Ok((decode_latin1(aff), decode_latin1(dic))),
         "ISO8859-2" | "ISO-8859-2" => Ok((decode_iso(aff, ISO_8859_2_HIGH), decode_iso(dic, ISO_8859_2_HIGH))),
         "ISO8859-7" | "ISO-8859-7" => Ok((decode_iso(aff, ISO_8859_7_HIGH), decode_iso(dic, ISO_8859_7_HIGH))),
+        "ISO8859-13" | "ISO-8859-13" => Ok((decode_iso(aff, ISO_8859_13_HIGH), decode_iso(dic, ISO_8859_13_HIGH))),
         "ISO8859-15" | "ISO-8859-15" => Ok((decode_iso(aff, ISO_8859_15_HIGH), decode_iso(dic, ISO_8859_15_HIGH))),
         "ISO8859-9" | "ISO-8859-9" => Ok((decode_latin5(aff), decode_latin5(dic))),
         "KOI8-R" | "KOI8R" => Ok((decode_high(aff, KOI8_R_HIGH), decode_high(dic, KOI8_R_HIGH))),

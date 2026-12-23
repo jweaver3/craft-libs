@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-proof: the Lithuanian dictionary loads
+
+- Hunspell dictionaries in ISO 8859-13 (`SET ISO8859-13`) are read. The Lithuanian one is, and was refused as an unsupported encoding.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
