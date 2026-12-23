@@ -53,6 +53,33 @@ fn scowl_embedded() -> bool {
     scowl::dict(ProofLang::En).is_some()
 }
 
+/// `LLM-karta` and French `l'INSEE` follow Ignore words in UPPERCASE as `LLM` and `INSEE` do, in
+/// every dictionary language; what stands beside the abbreviation is still checked.
+#[test]
+fn an_abbreviation_joined_to_a_word_is_skipped_like_one_alone() {
+    let d = affix::AffixDict::from_hunspell("SET UTF-8\n", "2\nkarta\nanti\n", &[]).unwrap();
+    type Check = fn(&affix::AffixDict, &str) -> bool;
+    let languages: [(&str, Check); 7] = [
+        ("cs", cs::is_correct_with),
+        ("pl", pl::is_correct_with),
+        ("pt", pt::is_correct_with),
+        ("hr", hr::is_correct_with),
+        ("es", |d, w| es::is_correct_with(d, w, ProofLang::Es)),
+        ("it", it::is_correct_with),
+        ("fr", fr::is_correct_with),
+    ];
+    for (lang, check) in languages {
+        let right = |w: &str| check(&d, w);
+        assert!(right("LLM-karta") && right("anti-LLM") && right("anti-LLM-karta"), "{lang}");
+        assert!(!right("LLM-kartta") && !right("llm-karta"), "{lang}");
+        let elides = matches!(lang, "it" | "fr");
+        assert_eq!((right("l'INSEE"), right("d’INSEE-karta")), (elides, elides), "{lang}");
+        assert!(!right("kart'INSEE") && !right("l'insee"), "{lang}");
+    }
+    let capitals = Options { ignore_uppercase: false, ..Options::default() };
+    assert!(!fr::check(&d, "l'INSEE", &capitals) && !fr::check(&d, "LLM-karta", &capitals));
+}
+
 /// R6.4: an English Hunspell dictionary that is there but can't be read (an encoding we don't
 /// read, bytes that aren't UTF-8, no words) is an error reported for its English, never a
 /// panic, and that English falls back to the next dictionary or the built-in word list, which

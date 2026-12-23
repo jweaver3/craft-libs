@@ -78,7 +78,7 @@ fn check(d: &AffixDict, word: &str, opts: &crate::Options) -> bool {
     };
     let w = w.replace('’', "'");
     if w.contains('-') {
-        return w.split('-').all(|p| p.chars().count() <= 1 || known(d, p));
+        return w.split('-').all(|p| p.chars().count() <= 1 || known(d, p) || crate::spelling::skipped_part(p, opts));
     }
     known(d, &w)
 }

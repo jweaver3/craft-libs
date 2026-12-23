@@ -5,6 +5,9 @@
 use crate::Options;
 use crate::affix::AffixDict;
 
+/// The longest word in capitals taken for an abbreviation where the whole word isn't one.
+const ABBREVIATION_LETTERS: usize = 6;
+
 /// Is `c` a letter of the Latin script (the only one these dictionaries cover)?
 fn latin(c: char) -> bool {
     c.is_alphabetic() && (c < '\u{0250}' || ('\u{1E00}'..='\u{1EFF}').contains(&c))
@@ -32,7 +35,7 @@ pub(crate) fn word_to_check_in<'a>(d: &AffixDict, word: &'a str, opts: &Options)
     if n <= 1 || (opts.ignore_numbers && w.chars().any(|c| c.is_ascii_digit())) || !w.chars().any(char::is_alphabetic) {
         return None;
     }
-    if opts.ignore_uppercase && in_capitals(w) && n <= 6 {
+    if opts.ignore_uppercase && in_capitals(w) && n <= ABBREVIATION_LETTERS {
         return None;
     }
     Some(w)
@@ -42,6 +45,12 @@ pub(crate) fn word_to_check_in<'a>(d: &AffixDict, word: &'a str, opts: &Options)
 /// be: Hebrew, Arabic, Thai, Chinese… words have none, so they are never taken for acronyms.
 pub(crate) fn in_capitals(w: &str) -> bool {
     w.chars().any(char::is_uppercase) && w.chars().all(|c| !c.is_lowercase())
+}
+
+/// Is `part`, joined to another word by a hyphen (`LLM-Modell`) or after an elision (`l'INSEE`),
+/// an abbreviation `opts` skip, as they do one that stands alone?
+pub(crate) fn skipped_part(part: &str, opts: &Options) -> bool {
+    opts.ignore_uppercase && capitals_part(part, ABBREVIATION_LETTERS)
 }
 
 /// Is `part` of a hyphenated word an abbreviation Ignore words in UPPERCASE skips: at most `max`
