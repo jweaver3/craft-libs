@@ -309,13 +309,15 @@ impl ListParagraph {
 
 /// Each paragraph's marker text, numbered as PowerPoint numbers a text box: per level, a number
 /// counts on from the last number at its level and restarts after a paragraph at the same or a
-/// lower (outer) level that isn't numbered; a deeper paragraph doesn't interrupt it. Empty
-/// paragraphs get `None` and don't count. A number starts at its marker's `start`.
+/// lower (outer) level that isn't numbered, and where the style, punctuation or start changes
+/// (1. 2. a) b)); a deeper paragraph doesn't interrupt it. Empty paragraphs get `None` and
+/// don't count. A number starts at its marker's `start`.
 // deckcraft: crates/ui-egui/src/panels/notes.rs:62 `bullets` (the per-level counters and their
 // reset rule).
 pub fn markers(paragraphs: &[ListParagraph]) -> Vec<Option<String>> {
     // Levels [0, 1, 0] count [1, 1, 2]; an unnumbered outer paragraph also resets deeper counts.
     let mut counts = [0u32; MAX_LEVEL as usize + 1];
+    let mut last: [Option<&ListMarker>; MAX_LEVEL as usize + 1] = [None; MAX_LEVEL as usize + 1];
     paragraphs
         .iter()
         .map(|p| {
@@ -323,13 +325,15 @@ pub fn markers(paragraphs: &[ListParagraph]) -> Vec<Option<String>> {
                 return None;
             }
             let level = usize::from(p.level.min(MAX_LEVEL));
-            let numbered = matches!(p.marker, Some(ListMarker::Number { .. }));
+            let marker = p.marker.as_ref();
+            let goes_on = matches!(marker, Some(ListMarker::Number { .. })) && last[level] == marker;
+            last[level] = marker;
             for (i, count) in counts.iter_mut().enumerate().skip(level) {
-                if i > level || !numbered {
+                if i > level || !goes_on {
                     *count = 0;
                 }
             }
-            match p.marker.as_ref()? {
+            match marker? {
                 ListMarker::Bullet(text) => Some(text.clone()),
                 ListMarker::Number { style, start, punctuation } => {
                     let count = &mut counts[level];
