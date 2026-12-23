@@ -963,6 +963,22 @@ fn a_block_after_a_sublist_keeps_the_next_items_number() {
     }
 }
 
+/// `* * *` and `- - -` are rules also after a list with that marker; they became three nested
+/// items with no text.
+#[test]
+fn a_rule_after_a_list_is_no_item_of_it() {
+    let kinds = |md: &str| -> Vec<(bool, Kind)> {
+        let paras = parse(md).blocks.into_iter().filter_map(|b| if let FBlock::Para(p) = b { Some((p.list.is_some(), p.kind)) } else { None });
+        paras.collect()
+    };
+    let (item, rule, text) = ((true, Kind::Normal), (false, Kind::Rule), (false, Kind::Normal));
+    for (bullet, line) in [("*", "* * *"), ("-", "- - -"), ("*", "*  *  *"), ("-", "- - - -")] {
+        assert_eq!(kinds(&format!("{bullet} a\n{bullet} b\n\n{line}\n\ntext\n")), [item, item, rule, text], "{line}");
+        assert_eq!(kinds(&format!("{bullet} a\n{line}\n{bullet} b\n")), [item, rule, item], "{line}");
+    }
+    assert_eq!(kinds("- a\n- + b\n- c\n").len(), 4, "a nested list isn't a rule");
+}
+
 /// A quoted list item's further paragraph stays in its item: the list goes on after it, in the
 /// quote, and keeps its numbers.
 #[test]
