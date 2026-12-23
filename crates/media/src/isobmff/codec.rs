@@ -131,7 +131,8 @@ impl CodecConfig {
             CodecConfig::Dnx { .. } => CodecId::Dnxhd,
             CodecConfig::Apv(_) => CodecId::Apv,
             CodecConfig::Cinepak { .. } => CodecId::Cinepak,
-            CodecConfig::Timecode(_) | CodecConfig::Unknown { .. } => CodecId::Unknown,
+            CodecConfig::Unknown { fourcc, raw } => mpeg_video::identify(*fourcc, raw).map_or(CodecId::Unknown, |(id, _)| id),
+            CodecConfig::Timecode(_) => CodecId::Unknown,
         }
     }
 
@@ -151,6 +152,7 @@ impl CodecConfig {
             CodecConfig::Flac(f) => [b"fLaC".as_slice(), &f.metadata_blocks].concat(),
             CodecConfig::Ac3 { dac3 } => dac3.clone(),
             CodecConfig::Eac3 { dec3 } => dec3.clone(),
+            CodecConfig::Unknown { fourcc, raw } => mpeg_video::identify(*fourcc, raw).map_or(Vec::new(), |(_, config)| config),
             _ => Vec::new(),
         }
     }
@@ -216,6 +218,7 @@ pub(crate) fn parse_qt_palette(table: &[u8]) -> Option<[u8; 768]> {
 }
 
 mod audio;
+mod mpeg_video;
 mod parse;
 mod video;
 mod write;
