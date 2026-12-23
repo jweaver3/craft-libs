@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-svg: size a drawing that gives only a width or only a height
+
+- The geometry reader works out the missing side from the `viewBox`, so the drawing comes in at the size the file says. It took the `viewBox` number for the missing side as millimetres, which changed the scale of the whole drawing and moved it.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
