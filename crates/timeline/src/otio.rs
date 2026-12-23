@@ -7,7 +7,8 @@
 //!
 //! Times are written as frames at the sequence rate (`rate` is the exact rate as a float, e.g.
 //! 23.976023976023978) and read back exactly by snapping the rate to its rational form. Nested
-//! sequences are `Stack` items inside tracks.
+//! sequences are `Stack` items inside tracks. A `Track` inside a track and an item directly in a
+//! stack are read as a sequence and a track of their own.
 //!
 //! What OTIO has no schema for round-trips through `metadata.<namespace>` ([`ImportOptions::namespace`]):
 //! effects and their keyframes, labels, links, groups, clip gain, exact tick times, track state,
@@ -21,6 +22,7 @@
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 
 use std::collections::HashMap;
+use std::hash::{DefaultHasher, Hash as _, Hasher as _};
 
 use serde_json::{Map, Value, json};
 
@@ -823,6 +825,46 @@ fn sequence_rate(rate: FrameRate) -> bool {
         && (i128::from(TICKS_PER_SECOND) * i128::from(rate.den) / i128::from(rate.num)) <= i128::from(Tick::MAX.0)
 }
 
+fn children(v: &Value) -> impl Iterator<Item = &Value> {
+    v.get("children").and_then(Value::as_array).into_iter().flatten()
+}
+
+/// The media reference a clip uses, null when it has none.
+fn active_reference(clip: &Value) -> &Value {
+    match clip.get("media_references") {
+        Some(refs) => {
+            let key = clip.get("active_media_reference_key").and_then(Value::as_str).unwrap_or("DEFAULT_MEDIA");
+            refs.get(key).or_else(|| refs.as_object().and_then(|o| o.values().next()))
+        }
+        None => clip.get("media_reference"),
+    }
+    .unwrap_or(&Value::Null)
+}
+
+/// How long an item lasts: its `source_range`, which may be missing or null, else all of what it
+/// holds. A track is as long as its items together, a stack as its longest one.
+fn duration_of(v: &Value) -> Tick {
+    if let Some((_, duration)) = v.get("source_range").and_then(read_tr) {
+        return duration;
+    }
+    match schema_name(v) {
+        "Track" => children(v).filter(|c| schema_name(c) != "Transition").fold(Tick::ZERO, |sum, c| sum + duration_of(c)),
+        "Stack" => children(v).map(duration_of).max().unwrap_or(Tick::ZERO),
+        "Clip" => active_reference(v).get("available_range").and_then(read_tr).map_or(Tick::ZERO, |r| r.1),
+        _ => Tick::ZERO,
+    }
+}
+
+/// Tells the contents of two stacks or tracks apart.
+fn content_hash(v: &Value) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    schema_name(v).hash(&mut hasher);
+    for key in ["children", "markers"] {
+        v.get(key).map(Value::to_string).hash(&mut hasher);
+    }
+    hasher.finish()
+}
+
 impl Imp<'_, '_, '_> {
     /// `metadata.<namespace>` of an object.
     fn meta<'v>(&self, v: &'v Value) -> Option<&'v Value> {
@@ -843,7 +885,7 @@ impl Imp<'_, '_, '_> {
         };
         let meta = self.meta(tl).or_else(|| self.meta(stack));
         let rate = tl.get("global_start_time").and_then(read_rate).filter(|&r| sequence_rate(r)).or_else(|| first_rate(stack)).unwrap_or_default();
-        let id = self.sequence(stack, &name, meta, rate);
+        let id = self.sequence(stack, &name, meta, rate, TrackKind::Video);
         if let Some(st) = tl.get("global_start_time").and_then(read_rt)
             && let Some(s) = self.b.p.sequence_mut(id)
         {
@@ -852,7 +894,8 @@ impl Imp<'_, '_, '_> {
         id
     }
 
-    fn sequence(&mut self, stack: &Value, name: &str, meta: Option<&Value>, rate: FrameRate) -> ItemId {
+    /// The sequence of a `Stack`. An item in it that is not on a track gets a track of `loose` kind.
+    fn sequence(&mut self, stack: &Value, name: &str, meta: Option<&Value>, rate: FrameRate, loose: TrackKind) -> ItemId {
         let settings = meta.and_then(|m| m.get("settings")).and_then(settings_of).unwrap_or_else(|| settings_for(rate, 1920, 1080, false));
         let id = self.b.reserve_sequence(name, settings.clone(), None);
         if let Some(it) = self.b.p.item_mut(id) {
@@ -864,8 +907,10 @@ impl Imp<'_, '_, '_> {
         let mut seq = empty_sequence(settings);
         seq.start_timecode = meta.and_then(|m| m.get("start_timecode")).and_then(Value::as_i64).unwrap_or(0);
         seq.markers = self.markers(stack);
-        for t in stack.get("children").and_then(Value::as_array).into_iter().flatten() {
+        for t in children(stack) {
             match schema_name(t) {
+                "Clip" | "Stack" => self.track(&mut seq, &json!({"OTIO_SCHEMA": "Track.1", "children": [t]}), loose),
+                "Gap" => {}
                 "Track" => {
                     let kind = if t.get("kind").and_then(Value::as_str) == Some("Audio") { TrackKind::Audio } else { TrackKind::Video };
                     self.track(&mut seq, t, kind);
@@ -915,7 +960,7 @@ impl Imp<'_, '_, '_> {
                     slots.push((None, pos, pos + d));
                     pos += d;
                 }
-                "Clip" | "Stack" => {
+                "Clip" | "Stack" | "Track" => {
                     let item = if schema_name(c) == "Clip" { self.clip(c, kind, pos) } else { self.nested(c, kind, pos) };
                     match item {
                         Some(ti) => {
@@ -1051,14 +1096,7 @@ impl Imp<'_, '_, '_> {
     }
 
     fn clip(&mut self, c: &Value, kind: TrackKind, pos: Tick) -> Option<TrackItem> {
-        let mref = match c.get("media_references") {
-            Some(refs) => {
-                let key = c.get("active_media_reference_key").and_then(Value::as_str).unwrap_or("DEFAULT_MEDIA");
-                refs.get(key).or_else(|| refs.as_object().and_then(|o| o.values().next()))
-            }
-            None => c.get("media_reference"),
-        }
-        .unwrap_or(&Value::Null);
+        let mref = active_reference(c);
         let name = name_of(c);
         let avail = mref.get("available_range").and_then(read_tr);
         let (src_in, dur) = c.get("source_range").and_then(read_tr).or(avail)?;
@@ -1078,18 +1116,30 @@ impl Imp<'_, '_, '_> {
         Some(ti)
     }
 
+    /// A `Stack` or `Track` on a track: a clip of a sequence with its content.
     fn nested(&mut self, c: &Value, kind: TrackKind, pos: Tick) -> Option<TrackItem> {
-        let (src_in, dur) = c.get("source_range").and_then(read_tr)?;
-        let meta = self.meta(c);
-        let key = format!("stack:{}", meta.and_then(|m| m.get("item")).and_then(Value::as_u64).map(|i| i.to_string()).unwrap_or_else(|| name_of(c)));
+        let (src_in, dur) = c.get("source_range").and_then(read_tr).unwrap_or_else(|| (Tick::ZERO, duration_of(c)));
+        if dur <= Tick::ZERO {
+            return None;
+        }
+        // What a track's metadata says is about the track inside.
+        let meta = self.meta(c).filter(|_| schema_name(c) == "Stack");
+        // Every use of a sequence is written in full: one item id, or one name and content, is one.
+        let key = match meta.and_then(|m| m.get("item")).and_then(Value::as_u64) {
+            Some(item) => format!("stack:{item}"),
+            None => format!("stack:{}:{:016x}", name_of(c), content_hash(c)),
+        };
         let item = match self.b.find_media(&key) {
             Some(i) => i,
             None => {
                 let rate = first_rate(c).unwrap_or_default();
                 let mut inner = c.clone();
                 inner["source_range"] = Value::Null;
+                if schema_name(c) == "Track" {
+                    inner = json!({"OTIO_SCHEMA": "Stack.1", "children": [inner]});
+                }
                 let name = name_of(c);
-                let id = self.sequence(&inner, if name.is_empty() { "Nested Sequence" } else { &name }, meta, rate);
+                let id = self.sequence(&inner, if name.is_empty() { "Nested Sequence" } else { &name }, meta, rate, kind);
                 self.b.register_media(&key, id);
                 id
             }
