@@ -1091,6 +1091,7 @@ fn run_pass(
     // A display, continuous, cover, fit or rotation other than the layout placed last keeps the current page in
     // view. Writing a field to the value it has changes nothing, and the first pass has no layout to differ from.
     let previous = mem.layout.take();
+    let opening = previous.is_none();
     let reposition = state.go_to.is_none() && previous.as_ref().is_some_and(|(key, _)| key.display_differs(&state));
     if reposition {
         state.go_to(state.current);
@@ -1120,6 +1121,10 @@ fn run_pass(
     // destination for this paint, before the normal go-to processing commits it.
     if reposition && let Some(top) = state.go_to {
         state.offset = go_to_offset(top, &geo, state.continuous, state.offset, (vw, vh), &build.spacing, build.go_to_place);
+    }
+    // A view that has never moved sideways opens on its row: beside wider rows, a cover may lie outside the start.
+    if opening && state.go_to.is_none() && state.offset.0 == 0.0 {
+        state.offset.0 = row_shown(0.0, row_rect(&geo, state.current, &build.layout_options(&state)), build.spacing.side, vw);
     }
     state.zoom = geo.scale / SCREEN_POINTS_PER_POINT;
 
@@ -1538,6 +1543,10 @@ impl Pending {
                 want.1 = lo + (hi - lo) * fraction;
             }
         }
+        // However a turn came, a row that fits the view shows whole: it may lie beside where the last row was.
+        if !state.continuous && !went && state.current != before_turn {
+            want.0 = row_shown(want.0, row_rect(&geo, state.current, &options), build.spacing.side, vw);
+        }
 
         let (xs, ys) = (offset_range(geo.doc.x0, geo.doc.x1, vw), geo.y_range(vh));
         let offset = (want.0.clamp(xs.0, xs.1), want.1.clamp(ys.0, ys.1));
@@ -1555,6 +1564,15 @@ impl Pending {
 /// The page or spread `current` shows in, content coordinates; `None` with no pages.
 fn row_rect(geo: &Placed, current: usize, options: &LayoutOptions) -> Option<DocRect> {
     shown_row(geo.layout.rects.len(), current, options).filter_map(|page| geo.layout.rects.get(page).copied()).reduce(|a, b| a.union(b))
+}
+
+/// The sideways offset nearest `x` at which a view `vw` wide shows the whole of `row` and `side` beside it; `x` for a
+/// row that does not fit.
+fn row_shown(x: f64, row: Option<DocRect>, side: f64, vw: f64) -> f64 {
+    match row {
+        Some(row) if row.width() + 2.0 * side <= vw => clamp_between(x, row.x1 + side - vw, row.x0 - side),
+        _ => x,
+    }
 }
 
 /// Which way the view travels this pass along the page column: `1.0` down the document, `-1.0` up, `0.0` still. The

@@ -2214,6 +2214,57 @@ fn right_scrolls_a_page_wider_than_the_view_then_turns_at_its_edge() {
     assert!(left >= 0.0 && shown.rects[1].x1 - shown.offset.0 > view, "the next page shows from its left edge: {left}");
 }
 
+/// Beside a spread wider than the view, the cover lies right of the start: a turn back to it, whichever way it comes,
+/// shows it whole, and so does a view that opens on it. A turn kept the sideways offset, so the cover could lie almost
+/// wholly past the view's edge.
+#[trial]
+fn a_row_that_fits_shows_whole_after_a_turn_and_when_the_view_opens() {
+    let start = |s: &mut PageViewState| {
+        s.display = PageDisplay::TwoUp;
+        s.cover = true;
+        s.fit = Fit::None;
+        s.zoom = 0.9;
+    };
+    let whole = |out: &Out, page: usize| {
+        let (left, right) = (out.rects[page].x0 - out.offset.0, out.rects[page].x1 - out.offset.0);
+        left >= 0.0 && right <= f64::from(out.view.width())
+    };
+    for continuous in [true, false] {
+        let (_fixture, state, out) = layout_rig(5, state_with(|s| (start(s), s.continuous = continuous).0));
+        assert!(whole(&out.borrow(), 0), "continuous {continuous}: the view opens at {:?}", state.borrow().offset);
+    }
+    type Turn = fn(&mut Fixture, &Rc<RefCell<PageViewState>>);
+    let turns: [(&str, Turn); 4] = [
+        ("Left", |fixture, _| {
+            fixture.key(Key::ArrowLeft, Modifiers::NONE);
+        }),
+        ("Cmd+Left", |fixture, _| {
+            fixture.key(Key::ArrowLeft, Modifiers::COMMAND);
+        }),
+        ("the wheel", |fixture, _| wheel(fixture, 1.0)),
+        ("the app's step", |_, state| state.borrow_mut().turn = Some(false)),
+    ];
+    for (name, turn) in turns {
+        let (mut fixture, state, out) = layout_rig(5, state_with(|s| (start(s), s.continuous = false).0));
+        focus_canvas(&mut fixture);
+        fixture.key(Key::ArrowRight, Modifiers::NONE);
+        fixture.idle(2);
+        state.borrow_mut().offset = (0.0, 0.0);
+        fixture.idle(2);
+        assert_eq!((state.borrow().current, state.borrow().offset.0), (1, 0.0), "precondition: at the spread's left edge");
+        assert!(!whole(&out.borrow(), 2), "precondition: the spread is wider than the view");
+        turn(&mut fixture, &state);
+        fixture.settle();
+        fixture.idle(2);
+        assert_eq!(state.borrow().current, 0, "{name} turns back to the cover");
+        assert!(whole(&out.borrow(), 0), "{name}: the cover is at {:?}, the view at {:?}", out.borrow().rects[0], out.borrow().offset);
+        // The reader can still scroll it aside.
+        state.borrow_mut().offset.0 = 0.0;
+        fixture.idle(2);
+        assert_eq!(state.borrow().offset.0, 0.0, "{name}: only the turn moves the view");
+    }
+}
+
 /// In a continuous view the current page is the one that shows the most of itself, the topmost of a tie; the page
 /// gone to stays current while it shows wholly or as much as any other, as the reader scrolls (production's rule,
 /// not the page under the view's middle).
