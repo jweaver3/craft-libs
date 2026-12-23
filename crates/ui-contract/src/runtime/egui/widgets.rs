@@ -2,7 +2,7 @@
 //! detection, what egui made interactive and which ids the runtime made on purpose; for the size cases, the scroll
 //! regions the runtime showed.
 
-use egui::{AreaState, Context, Id, Order, Rect};
+use egui::{AreaState, Context, Id, Order, Pos2, Rect};
 
 /// The ids and interact rects, in screen space, of the interactive egui widgets of the running pass that egui's hit test
 /// puts above the widget `below`: those on a layer higher in its order, or later on `below`'s layer. A layer that is
@@ -48,6 +48,15 @@ pub(crate) fn above(ctx: &Context, below: Id, skip: &[Id]) -> Vec<(Id, Rect)> {
 /// pass's press targets. Hover only when that pass did not show `id`.
 pub(crate) fn sensed_last_pass(ctx: &Context, id: Id) -> egui::Sense {
     ctx.widget_rect_last_pass(id).map_or(egui::Sense::hover(), |widget| widget.sense)
+}
+
+/// Whether the widget `id` can lie over what a component shows on `layer`, the topmost layer at `at` (screen space), by
+/// the last finished pass. egui's hit test also gives a widget of a lower layer, one that is only near the point, and an
+/// `Area`'s own widget, which lies under all the area shows. True for a widget that pass did not show.
+pub(crate) fn can_cover(ctx: &Context, id: Id, layer: egui::LayerId, at: Pos2) -> bool {
+    let Some(widget) = ctx.widget_rect_last_pass(id) else { return true };
+    let to_screen = ctx.layer_transform_to_global(layer).unwrap_or(egui::emath::TSTransform::IDENTITY);
+    widget.layer_id == layer && id != layer.id.with("move") && (to_screen * widget.interact_rect).contains(at)
 }
 
 /// An egui widget the runtime makes for a purpose no component registers (a scrim that absorbs presses).

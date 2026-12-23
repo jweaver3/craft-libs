@@ -6,7 +6,7 @@
 use crate::runtime::drag;
 use crate::runtime::egui::areas::{self, Layer};
 use crate::runtime::egui::memory::FastMap;
-use crate::runtime::egui::{input, pass};
+use crate::runtime::egui::{input, pass, widgets};
 use crate::runtime::frame::{PerViewport, Stamped};
 use crate::runtime::inputs::{self, Input};
 use crate::runtime::sampler;
@@ -1779,6 +1779,7 @@ fn find_under(ctx: &Context, viewport: ViewportId, at: Pos2, targets: PressTarge
     let beneath = body.map(|(root, parent)| (root, parent, to_layer(parent)));
     let on_layer = to_layer(layer);
     let withheld = withheld_roots(ctx, viewport);
+    let covered = targets.click.is_some_and(|widget| widgets::can_cover(ctx, widget, layer, at));
     PerViewport::<Shapes>::with(ctx, viewport, |record| {
         // Bottom to top: the body layer's root on its own layer, then the roots on the layer in paint order.
         let mut stack: Vec<(u8, Id, &RootRecord, Pos2)> = Vec::new();
@@ -1913,13 +1914,16 @@ fn find_under(ctx: &Context, viewport: ViewportId, at: Pos2, targets: PressTarge
                 }
             }
         }
-        if foreign {
+        // A press there is the foreign widget's. Hover ends only under a widget that can cover the point: a part that
+        // takes no press (a disabled control) still shows its tooltip above or beside a raw widget.
+        if foreign && covered {
             return under;
         }
-        if text_of.is_none() {
+        if text_of.is_none() && !foreign {
             under.press = winners_of(ranked);
         }
-        under.hover_top = top.filter(|(_, winner, _)| text_of.is_some() || !winner.sense.takes_press()).map(|(_, winner, root)| (winner, root));
+        under.hover_top =
+            top.filter(|(_, winner, _)| text_of.is_some() || foreign || !winner.sense.takes_press()).map(|(_, winner, root)| (winner, root));
         under
     })
 }
