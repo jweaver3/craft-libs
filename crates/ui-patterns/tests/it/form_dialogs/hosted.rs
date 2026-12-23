@@ -5,10 +5,11 @@ use craft_behavior::PixelSize;
 use craft_ui::contract::{Bind, Role};
 use craft_ui::dialog::{Alert, DialogHost, DialogResult, HeldOk, HostedAlert, StackDialog};
 use craft_ui::patterns::form_dialogs::{
-    AboutInfo, AboutLink, CanvasSize, CanvasSizeValues, Credits, DialogFields, ExportOptions, ExportOptionsKind, FormatOptions, GuideLayoutDialog,
-    GuideLayoutValues, GuideRect, GuideUnits, HostedAbout, HostedCanvasSize, HostedExportAs, HostedFormatOptions, HostedGuideLayoutDialog,
-    HostedImageSize, HostedNewDocument, HostedNewGuideDialog, HostedParamDialog, ImageSize, ImageSizeValues, JpegOptions, NewDocumentDialog,
-    NewGuideDialog, NewGuideValues, Param, ParamDialog, ParamKind,
+    AboutInfo, AboutLink, CanvasSize, CanvasSizeValues, Credits, DialogFields, ExportOptions, ExportOptionsKind, FormatOptions,
+    GUIDE_LAYOUT_COLOR_KEY, GuideLayoutDialog, GuideLayoutValues, GuideRect, GuideUnits, HostedAbout, HostedCanvasSize, HostedExportAs,
+    HostedFormatOptions, HostedGuideLayoutDialog, HostedImageSize, HostedNewDocument, HostedNewGuideDialog, HostedParamDialog,
+    HostedPropertiesDialog, ImageSize, ImageSizeValues, JpegOptions, NEW_GUIDE_COLOR_KEY, NewDocumentDialog, NewGuideDialog, NewGuideValues, Param,
+    ParamDialog, ParamKind, PropertiesDialog, PropertyRow,
 };
 use craft_ui::runtime::env::UnitKind;
 use craft_ui::runtime::focus::Initial;
@@ -298,6 +299,44 @@ fn automate<D: StackDialog>(dialog: D, field: &str, value: Value) -> Option<D::R
     assert!(host.confirm::<D>(&ctx), "OK is enabled");
     assert!(host.is_empty(), "OK closes the dialog");
     host.take::<D>().and_then(DialogResult::ok)
+}
+
+/// `dialog`'s OK right after `answer` gives it what the host picked, with no pass between, as automation does.
+fn confirmed_after<D: StackDialog>(ctx: &egui::Context, dialog: D, answer: impl FnOnce(&mut D)) -> Option<D::Result> {
+    let mut host = DialogHost::new();
+    let id = host.open(dialog);
+    answer(host.get_mut_by_id::<D>(id)?);
+    assert!(host.confirm_by_id(ctx, id), "OK is enabled");
+    host.take_by_id::<D>(id).and_then(DialogResult::ok)
+}
+
+/// What the host answers a request with right before OK is in the result, though no pass drew it.
+#[trial]
+fn an_answer_right_before_ok_is_in_the_result() {
+    let ctx = egui::Context::default();
+    let picked = craft_theme::Srgba::rgb(1.0, 0.0, 0.0);
+    let rows = || vec![Param::new("tint", "Tint", ParamKind::color(None)), Param::new("file", "File", ParamKind::text(""))];
+
+    let form =
+        HostedParamDialog::new(&ctx, "form", DialogFields::new(), move |fields| ParamDialog::new("form", "Form", rows()).values(Bind::bound(fields)));
+    let result = confirmed_after(&ctx, form, |dialog| {
+        dialog.answer_color("tint", picked);
+        dialog.answer_path("file", PathBuf::from("picked.txt"));
+    });
+    let fields = result.expect("the form answers").fields;
+    assert_eq!((fields.color("tint"), fields.text("file")), (Some([1.0, 0.0, 0.0]), Some("picked.txt")), "a parameter dialog");
+
+    let properties = HostedPropertiesDialog::new("properties", DialogFields::new(), move |fields| {
+        let shared = rows().into_iter().map(PropertyRow::field).collect::<Vec<_>>();
+        PropertiesDialog::new("properties", "Properties", Vec::new(), fields).shared(shared)
+    });
+    let fields = confirmed_after(&ctx, properties, |dialog| dialog.answer_color("tint", picked)).expect("the properties answer");
+    assert_eq!(fields.color("tint"), Some([1.0, 0.0, 0.0]), "a properties dialog");
+
+    let layout = confirmed_after(&ctx, guide_layout(), |dialog| dialog.requests().answer_color(GUIDE_LAYOUT_COLOR_KEY, picked));
+    assert_eq!(layout.map(|layout| layout.color), Some(picked.to_rgba()), "New Guide Layout");
+    let guide = confirmed_after(&ctx, new_guide(), |dialog| dialog.requests().answer_color(NEW_GUIDE_COLOR_KEY, picked));
+    assert_eq!(guide.and_then(|guide| guide.color), Some(picked.to_rgba()), "New Guide");
 }
 
 /// A fixture that runs `host` every pass, in a room large enough for every form.

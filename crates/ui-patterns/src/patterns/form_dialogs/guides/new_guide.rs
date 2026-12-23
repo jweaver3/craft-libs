@@ -473,6 +473,8 @@ impl StackDialog for HostedNewGuideDialog {
             return None;
         }
         self.recall(ctx);
+        // A colour answered since the last pass is written first, as the next pass would.
+        apply_color_answers(self.requests.take_answers(), NEW_GUIDE_COLOR_KEY, &mut self.values.color);
         let (memory, edit, key, coloring) = {
             let dialog = (self.build)(Bind::bound(&mut self.values));
             (dialog.memory_key().cloned(), dialog.edit.clone(), dialog.key, dialog.coloring)

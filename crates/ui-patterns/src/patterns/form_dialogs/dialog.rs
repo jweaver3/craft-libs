@@ -2200,6 +2200,24 @@ impl HostedParamDialog {
         }
     }
 
+    /// Writes what the host answered since the last pass (a colour, a path, a folder's files) into the values, as the
+    /// next pass would, so an acceptance that comes first has it.
+    fn apply_waiting_answers(&mut self, ctx: &Context) {
+        let answers = self.requests.take_answers();
+        if answers.is_empty() {
+            return;
+        }
+        let params = {
+            let mut dialog = (self.build)(&mut self.fields);
+            self.rows.apply(&mut dialog);
+            every_param(dialog.params, &dialog.tabs).into_owned()
+        };
+        let before = self.fields.clone();
+        apply_answers(&params, &mut self.fields, answers);
+        self.retire_rows.extend(edited_rows(&params, &before, &self.fields));
+        self.reconcile_drafts(ctx);
+    }
+
     /// Clears drafts when the scope resets or closes, including cancellation before another draw.
     fn retire_drafts(&mut self, ctx: &Context) {
         self.retire_rows.clear();
@@ -2653,6 +2671,7 @@ impl StackDialog for HostedParamDialog {
         if self.held.is_waiting() {
             return None;
         }
+        self.apply_waiting_answers(ctx);
         // OK is off while the dialog says so, a refusal the host keeps (of the form or of a field) holds it, or the host
         // is not ready.
         let ok_enabled = (self.build)(&mut self.fields).ok_enabled && !self.held.refusal_blocks() && self.field_refusals.is_empty();
