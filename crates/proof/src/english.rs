@@ -55,6 +55,10 @@ pub(crate) const EXTRA: &str = include_str!("../data/en-extra.txt");
 /// the edits tried per word bounded.
 const MAX_SUGGEST_CHARS: usize = 32;
 
+/// The longest word in capitals taken for an abbreviation when it has an ending or is part of a
+/// hyphenated word (as in the other languages: `crate::spelling`).
+const ABBREVIATION_LETTERS: usize = 6;
+
 /// Most Hunspell `.aff`/`.dic` pairs tried for one English before giving up on Hunspell.
 const MAX_CANDIDATES: usize = 8;
 
@@ -385,7 +389,19 @@ pub(crate) fn is_correct(word: &str, lang: ProofLang, opts: &Options, policy: bo
     }
     let s = if policy { speller(lang) } else { generic(speller(lang)) };
     s.knows(&w)
+        || joined_abbreviation(&w, opts, |p| s.knows(p))
         || (policy && !parts.is_empty() && parts.iter().all(|p| s.knows_lower(p) || crate::en_variants::known_variant(p, lang, |x| s.knows_lower(x))))
+}
+
+/// Is `w` made of abbreviations Ignore words in UPPERCASE skips, with their plural or possessive
+/// ending (`APIs`, `FBI's`) or joined to other words (`LLM-based`), those `known`?
+fn joined_abbreviation(w: &str, opts: &Options, known: impl Fn(&str) -> bool) -> bool {
+    let abbreviation = |p: &str| {
+        let base = p.strip_suffix("'s").or_else(|| p.strip_suffix('s')).unwrap_or(p);
+        (2..=ABBREVIATION_LETTERS).contains(&base.chars().count()) && crate::spelling::in_capitals(base)
+    };
+    let mut parts = w.split('-').filter(|p| !p.is_empty());
+    opts.ignore_uppercase && parts.clone().any(abbreviation) && parts.all(|p| abbreviation(p) || known(p))
 }
 
 /// `w` with its `-ize` endings (and their forms: `-ization`, `-izing`…) spelled `-ise`, when it
@@ -553,6 +569,24 @@ fn list_suggest(word: &str, max: usize) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `QXZ` stands for an abbreviation no word source knows (`LLM`): with an ending or in a
+    /// hyphenated word it is skipped as it is alone, and the rest of the word is still checked.
+    #[test]
+    fn an_abbreviation_with_an_ending_is_skipped_like_one_alone() {
+        let opts = Options::default();
+        let right = |w: &str, o: &Options| is_correct(w, ProofLang::En, o, true);
+        for w in ["QXZ", "QXZs", "QXZ's", "QXZ’s", "QXZ-based", "QXZ's-based", "word-QXZs"] {
+            assert!(right(w, &opts), "{w}");
+        }
+        for w in ["qxzs", "QxZs", "QXZed", "QXZs-basedd", "QXZQXZQXZs"] {
+            assert!(!right(w, &opts), "{w}");
+        }
+        let capitals = Options { ignore_uppercase: false, ..opts };
+        for w in ["QXZ", "QXZs", "QXZ's", "QXZ-based"] {
+            assert!(!right(w, &capitals), "{w} with words in capitals checked");
+        }
+    }
 
     /// The lookup order (README): a dictionaries-folder English comes before SCOWL, SCOWL before
     /// the built-in list; each English looks for its own dictionary only, and with SCOWL embedded
