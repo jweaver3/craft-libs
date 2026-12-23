@@ -448,10 +448,10 @@ pub(crate) fn get_paint<'a>(context: &Context<'a>, is_stroke: bool) -> Paint<'a>
     };
 
     // PdfCraft patch (35): report spot inks, and draw separations.
-    if let Some(sink) = &context.settings.ink_sink {
-        data.color_space.report_spots(sink);
+    if context.settings.reports_spots() {
+        context.settings.report_spots(&data.color_space);
         if let Some(Pattern::Shading(s)) = &data.pattern {
-            s.shading.color_space.report_spots(sink);
+            context.settings.report_spots(&s.shading.color_space);
         }
     }
     if let Some(plate) = &context.settings.plate {

@@ -212,6 +212,7 @@ impl<'a> SoftMask<'a> {
             settings: InterpreterSettings {
                 plate: None,
                 ink_sink: None,
+                spot_sink: None,
                 ..context.settings.clone()
             },
             xref: context.xref,

@@ -494,6 +494,12 @@ comments label them `Craft patch (flatten)`.
 | hayro-interpret `types.rs`, `x_object.rs` | `RasterImage::with_inks`: an image's samples in its own space's inks (`InkImage`), `/Decode` and `/Matte` applied, transfer functions left out, with its alpha at the alpha's own size |
 | hayro-interpret `interpret/mod.rs` | The `sh` operator drops the shading's `/Background`, which only a shading pattern paints (ISO 32000-2 §8.7.4.5.1) |
 
+Spot alternates, marked `Craft patch (spot alternates)` in hayro-interpret `color.rs` and
+`interpret/mod.rs`: `InterpreterSettings::spot_sink` is told about the spot inks `ink_sink` is told
+about, each with its `color::SpotAlternate` instead of its sRGB appearance. Callers in
+`interpret/path.rs` and `x_object.rs` go through `InterpreterSettings::report_spots`. Test:
+`a_spot_with_a_cmyk_alternate_looks_like_the_same_process_inks` in craft-prepress.
+
 Marked content language, marked `Craft patch (language)` in hayro-interpret `device.rs` and
 `interpret/mod.rs`: `Device::language` receives the `/Lang` text string of a `BDC` sequence's
 property list (ISO 32000-2 §14.9.2), inline or named in the resources' `/Properties`, right after

@@ -460,8 +460,8 @@ pub(crate) fn draw_image_xobject<'a, 'b>(
     } else {
         x_object.color_space.as_ref()
     };
-    if let (Some(sink), Some(cs)) = (&context.settings.ink_sink, raster_cs) {
-        cs.report_spots(sink);
+    if let Some(cs) = raster_cs {
+        context.settings.report_spots(cs);
     }
     let mut on_plate = None;
     if let Some(plate) = &context.settings.plate

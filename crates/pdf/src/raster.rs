@@ -76,7 +76,7 @@ impl Default for Options {
 /// what it would have reported is missing: an undecodable image off the tile or clipped away
 /// does not set `image_decode_failed`, and a skipped form's content cannot set
 /// `content_truncated`. A render is therefore not a preflight of the page. No [`Options`]
-/// field turns the skip off. Nothing is skipped while `InterpreterSettings::ink_sink` is set,
+/// field turns the skip off. Nothing is skipped while `InterpreterSettings::ink_sink` or `spot_sink` is set,
 /// since the ink report lists what the page uses whether it shows or not, so a render with an
 /// ink sink (one that ignores the inks will do) decodes every form and image the content
 /// invokes with `Do`; a caller can also walk the page through [`crate::interpret`] with a

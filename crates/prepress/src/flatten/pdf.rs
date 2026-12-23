@@ -50,7 +50,7 @@ use super::{
     BlendMode, DisplayList, FillItem, FillRule, GradientGeometry, GroupItem, ImageItem, ImageSpace, Item, Mask, MaskKind, Paint, PlacedGlyph,
     TextFont, TextItem,
 };
-use crate::cms::{ProfileError, srgb8_to_lab};
+use crate::cms::ProfileError;
 use crate::ink::{Alternate, Ink, InkColor, InkId, InkSet, Overprint, Process, Spot};
 use crate::plates::{self, Conversion, Fallback};
 
@@ -496,11 +496,7 @@ impl<'s, 'a> Reader<'s, 'a> {
                 if let Some(id) = self.shared.spots.get(ink) {
                     return *id;
                 }
-                let alternate = match alternate() {
-                    Some(SpotAlternate::Cmyk(cmyk)) => Alternate::Cmyk(cmyk),
-                    Some(SpotAlternate::Srgb(rgb)) => Alternate::Lab(srgb8_to_lab(rgb).unwrap_or([0.0; 3])),
-                    None => Alternate::Lab([0.0; 3]),
-                };
+                let alternate = Alternate::of_pdf(alternate());
                 let id = self.shared.inks.add(Ink::Spot(Spot { name: name.to_string(), alternate, solidity: None }));
                 self.shared.spots.insert(ink.clone(), id);
                 return id;

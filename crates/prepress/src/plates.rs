@@ -18,14 +18,14 @@ use std::sync::{Arc, Mutex};
 
 use craft_cms::Profile;
 use craft_pdf::interpret::InterpreterSettings;
-use craft_pdf::interpret::color::{CmykSimulation, Ink as PdfInk, InkSinkFn, Plate};
+use craft_pdf::interpret::color::{CmykSimulation, Ink as PdfInk, Plate, SpotAlternate, SpotSinkFn};
 use craft_pdf::raster::{self, MAX_SIDE, RenderCache};
 use craft_pdf::syntax::Pdf;
 use craft_pdf::syntax::object::dict::keys::{DEST_OUTPUT_PROFILE, OUTPUT_CONDITION, OUTPUT_CONDITION_IDENTIFIER, OUTPUT_INTENTS, S};
 use craft_pdf::syntax::object::{Array, Dict, Name, Stream, String as PdfText};
 use craft_pdf::{OpenError, open_slice};
 
-use crate::cms::{CmsConversion, ProfileError, srgb8_to_lab};
+use crate::cms::{CmsConversion, ProfileError};
 use crate::ink::{Alternate, InkId, InkSet, Spot};
 
 /// Spot inks separated per page, after the four process inks. More than any press runs: a
@@ -290,20 +290,19 @@ fn separate(
 /// order, and the names of spots left unseparated.
 fn discover<'a>(p: &'a craft_pdf::syntax::page::Page<'a>, cache: &RenderCache<'a>, scale: f32) -> Result<(InkSet, Vec<PdfInk>, Vec<String>), Error> {
     let log = Arc::new(Mutex::new(SpotLog::default()));
-    let settings = InterpreterSettings { ink_sink: Some(spot_sink(&log)), ..Default::default() };
+    let settings = InterpreterSettings { spot_sink: Some(spot_sink(&log)), ..Default::default() };
     raster::render(p, cache, &settings, &film(scale))?;
     let spots = std::mem::take(&mut log.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).order);
 
     let mut inks = InkSet::new();
     let mut separated: Vec<PdfInk> = PdfInk::PROCESS.to_vec();
     let mut unseparated = Vec::new();
-    for (ink, swatch) in spots {
+    for (ink, alternate) in spots {
         if separated.len() >= 4 + MAX_SPOT_INKS {
             unseparated.push(ink.name().to_string());
             continue;
         }
-        let alternate = Alternate::Lab(srgb8_to_lab(swatch).unwrap_or([0.0; 3]));
-        let spot = Spot { name: ink.name().to_string(), alternate, solidity: None };
+        let spot = Spot { name: ink.name().to_string(), alternate: Alternate::of_pdf(alternate), solidity: None };
         // hayro hands over names with their `#xx` escapes decoded, so `#` here is a literal
         // character. Two names that read the same after lossy UTF-8 decoding share one plate.
         match inks.add_decoded(spot) {
@@ -363,23 +362,23 @@ pub(crate) fn fallback(fallback: &Fallback) -> Result<(Option<CmykSimulation>, C
     Ok((Some(simulation), Conversion::Fallback { profile }))
 }
 
-/// Spot inks reported while a page renders, in the order first painted, each with its sRGB
-/// appearance at 100%.
+/// Spot inks reported while a page renders, in the order first painted, each with its look at
+/// 100%.
 #[derive(Default)]
 struct SpotLog {
-    order: Vec<(PdfInk, [u8; 3])>,
+    order: Vec<(PdfInk, Option<SpotAlternate>)>,
     seen: HashSet<PdfInk>,
 }
 
-fn spot_sink(log: &Arc<Mutex<SpotLog>>) -> InkSinkFn {
+fn spot_sink(log: &Arc<Mutex<SpotLog>>) -> SpotSinkFn {
     let log = log.clone();
-    Arc::new(move |ink: &PdfInk, appearance: &dyn Fn(f32) -> [u8; 3]| {
+    Arc::new(move |ink: &PdfInk, alternate: &dyn Fn() -> Option<SpotAlternate>| {
         let mut log = log.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         if log.seen.contains(ink) || log.order.len() >= MAX_LISTED_SPOTS {
             return;
         }
         log.seen.insert(ink.clone());
-        log.order.push((ink.clone(), appearance(1.0)));
+        log.order.push((ink.clone(), alternate()));
     })
 }
 

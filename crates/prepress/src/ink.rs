@@ -4,12 +4,12 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use craft_cms::math;
-use craft_pdf::interpret::color::CmykConversion;
+use craft_pdf::interpret::color::{CmykConversion, SpotAlternate};
 use craft_pdf::write::backend::color::device_n::{self, Colorant, DeviceNSpace};
 use craft_pdf::write::backend::color::separation::{self, SeparationColorant, SeparationSpace};
 use craft_pdf::write::backend::color::{Color as PdfColor, RegularColor, cmyk};
 
-use crate::cms::lab_to_srgb8;
+use crate::cms::{lab_to_srgb8, srgb8_to_lab};
 
 /// A process ink, in plate order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -56,6 +56,18 @@ pub enum Alternate {
     Cmyk([f32; 4]),
     /// CIE L\*a\*b\* relative to D50.
     Lab([f32; 3]),
+}
+
+impl Alternate {
+    /// The alternate a PDF gives a spot: CMYK as it is, any other through its sRGB appearance. An ink with no known
+    /// look is black.
+    pub(crate) fn of_pdf(alternate: Option<SpotAlternate>) -> Self {
+        match alternate {
+            Some(SpotAlternate::Cmyk(cmyk)) => Alternate::Cmyk(cmyk),
+            Some(SpotAlternate::Srgb(rgb)) => Alternate::Lab(srgb8_to_lab(rgb).unwrap_or([0.0; 3])),
+            None => Alternate::Lab([0.0; 3]),
+        }
+    }
 }
 
 /// A spot ink.

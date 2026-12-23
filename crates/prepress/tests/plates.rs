@@ -54,8 +54,8 @@ fn a_black_and_gold_page_separates_into_the_process_plates_and_gold() {
     assert!(p.unseparated.is_empty());
     let gold = p.inks.lookup("Gold").unwrap();
     let Some(Ink::Spot(spot)) = p.inks.get(gold) else { panic!("Gold is a spot ink") };
-    let Alternate::Lab([l, _, b]) = spot.alternate else { panic!("a Lab alternate") };
-    assert!(l > 60.0 && b > 40.0, "Gold looks yellow: {:?}", spot.alternate);
+    let Alternate::Cmyk([c, m, y, k]) = spot.alternate else { panic!("a CMYK alternate") };
+    assert!(y > m && m > c && c == k, "Gold keeps the CMYK of its space: {:?}", spot.alternate);
 
     let half = |t: Option<u8>| t.is_some_and(|t| t.abs_diff(128) <= 1);
     assert!(half(p.tint(gold, 20, 20)), "Gold at 50%");
@@ -84,6 +84,28 @@ fn a_black_and_gold_page_separates_into_the_process_plates_and_gold() {
     assert_eq!(px(&overprint, 2, 2), k);
     let dark = px(&overprint, 20, 20);
     assert!(dark.iter().zip(k).all(|(d, k)| *d <= k) && dark[2] < k[2], "Gold over black: {dark:?}, black {k:?}");
+}
+
+/// A spot whose alternate is DeviceCMYK looks like the same process inks, at every tint, alone or in a DeviceN space.
+#[test]
+fn a_spot_with_a_cmyk_alternate_looks_like_the_same_process_inks() {
+    const SOLID: [f32; 4] = [1.0, 0.6, 0.0, 0.2];
+    let ramp = "<< /FunctionType 2 /Domain [0 1] /C0 [0 0 0 0] /C1 [1 0.6 0 0.2] /N 1 >>";
+    let spaces = [format!("[/Separation /Blue /DeviceCMYK {ramp}]"), format!("[/DeviceN [/Blue] /DeviceCMYK {ramp}]")];
+    let cms = CmsConversion::fogra39();
+    let shown = |content: &str, resources: &str| {
+        let plates = plates(&page_pdf(content, resources, "", &[]), 0, 72.0, &Options::default()).unwrap();
+        let at = (20 * plates.width as usize + 20) * 3;
+        plates.composite(&[], &cms)[at..][..3].to_vec()
+    };
+    for space in &spaces {
+        for tint in [0.3_f32, 0.8, 1.0] {
+            let spot = shown(&format!("/CS0 cs {tint} scn 0 0 40 40 re f"), &format!("/ColorSpace << /CS0 {space} >>"));
+            let [c, m, y, k] = SOLID.map(|v| v * tint);
+            let process = shown(&format!("{c} {m} {y} {k} k 0 0 40 40 re f"), "");
+            assert!(spot.iter().zip(&process).all(|(s, p)| s.abs_diff(*p) <= 2), "{tint} of {space}: {spot:?}, as process inks {process:?}");
+        }
+    }
 }
 
 #[test]
