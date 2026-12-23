@@ -97,19 +97,20 @@ fn check(d: &AffixDict, word: &str, opts: &crate::Options) -> bool {
     }
     // The whole word first, as Hunspell does: a hyphenated entry or user word.
     if w.contains('-') {
-        return known(d, w) || w.split('-').all(|p| p.chars().count() <= 1 || known_elided(d, p));
+        return known(d, w) || w.split('-').all(|p| p.chars().count() <= 1 || known_elided(d, p, opts) || crate::spelling::skipped_part(p, opts));
     }
-    known_elided(d, w)
+    known_elided(d, w, opts)
 }
 
 /// [`known`] for a word that may start with an elided proclitic (`l'amico`, `l'ex`): the word after
-/// the apostrophe is what gets checked.
-fn known_elided(d: &AffixDict, w: &str) -> bool {
+/// the apostrophe is what gets checked, and an abbreviation there (`l'INAIL`) is skipped like one
+/// alone.
+fn known_elided(d: &AffixDict, w: &str, opts: &crate::Options) -> bool {
     if let Some((head, tail)) = w.split_once(['\'', '’'])
         && PROCLITICS.contains(&head.to_lowercase().as_str())
         && !tail.is_empty()
     {
-        return known(d, tail);
+        return known(d, tail) || crate::spelling::skipped_part(tail, opts);
     }
     known(d, w)
 }

@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-proof: abbreviations joined to a word aren't marked
+
+- When words in capitals are ignored (the default), so is an abbreviation of up to six letters in a hyphenated word (`LLM-Modell`, `ÖPNV-Ticket`) or after an elision in French, Italian and Catalan (`l'INSEE`, `d'IBM`, `l'IEC`). Indonesian and Russian already did this for hyphens; now every language with a dictionary does.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

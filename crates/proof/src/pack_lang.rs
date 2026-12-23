@@ -362,7 +362,7 @@ pub(crate) fn is_correct(word: &str, locale: PackLocale, opts: &crate::Options) 
     if locale.primary() == "fr" {
         return crate::fr::check(&d, w, opts);
     }
-    check_word(&d, word, w, locale.primary())
+    check_word(&d, word, w, locale.primary(), opts)
 }
 
 /// The hyphenated part of a Dutch elision such as `'s-Hertogenbosch`.
@@ -370,7 +370,10 @@ pub(crate) fn dutch_elision(word: &str) -> bool {
     matches!(word.as_bytes(), [b's' | b'S' | b't' | b'T', b'-', ..])
 }
 
-fn check_word(d: &AffixDict, original: &str, word: &str, language: &str) -> bool {
+/// What Catalan elides before a noun (`l'IEC`, `d'IBM`).
+const CATALAN_ELISIONS: &[&str] = &["l", "d"];
+
+fn check_word(d: &AffixDict, original: &str, word: &str, language: &str, opts: &crate::Options) -> bool {
     let known = |w: &str| d.check(w) || crate::in_user_dictionary(&w.to_lowercase());
     let dutch = language == "nl" && dutch_elision(word);
     let known_elision = || known(&format!("’{word}")) || known(&format!("'{word}"));
@@ -396,7 +399,15 @@ fn check_word(d: &AffixDict, original: &str, word: &str, language: &str) -> bool
     if dutch && !original.starts_with('\'') && known_elision() {
         return false;
     }
-    word.contains('-') && word.split('-').all(|part| part.chars().count() <= 1 || known(part))
+    let part = |p: &str| p.chars().count() <= 1 || known(p) || crate::spelling::skipped_part(p, opts);
+    if language == "ca"
+        && let Some((head, tail)) = word.split_once(['\'', '’'])
+        && CATALAN_ELISIONS.contains(&head.to_lowercase().as_str())
+        && crate::spelling::skipped_part(tail, opts)
+    {
+        return true;
+    }
+    word.contains('-') && word.split('-').all(part)
 }
 
 /// Is `word` directly accepted by `locale`'s dictionary (or the user dictionary), without option
@@ -500,6 +511,10 @@ mod tests {
         PackLocale::new(t).unwrap()
     }
 
+    fn check_word(d: &AffixDict, original: &str, word: &str, language: &str) -> bool {
+        super::check_word(d, original, word, language, &crate::Options::default())
+    }
+
     #[test]
     fn spelling_keeps_catalan_forbidden_compounds_and_dutch_apostrophes() {
         let ca = AffixDict::from_hunspell("SET UTF-8\nFORBIDDENWORD Z\n", "3\ncol·legi\nhome\nhome-home/Z\n", &[]).unwrap();
@@ -527,6 +542,19 @@ mod tests {
         assert!(quoted.contains(&"'t-shirt".into()));
         assert!(quoted.iter().all(|word| word.starts_with('\'')));
         assert!(dutch_suggestions(&nl, "’t-shrit", 5).contains(&"t-shirt".into()));
+    }
+
+    #[test]
+    fn an_abbreviation_joined_to_a_word_is_skipped_like_one_alone() {
+        let d = AffixDict::from_hunspell("SET UTF-8\nFORBIDDENWORD Z\n", "3\nModell\nAnti\nLLM-Anti/Z\n", &[]).unwrap();
+        for lang in ["de", "sv", "ca"] {
+            assert!(check_word(&d, "LLM-Modell", "LLM-Modell", lang) && check_word(&d, "Anti-LLM", "Anti-LLM", lang), "{lang}");
+            assert!(!check_word(&d, "LLM-Modelll", "LLM-Modelll", lang), "{lang}");
+            assert_eq!(check_word(&d, "l’IEC", "l’IEC", lang), lang == "ca", "{lang}");
+        }
+        assert!(!check_word(&d, "LLM-Anti", "LLM-Anti", "ca"), "a forbidden word stays wrong");
+        let capitals = crate::Options { ignore_uppercase: false, ..Default::default() };
+        assert!(!super::check_word(&d, "LLM-Modell", "LLM-Modell", "de", &capitals));
     }
 
     #[test]
