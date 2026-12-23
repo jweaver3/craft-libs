@@ -1,4 +1,4 @@
-use super::{Availability, Format};
+use super::{Availability, Format, detect};
 
 #[test]
 fn every_registered_family_has_consistent_metadata_and_extension_lookup() {
@@ -157,4 +157,15 @@ fn registered_mime_and_preferred_extensions_remain_distinct() {
     assert_eq!(Format::DesignCraftJson.preferred_extension(), None);
     assert_eq!(Format::TaggedText.preferred_extension(), None);
     assert_eq!(super::from_extension("not-a-format"), None);
+}
+
+/// DesignCraft's older documents are one JSON object, which may go on after the keys that tell it from other JSON.
+#[test]
+fn a_designcraft_json_document_is_recognized() {
+    let keys = r#""title":"Menu","settings":{},"spreads":[],"parents":[],"layers":[],"stories":{},"styles":{},"swatches":[],"sections":[]"#;
+    let document = format!("{{{keys},\"nextId\":7}}");
+    assert_eq!(detect("menu.json", document.as_bytes()), Some(Format::DesignCraftJson));
+    let longer = format!("{{{keys},\"nextId\":7,\"assets\":{{}}}}");
+    assert_eq!(detect("menu.json", longer.as_bytes()), Some(Format::DesignCraftJson), "more keys may follow");
+    assert_ne!(detect("menu.json", format!("{{{keys}}}").as_bytes()), Some(Format::DesignCraftJson), "a key is missing");
 }

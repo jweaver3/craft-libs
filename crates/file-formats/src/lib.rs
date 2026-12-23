@@ -5,6 +5,8 @@
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 #![forbid(unsafe_code)]
 
+use std::cell::Cell;
+
 /// A supported file family, independent of the application model that consumes it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Format {
@@ -543,43 +545,36 @@ fn designcraft_zip_has_document(bytes: &[u8]) -> bool {
 fn is_designcraft_json(bytes: &[u8]) -> bool {
     const LIMIT: usize = 1 << 20;
     const REQUIRED: u16 = (1 << 10) - 1;
-    const KEYS: [&str; 10] = ["title", "settings", "spreads", "parents", "layers", "stories", "styles", "swatches", "sections", "next_id"];
+    const KEYS: [&str; 10] = ["title", "settings", "spreads", "parents", "layers", "stories", "styles", "swatches", "sections", "nextId"];
 
-    struct Probe;
-    impl<'de> serde::de::Visitor<'de> for Probe {
-        type Value = bool;
+    /// Notes the required keys it sees. The parser reports an error for a map left before its end, so what was seen is
+    /// kept here and not in the visitor's result.
+    struct Probe<'a>(&'a Cell<u16>);
+    impl<'de> serde::de::Visitor<'de> for Probe<'_> {
+        type Value = ();
 
         fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
             formatter.write_str("a DesignCraft document object")
         }
 
-        fn visit_map<A: serde::de::MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
-            let mut found = 0u16;
-            while let Some(key) = map.next_key::<String>()? {
+        fn visit_map<A: serde::de::MapAccess<'de>>(self, mut map: A) -> Result<(), A::Error> {
+            while self.0.get() != REQUIRED
+                && let Some(key) = map.next_key::<String>()?
+            {
                 if let Some(index) = KEYS.iter().position(|candidate| *candidate == key) {
-                    found |= 1 << index;
+                    self.0.set(self.0.get() | 1 << index);
                 }
                 map.next_value::<serde::de::IgnoredAny>()?;
-                if found == REQUIRED {
-                    return Ok(true);
-                }
             }
-            Ok(false)
-        }
-    }
-
-    use serde::de::DeserializeSeed;
-    struct Seed;
-    impl<'de> DeserializeSeed<'de> for Seed {
-        type Value = bool;
-        fn deserialize<D: serde::Deserializer<'de>>(self, deserializer: D) -> Result<Self::Value, D::Error> {
-            deserializer.deserialize_map(Probe)
+            Ok(())
         }
     }
 
     let prefix = bytes.get(..bytes.len().min(LIMIT)).unwrap_or(bytes);
-    let mut deserializer = serde_json::Deserializer::from_slice(prefix);
-    Seed.deserialize(&mut deserializer).unwrap_or(false)
+    let found = Cell::new(0);
+    // A document cut at the limit is an error too, which doesn't matter once every key was seen.
+    let _ = serde::Deserializer::deserialize_map(&mut serde_json::Deserializer::from_slice(prefix), Probe(&found));
+    found.get() == REQUIRED
 }
 
 /// Resolve a file extension to a family, case-insensitively.
