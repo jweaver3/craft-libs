@@ -4,6 +4,11 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-geom: every open subpath keeps its smooth anchors
+
+- `PathData::from_bezpath` makes the anchors with handles in line smooth in every subpath. An open subpath followed by
+  another one got only corners, so moving a handle on it broke the curve.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

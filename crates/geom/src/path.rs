@@ -715,9 +715,10 @@ impl PathData {
         for el in bp.elements() {
             match *el {
                 PathEl::MoveTo(p) => {
-                    if let Some(sp) = cur.take()
+                    if let Some(mut sp) = cur.take()
                         && !sp.anchors.is_empty()
                     {
+                        classify_anchors(&mut sp);
                         subpaths.push(sp);
                     }
                     cur = Some(SubPath::new(vec![Anchor::corner(p)], false));
@@ -757,9 +758,7 @@ impl PathData {
                             a0.h_in = l.h_in;
                         }
                         sp.closed = true;
-                        for a in &mut sp.anchors {
-                            *a = Anchor::with_handles(a.p, a.h_in, a.h_out);
-                        }
+                        classify_anchors(&mut sp);
                         last = sp.anchors.first().map(|a| a.p).unwrap_or(last);
                         subpaths.push(sp);
                     }
@@ -769,9 +768,7 @@ impl PathData {
         if let Some(mut sp) = cur
             && !sp.anchors.is_empty()
         {
-            for a in &mut sp.anchors {
-                *a = Anchor::with_handles(a.p, a.h_in, a.h_out);
-            }
+            classify_anchors(&mut sp);
             subpaths.push(sp);
         }
         Self { subpaths }
@@ -1037,6 +1034,13 @@ pub fn segment_bounds(seg: PathSeg) -> Rect {
     }
 }
 
+/// Make each anchor of a finished subpath smooth when its handles are in line, a corner otherwise.
+fn classify_anchors(sp: &mut SubPath) {
+    for a in &mut sp.anchors {
+        *a = Anchor::with_handles(a.p, a.h_in, a.h_out);
+    }
+}
+
 fn push_curve(cur: &mut Option<SubPath>, last: Point, c1: Point, c2: Point, p: Point) {
     let sp = cur.get_or_insert_with(|| SubPath::new(vec![Anchor::corner(last)], false));
     if let Some(a) = sp.anchors.last_mut() {
@@ -1070,6 +1074,17 @@ mod tests {
         assert_eq!(sp.anchors, before.anchors);
     }
     use super::*;
+
+    /// An anchor in the middle of a wave is smooth whether or not another subpath follows its own.
+    #[test]
+    fn every_open_subpath_keeps_its_smooth_anchors() {
+        let wave = |x: f64| format!("M{x},0 c10,-20 30,-20 40,0 c10,20 30,20 40,0 ");
+        let path = PathData::from_bezpath(&BezPath::from_svg(&(wave(0.0) + &wave(100.0) + "M0,50 L10,50 L10,60 Z")).unwrap());
+        assert_eq!(path.subpaths.len(), 3);
+        for sp in &path.subpaths[..2] {
+            assert_eq!(sp.anchors.iter().map(|a| a.kind).collect::<Vec<_>>(), [AnchorKind::Corner, AnchorKind::Smooth, AnchorKind::Corner]);
+        }
+    }
 
     /// `bounds` walks the anchors in place: bit for bit what the kurbo path it stands for gives,
     /// joined with the point of each lone anchor, for lines, curves, open and closed subpaths, lone
