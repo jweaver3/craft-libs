@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-text: a search ignoring case finds Greek words in capitals
+
+- Searching for `ΛΟΓΟΣ` finds `λογος`, and the other way round: letters with two lowercase forms (σ and ς, μ and the micro sign, s and ſ) are one letter when case is ignored.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

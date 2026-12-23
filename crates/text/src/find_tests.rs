@@ -49,3 +49,23 @@ fn an_expression_spans_paragraphs_when_it_can_match_a_mark() {
 // without the signal clears it.
 
 // A pattern lists its named groups with their numbers; the lookup resolves `${name}` in a replacement.
+
+/// The same letters are found whether the plain search or an expression looks for them: Greek
+/// written in capitals has no ς, so `ΛΟΓΟΣ` missed every λόγος-like word that ends in one.
+#[trial]
+fn a_search_ignoring_case_finds_letters_with_two_lowercase_forms() {
+    let ignoring_spaces = FindOptions { ignore_space: true, ..Default::default() };
+    for (query, text, expected) in [
+        ("ΛΟΓΟΣ", "ο λογος, ο ΛΟΓΟΣ", &[span(2, 7), span(11, 16)][..]),
+        ("λογος", "ΛΟΓΟΣ", &[span(0, 5)]),
+        ("σ", "ς Σ", &[span(0, 1), span(2, 3)]),
+        ("5 \u{B5}m", "5 \u{3BC}m", &[span(0, 4)]),
+        ("I", "ı i I", &[span(2, 3), span(4, 5)]),
+        ("ß", "SS ß ẞ", &[span(3, 4), span(5, 6)]),
+    ] {
+        assert_eq!(compile(query, FindOptions::default()).find_all(text, 10), expected, "{query}");
+        assert_eq!(compile(query, ignoring_spaces).find_all(text, 10), expected, "{query}, as an expression");
+    }
+    let case = FindOptions { match_case: true, ..Default::default() };
+    assert!(compile("λογοσ", case).find_all("λογος", 10).is_empty(), "matching case keeps the two apart");
+}

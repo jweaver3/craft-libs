@@ -391,16 +391,17 @@ fn escape(text: &str) -> String {
 }
 
 /// The char as the plain path compares it: lowercased unless `match_case`, one char to one char
-/// so indices stay the text's.
+/// so indices stay the text's. Lowercase forms with one capital are one letter, as in an
+/// expression that ignores case: the Greek σ and the ς that ends a word.
 fn fold(c: char, match_case: bool) -> char {
-    if match_case {
+    // The Turkish dotless ı is not i, though its capital is I.
+    if match_case || c == 'ı' {
         return c;
     }
-    let mut lower = c.to_lowercase();
-    match (lower.next(), lower.next()) {
-        (Some(l), None) => l,
-        _ => c,
-    }
+    let one = |mut chars: std::char::ToLowercase| chars.next().filter(|_| chars.next().is_none());
+    let mut upper = c.to_uppercase();
+    let capital = upper.next().filter(|_| upper.next().is_none()).unwrap_or(c);
+    one(capital.to_lowercase()).unwrap_or(c)
 }
 
 /// Extend a matched prefix, falling back through shorter prefixes on a mismatch.
