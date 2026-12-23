@@ -180,6 +180,42 @@ fn conversions_take_the_longest_match_and_the_later_of_equal_ones() {
     assert!(d.check("ab") && d.check("ac"));
 }
 
+/// A forbidden spelling isn't rescued by its lower-case form. Each answer is the `hunspell`
+/// program's on the same dictionary.
+#[test]
+fn a_word_forbidden_with_its_capitals_is_wrong_so_written() {
+    let aff = "SET UTF-8\nFORBIDDENWORD F\nCOMPOUNDFLAG C\nCOMPOUNDMIN 2\nSFX S Y 1\nSFX S 0 s .\n";
+    let dic = "14\nheistek\nHeistek/F\ngobi\nGOBI/F\nLeen\nleen/F\nkoek/C\nhuis/C\nKoekhuis/F\nmixed\nMIXED\nMixed/F\nstam/S\nStam/FS\n";
+    let d = AffixDict::from_hunspell(aff, dic, &[]).unwrap();
+    let back = AffixDict::from_bytes(&d.to_bytes().unwrap()).unwrap();
+    for d in [&d, &back] {
+        for w in ["heistek", "gobi", "Gobi", "Leen", "LEEN", "koekhuis", "mixed", "MIXED", "stams"] {
+            assert!(d.check(w), "{w} is right");
+        }
+        for w in ["Heistek", "HEISTEK", "GOBI", "leen", "Koekhuis", "KOEKHUIS", "Mixed", "Stams", "STAMS"] {
+            assert!(!d.check(w), "{w} is wrong");
+        }
+    }
+}
+
+/// A form of a forbidden stem isn't rebuilt from other words (Swedish: `solstål` is forbidden, so
+/// `solstålarna` isn't `sol` + `stålarna`). The answers are the `hunspell` program's.
+#[test]
+fn a_form_of_a_forbidden_stem_is_no_compound() {
+    let aff = "SET UTF-8\nFORBIDDENWORD F\nSFX A Y 1\nSFX A 0 arna .\nPFX P Y 1\nPFX P 0 un .\n";
+    let dic = "9\nsol/C\nstål/CA\nstålarna/C\nsolstål/FA\nun/C\nsol\nlic/C\nsollic/FP\nregnstål/F\nregn/C\n";
+    for compounding in ["COMPOUNDFLAG C\nCOMPOUNDMIN 2\n", "COMPOUNDMIN 2\nCOMPOUNDRULE 1\nCOMPOUNDRULE CC\n"] {
+        let d = AffixDict::from_hunspell(&format!("{aff}{compounding}"), dic, &[]).unwrap();
+        for w in ["solstålarna", "Solstålarna", "SOLSTÅLARNA", "solstål", "regnstål", "unsollic"] {
+            assert!(!d.check(w) && !d.can_suggest(w), "{w} is wrong with {compounding}");
+        }
+        // `regnstål` takes no ending, so its look-alike is a compound like any other.
+        for w in ["regnstålarna", "solsol", "stålsol"] {
+            assert!(d.check(w), "{w} is right with {compounding}");
+        }
+    }
+}
+
 /// craft-libs#483 review: a forbidden word isn't rebuilt from its parts.
 #[test]
 fn compound_never_rebuilds_a_forbidden_word() {
