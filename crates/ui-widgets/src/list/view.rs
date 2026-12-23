@@ -91,6 +91,10 @@ pub struct List<'a, K: Clone + Eq + Hash + Send + Sync + 'static> {
     /// takes a name for all of them. Enter on a proposed draft nobody typed in commits it.
     #[prop(func = "Fn(&K) -> Option<String>")]
     rename_draft: Option<RowText<'a, K>>,
+    /// What the rename field of a row edits, which a screen reader reads as the field's name: "Color group name".
+    /// `None`, and a list without this setting, names the field after the row.
+    #[prop(func = "Fn(&K) -> Option<String>")]
+    rename_field_name: Option<RowText<'a, K>>,
     /// Which rows may be dragged.
     #[prop(func = "Fn(&K) -> bool")]
     can_drag: Option<RowTest<'a, K>>,
@@ -184,6 +188,7 @@ impl<'a, K: Clone + Eq + Hash + Send + Sync + 'static> List<'a, K> {
             can_rename: None,
             rename_draft: None,
             can_drag: None,
+            rename_field_name: None,
             drops: Vec::new(),
             edge_press: None,
             accepts: None,
@@ -468,6 +473,10 @@ impl<K: Clone + Eq + Hash + Send + Sync + 'static> Collection for List<'_, K> {
 
     fn can_rename(&self, key: &K) -> bool {
         self.can_rename.as_ref().is_none_or(|test| test.passes(key))
+    }
+
+    fn rename_field_name(&self, key: &K) -> Option<String> {
+        self.rename_field_name.as_ref().and_then(|name| name.text(key))
     }
 
     fn can_drag(&self, key: &K) -> bool {

@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-ui-widgets, craft-ui-contract: name the field that renames an item
+- `List`, `TileGrid` and `Table` take `rename_field_name`: what the rename field edits, such as "Color group name". A screen reader reads it as the field's name. Without it the field is named after the item, as before.
+- `Collection` has `rename_field_name` for a collection of an app's own. Its default changes nothing.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

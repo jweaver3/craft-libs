@@ -2106,6 +2106,7 @@ The component traits, context types, `PaintUi`, `Looks`, the pipeline and its st
   - `fn column_lead(&self, _cx: &StyleCx<'_>) -> f32`. A strip this wide before the first column, outside every column (a table's label chips): the header leaves it blank, the rows' cells start past it, and the columns share what is left, so a saved column width keeps meaning the column's own width.
   - `fn header_cell(&mut self, _ui: &mut PaintUi<'_>, _column: &ColumnKey, _key: HostedKey, _rect: Rect)`. Hosts a component in the header cell of `column`, in `rect`, measured and shown under `key` (the column's index among the declared columns, so a move or a hide keeps it).
   - `fn rename_draft(&self, _key: &Self::Key) -> Option<String>`. The text the rename field of the item `key` opens with; `None` for the item's own text.
+  - `fn rename_field_name(&self, _key: &Self::Key) -> Option<String>`. What the rename field of the item `key` edits, as a screen reader names the field ("Color group name"); `None` for the item's own text.
   - `fn can_rename(&self, _key: &Self::Key) -> bool`. Whether the item `key` may be renamed; a rename request on another item does nothing.
   - `fn can_rename_section(&self, _key: &Self::Key) -> bool`. Whether the section `key` may use the collection's rename lifecycle, while remaining outside selection.
   - `fn renaming_section(&mut self, _key: &Self::Key)`. Marks the section whose editor is being placed in this pass, so its own face can leave the editor visible.

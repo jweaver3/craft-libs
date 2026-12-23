@@ -93,6 +93,10 @@ pub struct Table<'a, K: Clone + Eq + Hash + Send + Sync + 'static> {
     /// takes a name for all of them.
     #[prop(func = "Fn(&K) -> Option<String>")]
     rename_draft: Option<RowText<'a, K>>,
+    /// What the rename field of a row edits, which a screen reader reads as the field's name: "Color group name".
+    /// `None`, and a table without this setting, names the field after the row.
+    #[prop(func = "Fn(&K) -> Option<String>")]
+    rename_field_name: Option<RowText<'a, K>>,
     /// Which rows may be dragged.
     #[prop(func = "Fn(&K) -> bool")]
     can_drag: Option<RowTest<'a, K>>,
@@ -135,6 +139,7 @@ impl<'a, K: Clone + Eq + Hash + Send + Sync + 'static> Table<'a, K> {
             plain_header_menu: false,
             can_rename: None,
             rename_draft: None,
+            rename_field_name: None,
             can_drag: None,
             drops: Vec::new(),
             accepts: None,
@@ -301,6 +306,10 @@ impl<K: Clone + Eq + Hash + Send + Sync + 'static> Collection for Table<'_, K> {
 
     fn rename_draft(&self, key: &K) -> Option<String> {
         self.rename_draft.as_ref().and_then(|draft| draft.text(key))
+    }
+
+    fn rename_field_name(&self, key: &K) -> Option<String> {
+        self.rename_field_name.as_ref().and_then(|name| name.text(key))
     }
 
     fn can_rename(&self, key: &K) -> bool {

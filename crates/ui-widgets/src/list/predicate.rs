@@ -21,7 +21,7 @@ impl<K> RowTest<'_, K> {
     }
 }
 
-/// A text for the row of a key, or none: `List::rename_draft`.
+/// A text for the row of a key, or none: `List::rename_draft` and `List::rename_field_name`.
 pub struct RowText<'a, K>(RowTextFn<'a, K>);
 
 type RowTextFn<'a, K> = Box<dyn Fn(&K) -> Option<String> + 'a>;

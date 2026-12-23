@@ -406,6 +406,10 @@ pub struct TileGrid<'a, K: Clone + Eq + Hash + Send + Sync + 'static> {
     rating_keys: RatingKeys,
     /// Tiles show a check box and Space toggles the lead tile's check.
     checks: bool,
+    /// What the rename field of a tile or a group header edits, which a screen reader reads as the field's name: "Color
+    /// group name". `None`, and a grid without this setting, names the field after the item.
+    #[prop(func = "Fn(&K) -> Option<String>")]
+    rename_field_name: Option<crate::list::RowText<'a, K>>,
     /// Which tiles may be renamed; a rename request on another tile does nothing.
     #[prop(func = "Fn(&K) -> bool")]
     can_rename: Option<RowTest<'a, K>>,
@@ -573,6 +577,7 @@ impl<'a, K: Clone + Eq + Hash + Send + Sync + 'static> TileGrid<'a, K> {
             checks: false,
             can_rename: None,
             can_drag: None,
+            rename_field_name: None,
             drops: Vec::new(),
             accepts: None,
             group_heads: GroupHeads::Titled,
@@ -1473,6 +1478,10 @@ impl<K: Clone + Eq + Hash + Send + Sync + 'static> Collection for TileGrid<'_, K
 
     fn drag_scroll_pointer(&self, cx: &Cx<'_, Self>) -> Option<Pos2> {
         cx.dragging::<GroupDrag<K>>().filter(|(drag, _)| drag.list == cx.core.id).map(|(_, point)| point)
+    }
+
+    fn rename_field_name(&self, key: &K) -> Option<String> {
+        self.rename_field_name.as_ref().and_then(|name| name.text(key))
     }
 
     fn can_drag(&self, key: &K) -> bool {
