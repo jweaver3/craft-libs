@@ -942,6 +942,32 @@ fn a_block_inside_an_item_gets_no_number() {
     assert!(numbered(&d)[0].contains("cargo build") && numbered(&d)[0].contains("cargo test"), "the code stays in its item: {:?}", numbered(&d));
 }
 
+/// Code in a list item stays code, each line of it, as text typed between backticks does; it came
+/// in as the item's plain text. Text round it isn't code.
+#[test]
+fn a_code_block_inside_an_item_stays_code() {
+    for src in [
+        "1. Run:\n\n   ```\n   let x = 1;\n   go();\n   ```\n\n2. Done\n",
+        "1. Run:\n\n       let x = 1;\n       go();\n\n2. Done\n",
+        "1. Run\n   - sub\n\n   ```\n   let x = 1;\n   go();\n   ```\n\n2. Done\n",
+        "1. > Run\n   ```\n   let x = 1;\n   go();\n   ```\n2. Done\n",
+    ] {
+        let (mut code, mut plain) = (Vec::new(), Vec::new());
+        for b in parse(src).blocks {
+            let FBlock::Para(p) = b else { continue };
+            for i in p.inlines {
+                if let Inline::Text(t, f) = i {
+                    if f.code { code.push(t) } else { plain.push(t) }
+                }
+            }
+        }
+        assert_eq!(code, ["let x = 1;", "go();"], "{src:?}");
+        assert!(plain.concat().starts_with("Run") && plain.concat().ends_with("Done"), "{src:?}: {plain:?}");
+        let md = export(&import(src));
+        assert!(md.contains("`let x = 1;`") && md.contains("`go();`"), "{src:?}: {md}");
+    }
+}
+
 /// A code block, quote or heading after a sublist in an item stays in the list: the list's next
 /// item keeps its number in Markdown and HTML (#5723 review).
 #[test]

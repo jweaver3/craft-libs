@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-markdown: code in a list item stays code
+
+- A fenced or indented code block inside a list item keeps its code formatting on each line. It came in as the item's plain text, so saving to Markdown again lost it.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
