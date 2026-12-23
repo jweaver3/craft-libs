@@ -427,6 +427,34 @@ fn a_natural_height_sheet_in_a_custom_row_keeps_its_rows_and_what_follows() {
     assert!(craft_ui::testing::relations::inside(add, dialog), "the button is inside the dialog: {add:?} in {dialog:?}");
 }
 
+/// A letter typed after a key that leaves the cell goes into the cell that key went to, also when one frame brings
+/// both, with the cell just left open or not; one typed before the key stays in the cell it was typed in.
+#[trial]
+fn typing_in_one_frame_with_a_moving_key_follows_the_order_of_the_keys() {
+    let pressed = |key| egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE };
+    // A keyboard sends a letter's press before its text.
+    let typed = |key: Key, text: &str| [pressed(key), egui::Event::Text(text.to_owned())];
+    let (right, below) = (CellAt::new(1, 2), CellAt::new(2, 1));
+    for (key, next) in [(Key::ArrowRight, right), (Key::ArrowDown, below), (Key::Tab, right), (Key::Enter, below)] {
+        for open in [false, true] {
+            let mut rig = rig(None, CellSelection::cell(CellAt::new(1, 1)), 1.0);
+            if open {
+                rig.fixture.frame(typed(Key::Num7, "7").into());
+                rig.fixture.idle(2);
+            }
+            // The next frame types on and leaves the new cell.
+            rig.fixture.frame([vec![pressed(key)], typed(Key::X, "x").into()].concat());
+            rig.fixture.frame([typed(Key::Y, "y").into(), vec![pressed(Key::Enter)]].concat());
+            rig.fixture.idle(3);
+            let mut expected = vec![CellEdit::new(next, "xy")];
+            if open {
+                expected.insert(0, CellEdit::new(CellAt::new(1, 1), "7"));
+            }
+            assert_eq!(*rig.committed.borrow(), expected, "{key:?}, with the cell open: {open}");
+        }
+    }
+}
+
 /// Alt+Enter and Ctrl+Enter open the active cell's editor, as F2 does.
 #[trial]
 fn alt_or_ctrl_enter_opens_the_active_cell() {

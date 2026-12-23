@@ -4,6 +4,9 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-table: `CellGrid` keeps the order of keys and typing in one frame
+- Text typed after an arrow, Tab, Enter or another key that leaves the cell goes into the cell the key went to, also when one frame brings both; text typed before the key goes into the cell it was typed in. Before, the text replaced or extended the cell just left, or was lost.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
