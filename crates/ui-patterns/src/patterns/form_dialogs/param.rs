@@ -761,6 +761,9 @@ pub(crate) struct RowOptions {
     disabled_value: Option<FieldValue>,
     /// How a section head draws ([`Param::group`], [`Param::section_check`]).
     head: Head,
+    /// The row is the first of a list of its own (a tab's) in rows joined for one set of values: no head before it
+    /// holds it.
+    starts_list: bool,
     /// The row's label shows a reset dot ([`Param::resettable`]).
     resettable: bool,
     /// The label a footer row shows while on ([`Param::in_footer`]).
@@ -1204,6 +1207,12 @@ impl Param {
             return None;
         }
         self.options.as_deref()?.disabled_reasons.iter().find(|(held, _)| held == id).map(|(_, reason)| reason)
+    }
+
+    /// The row as the first of a list of its own, for lists joined into one: a head of the list before ends there.
+    pub(super) fn starting_list(mut self) -> Self {
+        self.options.get_or_insert_default().starts_list = true;
+        self
     }
 
     /// The row never takes input: it is shown disabled.
@@ -2557,6 +2566,24 @@ pub(crate) fn edited_rows(params: &[Param], before: &DialogFields, after: &Dialo
 fn keyed_value<T>(values: &mut Vec<(String, T)>, id: String, value: T) {
     values.retain(|(held, _)| *held != id);
     values.push((id, value));
+}
+
+/// Whether the group the row at `at` of `params` stands in takes input with `fields`: its head shows and, as a check box
+/// ([`Param::section_check`]), is checked. True for a head itself, a row in no group and a row in the footer.
+pub(super) fn group_takes_input(params: &[Param], at: usize, fields: &DialogFields) -> bool {
+    let starts = |param: &Param| param.options.as_deref().is_some_and(|options| options.starts_list);
+    let Some(row) = params.get(at) else { return true };
+    if row.is_head() || row.footer_on().is_some() {
+        return true;
+    }
+    // The nearest head above in the row's own list.
+    let first = params[..=at].iter().rposition(starts).unwrap_or(0);
+    let Some(head) = params[first..at].iter().rfind(|param| param.is_head()) else { return true };
+    let checked = || match fields.get(&head.key) {
+        Some(held) => *held == FieldValue::Bool(true),
+        None => !fields.is_mixed(&head.key) && head.default_value() == Some(FieldValue::Bool(true)),
+    };
+    head.visible(fields) && (head.option().head() != Head::Check || checked())
 }
 
 /// Fills the keys `params` have defaults for and `fields` lack, and takes the opening snapshot.

@@ -1,7 +1,7 @@
 //! `PropertiesDialog`: an object's properties as tabs of label and value rows, with text, number and check rows to
 //! edit and read-only rows to read.
 
-use super::dialog::{FooterToggles, ResetFooter, ResetPick, apply_answers, footer_toggle, set_param_field};
+use super::dialog::{FooterToggles, ResetFooter, ResetPick, apply_answers, footer_toggle, own_list, set_param_field};
 use super::form::{read_bind, write_bind};
 use super::param::fill_defaults;
 use super::{
@@ -642,7 +642,7 @@ impl HostedPropertiesDialog {
                 .tabs
                 .iter()
                 .enumerate()
-                .flat_map(|(at, tab)| tab.params(at).into_iter().map(|param| if tab.read_only { param.disabled() } else { param })),
+                .flat_map(|(at, tab)| own_list(tab.params(at).into_iter().map(|param| if tab.read_only { param.disabled() } else { param }))),
         );
         (dialog.read_only, params)
     }
