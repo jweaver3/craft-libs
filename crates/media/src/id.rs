@@ -157,6 +157,28 @@ pub enum CodecId {
 }
 
 impl CodecId {
+    /// The video codec a `BITMAPINFOHEADER` (AVI, Matroska's `V_MS/VFW/FOURCC`) or a QuickTime
+    /// sample description names with `fourcc`, in either letter case.
+    #[cfg(any(feature = "avi", feature = "matroska"))]
+    pub(crate) fn from_video_fourcc(mut fourcc: [u8; 4]) -> CodecId {
+        fourcc.make_ascii_uppercase();
+        match &fourcc {
+            b"MJPG" | b"AVRN" | b"LJPG" | b"JPGL" | b"DMB1" | b"JPEG" | b"MJPA" => CodecId::Mjpeg,
+            b"H264" | b"X264" | b"AVC1" | b"DAVC" | b"VSSH" => CodecId::H264,
+            b"HEVC" | b"H265" | b"HEV1" | b"HVC1" | b"X265" => CodecId::Hevc,
+            b"DIVX" | b"DX50" | b"XVID" | b"FMP4" | b"MP4V" | b"M4S2" | b"3IV2" => CodecId::Mpeg4Video,
+            b"MPG2" | b"MPEG" | b"MPG1" => CodecId::Mpeg2Video,
+            b"FFV1" => CodecId::Ffv1,
+            b"VP80" => CodecId::Vp8,
+            b"VP90" => CodecId::Vp9,
+            b"AV01" => CodecId::Av1,
+            [b'A', b'P', b'C' | b'4', _] => CodecId::ProRes,
+            b"AVDN" | b"AVDH" => CodecId::Dnxhd,
+            b"CVID" => CodecId::Cinepak,
+            _ => CodecId::Unknown,
+        }
+    }
+
     /// A short display name: `"AAC"`, `"HE-AAC"`, `"E-AC-3"`, `"H.264"`.
     pub fn name(self) -> &'static str {
         match self {

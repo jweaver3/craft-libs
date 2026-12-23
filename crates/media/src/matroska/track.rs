@@ -333,20 +333,30 @@ impl Track {
             Codec::Mp3 => (Id::Mp3, Vec::new()),
             Codec::Mp2 => (Id::Mp2, Vec::new()),
             Codec::Mp1 => (Id::Mp1, Vec::new()),
-            Codec::Other(id) if id == "V_FFV1" => (Id::Ffv1, self.codec_private.clone()),
-            // VfW CodecPrivate starts with the 40-byte BITMAPINFOHEADER.
-            Codec::VfwFourcc { fourcc: [b'F', b'F', b'V', b'1'], bitmap_info_header } => {
-                (Id::Ffv1, bitmap_info_header.get(40..).unwrap_or_default().to_vec())
-            }
             // the ALACSpecificConfig, as MP4's `alac` box holds it after its FullBox header
             Codec::Other(id) if id == "A_ALAC" => (Id::Alac, self.codec_private.clone()),
-            Codec::VfwFourcc { fourcc: [b'A', b'V', b'd', b'n' | b'h'], .. } => (Id::Dnxhd, Vec::new()),
+            Codec::Other(id) => match other_video_codec(id, self.quicktime_fourcc()) {
+                Id::Unknown => (Id::Unknown, Vec::new()),
+                // the sample description only names a codec that needs nothing more
+                id if self.quicktime_fourcc().is_some() => (id, Vec::new()),
+                id => (id, self.codec_private.clone()),
+            },
+            Codec::VfwFourcc { fourcc, bitmap_info_header } => match Id::from_video_fourcc(*fourcc) {
+                // Cinepak may need the color table that follows the header, which isn't read here.
+                Id::Unknown | Id::Cinepak => (Id::Unknown, Vec::new()),
+                // CodecPrivate starts with the 40-byte BITMAPINFOHEADER.
+                id => (id, bitmap_info_header.get(40..).unwrap_or_default().to_vec()),
+            },
             _ => (Id::Unknown, Vec::new()),
         };
         let mut p = crate::CodecParams::new(id).with_extradata(extradata);
-        match &self.codec {
-            Codec::ProRes { fourcc: Some(tag) } | Codec::VfwFourcc { fourcc: tag, .. } => p = p.with_tag(*tag),
-            _ => {}
+        let tag = match &self.codec {
+            Codec::ProRes { fourcc } => *fourcc,
+            Codec::VfwFourcc { fourcc, .. } => Some(*fourcc),
+            _ => self.quicktime_fourcc(),
+        };
+        if let Some(tag) = tag {
+            p = p.with_tag(tag);
         }
         if let Some(v) = &self.video {
             p = p.with_size(v.pixel_width, v.pixel_height);
@@ -363,6 +373,15 @@ impl Track {
             p = p.with_pcm(if float { crate::PcmFormat::float(bits, big_endian) } else { crate::PcmFormat::int(bits, bits > 8, big_endian) });
         }
         p
+    }
+
+    /// The FourCC of a `V_QUICKTIME` track, whose `CodecPrivate` is a QuickTime sample description
+    /// (its size, then the FourCC).
+    fn quicktime_fourcc(&self) -> Option<[u8; 4]> {
+        match &self.codec {
+            Codec::Other(id) if id == "V_QUICKTIME" => self.codec_private.get(4..8)?.try_into().ok(),
+            _ => None,
+        }
     }
 
     /// Bytes prepended to every frame by header-stripping compression, if any.
@@ -462,6 +481,21 @@ impl Track {
     }
 }
 
+/// The video codec of a track whose CodecID has no [`Codec`] variant. `quicktime` is the FourCC of a
+/// `V_QUICKTIME` track. MPEG-1 video is [`crate::CodecId::Mpeg2Video`] here, as it is in a transport
+/// stream: an MPEG-2 decoder decodes it.
+fn other_video_codec(codec_id: &str, quicktime: Option<[u8; 4]>) -> crate::CodecId {
+    use crate::CodecId as Id;
+    match codec_id {
+        "V_FFV1" => Id::Ffv1,
+        "V_MPEG1" | "V_MPEG2" => Id::Mpeg2Video,
+        "V_MPEG4/ISO/SP" | "V_MPEG4/ISO/ASP" | "V_MPEG4/ISO/AP" => Id::Mpeg4Video,
+        "V_THEORA" => Id::Theora,
+        // The other codecs keep their configuration deeper in the sample description.
+        _ => quicktime.map(Id::from_video_fourcc).filter(|id| matches!(id, Id::ProRes | Id::Dnxhd | Id::Mjpeg)).unwrap_or(Id::Unknown),
+    }
+}
+
 #[cfg(test)]
 mod codec_params_tests {
     use crate::CodecId;
@@ -496,5 +530,42 @@ mod codec_params_tests {
             assert!(!params.codec.is_audio());
             assert_eq!(params.codec.name(), "FFV1");
         }
+    }
+
+    /// The codec, configuration and tag of a track with this CodecID and CodecPrivate.
+    fn params(codec_id: &str, private: &[u8]) -> crate::CodecParams {
+        let mut spec = TrackSpec::new(TrackKind::Video, codec_id);
+        spec.codec_private = private.to_vec();
+        spec.video_size = Some((32, 24));
+        let mut writer = MkvWriter::new(std::io::Cursor::new(Vec::new()), vec![spec], MuxOptions::default()).unwrap();
+        writer.write_frame(0, 0, true, &[0; 4], None).unwrap();
+        let bytes = writer.finish().unwrap().into_inner();
+        Demuxer::from_slice(&bytes).unwrap().tracks()[0].codec_params()
+    }
+
+    /// DVD copies, XviD and DNxHR files: codecs named by a CodecID, a BITMAPINFOHEADER or a
+    /// QuickTime sample description that all used to be "unknown".
+    #[test]
+    fn video_codecs_without_a_variant_of_their_own_are_named() {
+        let config = [0, 0, 1, 0xB3, 7];
+        for (codec_id, codec) in [
+            ("V_MPEG1", CodecId::Mpeg2Video),
+            ("V_MPEG2", CodecId::Mpeg2Video),
+            ("V_MPEG4/ISO/ASP", CodecId::Mpeg4Video),
+            ("V_THEORA", CodecId::Theora),
+        ] {
+            let p = params(codec_id, &config);
+            assert_eq!((p.codec, p.extradata.as_slice()), (codec, config.as_slice()), "{codec_id}");
+        }
+        let bitmap = |fourcc: &[u8; 4]| [[0; 16].as_slice(), fourcc, &[0; 20], &config].concat();
+        let p = params("V_MS/VFW/FOURCC", &bitmap(b"XVID"));
+        assert_eq!((p.codec, p.extradata.as_slice(), p.tag), (CodecId::Mpeg4Video, config.as_slice(), Some(*b"XVID")));
+
+        let description = |fourcc: &[u8; 4]| [[0, 0, 0, 90].as_slice(), fourcc, &[0; 82]].concat();
+        let p = params("V_QUICKTIME", &description(b"AVdh"));
+        assert_eq!((p.codec, p.extradata.is_empty(), p.tag), (CodecId::Dnxhd, true, Some(*b"AVdh")));
+        // An H.264 one would need the configuration inside the description.
+        assert_eq!(params("V_QUICKTIME", &description(b"avc1")).codec, CodecId::Unknown);
+        assert_eq!(params("V_QUICKTIME", &[]).codec, CodecId::Unknown);
     }
 }
