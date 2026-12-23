@@ -4,6 +4,11 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-prproj: keep the motion of projects written by After Effects
+
+- A Premiere Pro project that After Effects exported keeps each clip's position, scale, rotation and their keyframes. Every clip was centred at 100% without animation.
+- The import report says when a clip's Motion has nothing the reader knows.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

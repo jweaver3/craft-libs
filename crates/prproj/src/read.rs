@@ -548,13 +548,39 @@ fn foreign_absolute(path: &str, base: &str) -> bool {
     (posix(path) && windows(base)) || (windows(path) && posix(base))
 }
 
-/// Stable identifiers observed in user-owned XML. Display names remain diagnostic text only.
-fn motion_parameter(n: Node<'_, '_>) -> Option<&'static str> {
+/// The Motion control a parameter stores. Stable identifiers observed in user-owned XML. Display
+/// names remain diagnostic text only.
+///
+/// In a project written by After Effects (see [`unnumbered`]) the `Index` of `reference`, the
+/// component's `Param` element for the parameter, tells the controls apart.
+fn motion_parameter(reference: Node<'_, '_>, n: Node<'_, '_>) -> Option<&'static str> {
+    if unnumbered(n) {
+        return match reference.attribute("Index")?.trim() {
+            "0" => Some("Position"),
+            "1" => Some("Scale"),
+            "4" => Some("Rotation"),
+            _ => None,
+        };
+    }
     match child_text(n, "ParameterID")?.as_ref() {
         "1" => Some("Position"),
         "2" => Some("Scale"),
         "5" => Some("Rotation"),
         _ => None,
+    }
+}
+
+/// Whether a parameter has the identifier -1, as every one After Effects writes has.
+fn unnumbered(n: Node<'_, '_>) -> bool {
+    child_text(n, "ParameterID").as_deref() == Some("-1")
+}
+
+/// Whether a Motion parameter is animated: what `IsTimeVarying` says, or without it (After Effects
+/// leaves it out) whether there are keyframes.
+fn motion_is_animated(n: Node<'_, '_>) -> bool {
+    match child_text(n, "IsTimeVarying") {
+        Some(flag) => flag.eq_ignore_ascii_case("true") || flag == "1",
+        None => child_text(n, "Keyframes").is_some_and(|keys| !keys.is_empty()),
     }
 }
 
@@ -1322,17 +1348,37 @@ impl<'a, 'i> Reader<'a, 'i, '_> {
 
     /// Motion's Position, Scale and Rotation: static values, or keyframes when animated.
     fn motion_params(&mut self, c: Node<'a, 'i>, parts: &mut Components) -> Result<()> {
+        let (mut parameters, mut known) = (0usize, 0usize);
         for ptr in c.descendants().filter(|n| n.has_tag_name("Param")) {
             if let Some(p) = referred(Some(ptr), &self.objects.ids, "ObjectRef") {
                 spend(self.work, p)?;
-                if let Some(key) = motion_parameter(p) {
-                    if child_text(p, "IsTimeVarying").is_some_and(|v| v.eq_ignore_ascii_case("true") || v == "1") {
-                        if parts.motion_keys.insert(key.to_string(), motion::read(p, key, self.report)?).is_some() {
-                            return Err(error("duplicate animated Motion control"));
-                        }
-                    } else if let Some(v) = static_parameter_value(p) {
-                        parts.motion.insert(key.to_string(), v.to_string());
-                    }
+                parameters += 1;
+                if let Some(key) = motion_parameter(ptr, p) {
+                    known += 1;
+                    self.motion_param(p, key, parts)?;
+                }
+            }
+        }
+        if parameters > 0 && known == 0 {
+            warning(self.report, "Motion without a position, scale or rotation the reader knows: the clip is centred at its own size");
+        }
+        Ok(())
+    }
+
+    /// Motion control `key`, stored in parameter `p`.
+    fn motion_param(&mut self, p: Node<'a, 'i>, key: &str, parts: &mut Components) -> Result<()> {
+        if !motion_is_animated(p) {
+            if let Some(v) = static_parameter_value(p) {
+                parts.motion.insert(key.to_string(), v.to_string());
+            }
+            return Ok(());
+        }
+        match motion::read(p, key, self.report) {
+            // A layer can have values Premiere's own controls do not take, such as a negative scale.
+            Err(e) if unnumbered(p) => warning(self.report, format!("Motion {key} of a project written by After Effects was not read: {e}")),
+            param => {
+                if parts.motion_keys.insert(key.to_string(), param?).is_some() {
+                    return Err(error("duplicate animated Motion control"));
                 }
             }
         }
