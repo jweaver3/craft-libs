@@ -254,14 +254,14 @@ pub(super) struct Rules {
     pub(super) alias_bytes: usize,
     /// How flags are written, from the `FLAG` line.
     pub(super) mode: FlagMode,
-    /// Whether a flag has been read: a later `FLAG` line can't change how the earlier ones read.
+    /// Whether a flag has been read: a second `FLAG` line can't change how the earlier ones read.
     pub(super) flag_read: bool,
 }
 
 impl Rules {
-    /// A `FLAG` line. One that changes the mode after a flag was read is refused: Hunspell loads
-    /// such a file, reading the earlier flags in the earlier mode, but no real dictionary does
-    /// this, and refusing it is safe where half-reading it would not be.
+    /// A `FLAG` line. The first one is applied before any other line ([`parse_aff`]), so it may
+    /// stand anywhere. A further one that changes the mode after a flag was read is refused: no
+    /// real dictionary has one, and refusing it is safe where half-reading it would not be.
     pub(super) fn set_mode(&mut self, name: &str) -> Result<(), String> {
         let mode = FlagMode::from_name(name).ok_or_else(|| format!("FLAG {name} is not supported"))?;
         if self.flag_read && mode != self.mode {
@@ -383,6 +383,15 @@ pub(super) fn parse_aff(aff: &str, english: bool) -> Result<Rules, String> {
     let mut iconv_header = false;
     let mut compound_header = false;
     let mut oconv_header = false;
+    // The first `FLAG` line says how every flag in the file is written, also those above it, as in
+    // Hunspell (the Dutch dictionary has `KEEPCASE Kc` before `FLAG long`).
+    let flag_line = aff.lines().enumerate().find_map(|(n, line)| {
+        let mut f = split_fields(line);
+        (f.next() == Some("FLAG")).then(|| (n, f.next().unwrap_or("")))
+    });
+    if let Some((n, name)) = flag_line {
+        r.set_mode(name).map_err(|e| format!("line {}: {e}", n + 1))?;
+    }
     for (n, line) in aff.lines().enumerate() {
         let f: Vec<&str> = split_fields(line).collect();
         let Some(&dir) = f.first() else { continue };

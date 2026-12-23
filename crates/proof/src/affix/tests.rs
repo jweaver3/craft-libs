@@ -540,6 +540,17 @@ fn displayed_casing_uses_normalization_and_native_homonym_policy() {
 }
 
 #[test]
+fn a_flag_line_applies_to_the_flags_above_it() {
+    // As the Dutch dictionary (OpenTaal) opens: single-flag directives, then `FLAG long`.
+    let late = "SET UTF-8\nKEEPCASE Kc\nSFX Aa Y 1\nSFX Aa 0 en .\nFLAG long\nFORBIDDENWORD Fw\n";
+    let d = AffixDict::from_hunspell(late, "3\nkm/Kc\nboek/Aa\nfietz/Fw\n", &[]).unwrap();
+    assert!(d.check("km") && !d.check("Km"), "KEEPCASE above the FLAG line");
+    assert!(d.check("boeken") && !d.check("fietz"));
+    // A second FLAG line that would change flags already read is still refused.
+    assert!(AffixDict::from_hunspell("FLAG long\nKEEPCASE Kc\nFLAG num\n", "1\nkm\n", &[]).is_err());
+}
+
+#[test]
 fn continuation_aliases_use_the_final_mode_and_keep_stem_parsing_lenient() {
     // AF text uses the final numeric mode; an unused malformed alias is not read strictly.
     let aff = "AF 2\nAF 1,2\nAF x2\nFLAG num\nSFX 1 Y 1\nSFX 1 0 a/1 .\nSFX 2 Y 1\nSFX 2 0 b .\n";
