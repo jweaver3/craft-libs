@@ -636,6 +636,74 @@ fn is_picture(o: &Obj) -> bool {
     o.weak_key(pid::DATA_DEFINITION) == Some(&ddef::PICTURE[..])
 }
 
+/// Media Composer writes all video tracks into one slot, a nested scope with a segment per track, as Premiere Pro does,
+/// and a reference to the track below wherever a track is empty. An effect over the tracks below, such as a title, has
+/// that reference as its first input and its own picture after it.
+#[test]
+fn media_composer_tracks_that_show_the_track_below_are_all_read() {
+    let r = FrameRate::FPS_24;
+    let gap = |frames: i64| CItem::Filler(r.tick_of(frames));
+    let mut doc = document();
+    doc.compositions = vec![composition(
+        "Cut",
+        r,
+        vec![
+            track(CKind::Picture, "V1", 1, vec![clip(r, 0, 5, 40, "a"), clip(r, 0, 90, 20, "b")]),
+            track(CKind::Picture, "V2", 2, vec![gap(10), clip(r, 0, 12, 20, "c"), gap(30)]),
+        ],
+    )];
+    let ours = written(&doc, false);
+    let want = read_clean(&ours).compositions.remove(0).tracks;
+
+    let picture =
+        |class| Obj::new(class).with(pid::DATA_DEFINITION, Value::Weak(path::DATA_DEFS.to_vec(), pid::IDENTIFICATION, ddef::PICTURE.to_vec()));
+    let length = |frames: i64| Value::Data(frames.to_le_bytes().to_vec());
+    let below = |frames: i64, scope: u32| {
+        let reference = picture(cls::SCOPE_REFERENCE).with(pid::LENGTH, length(frames));
+        reference.data_prop(pid::RELATIVE_SCOPE, scope.to_le_bytes().to_vec()).data_prop(pid::RELATIVE_SLOT, 1u32.to_le_bytes().to_vec())
+    };
+    let sequence = |frames: i64, parts| picture(cls::SEQUENCE).with(pid::LENGTH, length(frames)).with(pid::COMPONENTS, Value::StrongVec(parts));
+    // The second track as Media Composer writes it, with `titled` for its clip, and a third that is empty.
+    let read_as = |titled: &dyn Fn(Obj) -> Obj| {
+        let mut root = store::read(&ours).unwrap();
+        let content = strong_mut(strong_mut(&mut root, pid::ROOT_HEADER), pid::CONTENT);
+        let mob = objs_mut(content, pid::MOBS).iter_mut().find(|m| m.class == cls::COMPOSITION_MOB).unwrap();
+        let slots = objs_mut(mob, pid::SLOTS);
+        let at: Vec<usize> = (0..slots.len()).filter(|&i| slots[i].strong(pid::SEGMENT).is_some_and(is_picture)).collect();
+        let first = slots[at[0]].strong(pid::SEGMENT).unwrap().clone();
+        let own = slots[at[1]].strong(pid::SEGMENT).unwrap().objs(pid::COMPONENTS)[1].clone();
+        let second = sequence(60, vec![below(10, 0), titled(own), below(30, 0)]);
+        let layers = vec![first, second, sequence(60, vec![below(60, 0)])];
+        let scope = picture(cls::NESTED_SCOPE).with(pid::LENGTH, length(60)).with(pid::NESTED_SLOTS, Value::StrongVec(layers));
+        slots[at[0]].set(pid::SEGMENT, Value::Strong(Box::new(scope)));
+        slots.remove(at[1]);
+        let (mut doc, report) = read_with_report(&root);
+        (doc.compositions.remove(0).tracks, report)
+    };
+
+    let (got, report) = read_as(&|clip| clip);
+    let items = |tracks: &[crate::model::CTrack]| tracks.iter().map(|t| t.items.clone()).collect::<Vec<_>>();
+    assert_eq!(items(&got[..2]), items(&want));
+    assert_eq!(items(&got[2..]), [vec![gap(60)]], "the empty track stays empty");
+    assert!(report.entries.is_empty(), "nothing is left out: {report}");
+
+    let (titled, report) = read_as(&|clip| {
+        picture(cls::OPERATION_GROUP)
+            .with(pid::LENGTH, length(20))
+            .with(pid::OPERATION, Value::Weak(path::OPERATION_DEFS.to_vec(), pid::IDENTIFICATION, def::VIDEO_DISSOLVE.to_vec()))
+            .with(pid::INPUT_SEGMENTS, Value::StrongVec(vec![sequence(20, vec![below(20, 1)]), clip]))
+    });
+    assert_eq!(items(&titled), items(&got), "the title is on its track");
+    assert!(report.has_warnings(), "its effect is reported");
+    // A clip that is switched off is a choice of the track below instead.
+    let (muted, report) = read_as(&|_| {
+        let selected = Value::Strong(Box::new(below(20, 0)));
+        picture(cls::SELECTOR).with(pid::LENGTH, length(20)).with(pid::SELECTED, selected)
+    });
+    assert_eq!(items(&muted[..1]), items(&want[..1]));
+    assert!(report.to_string().contains("imported as a gap"), "{report}");
+}
+
 /// How Premiere Pro 26.5.2 lays a sequence with a nested sequence out in AAF (seen in a file it
 /// exported): every composition is tagged top-level, the nested one too; all video tracks of a
 /// composition are in ONE slot, a nested scope with a segment per track, lowest first; a clip of
