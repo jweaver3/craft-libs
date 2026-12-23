@@ -153,10 +153,30 @@ pub struct InterpreterSettings {
     /// and uncoloured patterns), whether or not `plate` is set. Patch 107: while it is set, no
     /// form or image is skipped for lying outside the device's view, so the report covers them all.
     pub ink_sink: Option<crate::color::InkSinkFn>,
+    /// Craft patch (spot alternates): like `ink_sink`, with each ink's look as its colour space
+    /// gives it, not converted to sRGB. While it is set nothing is skipped either.
+    pub spot_sink: Option<crate::color::SpotSinkFn>,
     /// PdfCraft patch (73): the steps of JBIG2 decoding a page's images may take between them
     /// ([`hayro_syntax::MAX_PAGE_JBIG2_WORK`] by default). Images past it aren't drawn, nor images
     /// whose masks are past it, each with [`InterpreterWarning::ContentTruncated`].
     pub jbig2_work: u64,
+}
+
+impl InterpreterSettings {
+    /// Craft patch (spot alternates): tell the sinks that are set about the spot inks `space` names.
+    pub(crate) fn report_spots(&self, space: &ColorSpace) {
+        if let Some(sink) = &self.ink_sink {
+            space.report_spots(sink);
+        }
+        if let Some(sink) = &self.spot_sink {
+            space.report_spot_alternates(sink);
+        }
+    }
+
+    /// Craft patch (spot alternates): whether a sink is told about spot inks.
+    pub(crate) fn reports_spots(&self) -> bool {
+        self.ink_sink.is_some() || self.spot_sink.is_some()
+    }
 }
 
 impl Default for InterpreterSettings {
@@ -185,6 +205,7 @@ impl Default for InterpreterSettings {
             preview: false,
             plate: None,
             ink_sink: None,
+            spot_sink: None,
             jbig2_work: hayro_syntax::MAX_PAGE_JBIG2_WORK,
         }
     }
@@ -1083,7 +1104,7 @@ fn interpret_window<'a>(
                 let transfer_function = context.get().graphics_state.transfer_function.clone();
                 // Craft patch (viewport cull): an XObject the device can't show is not decoded or drawn,
                 // except while inks are reported, which lists what the page uses, seen or not.
-                let cull = context.settings.ink_sink.is_none() && device.culls_outside_view();
+                let cull = !context.settings.reports_spots() && device.culls_outside_view();
                 let stream = resources
                     .get_x_object(x.0)
                     .filter(|s| !(cull && outside_view(s, context)));

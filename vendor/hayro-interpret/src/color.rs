@@ -2224,6 +2224,10 @@ impl Plate {
 /// alternate space and tint transform.
 pub type InkSinkFn = Arc<dyn Fn(&Ink, &dyn Fn(f32) -> [u8; 3]) + Send + Sync>;
 
+/// Craft patch (spot alternates): told about each spot ink a paint uses, with how the ink looks at
+/// 100% as [`ColorSpace::spot_alternate`] gives it: CMYK stays CMYK.
+pub type SpotSinkFn = Arc<dyn Fn(&Ink, &dyn Fn() -> Option<SpotAlternate>) + Send + Sync>;
+
 /// PdfCraft patch (35): how a colour space paints one ink's plate.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum InkUse {
@@ -2904,6 +2908,27 @@ impl ColorSpace {
             ColorSpaceType::Pattern(cs) => cs.report_spots(sink),
             ColorSpaceType::Plate(p) => p.inner.report_spots(sink),
             _ => {}
+        }
+    }
+
+    /// Craft patch (spot alternates): tell `sink` about every spot ink the space names.
+    pub(crate) fn report_spot_alternates(&self, sink: &SpotSinkFn) {
+        for colorant in self.colorants() {
+            if let Colorant::Ink(ink @ Ink::Spot(_)) = colorant {
+                sink(ink, &|| self.spot_alternate(ink));
+            }
+        }
+    }
+
+    /// The colorants of the `Separation` or `DeviceN` space this is, or is built on.
+    fn colorants(&self) -> &[Colorant] {
+        match self.0.as_ref() {
+            ColorSpaceType::Separation(s) => std::slice::from_ref(&s.colorant),
+            ColorSpaceType::DeviceN(d) => &d.colorants,
+            ColorSpaceType::Indexed(i) => i.base.colorants(),
+            ColorSpaceType::Pattern(cs) => cs.colorants(),
+            ColorSpaceType::Plate(p) => p.inner.colorants(),
+            _ => &[],
         }
     }
 

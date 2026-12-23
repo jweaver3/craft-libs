@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-prepress: a spot's CMYK alternate is kept
+- A spot ink whose alternate space is DeviceCMYK keeps that CMYK in `Plates::inks` (`Alternate::Cmyk`). It was turned into sRGB and back into Lab, so `Plates::composite` showed its tints in other colors than the same process inks. A spot with another alternate space is still Lab.
+- hayro-interpret: `InterpreterSettings::spot_sink` reports each spot ink with its `SpotAlternate`.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

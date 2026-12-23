@@ -90,8 +90,9 @@ stay the renderer's own. `Separation` and `DeviceN` colorants paint their own pl
 every plate, `None` none), DeviceCMYK its components, DeviceGray black only.
 
 Inks are found by a low-resolution pass that records each spot ink a paint uses, in the order
-first painted. Spot inks used only inside soft masks are left out. Each spot gets a Lab
-alternate measured from its sRGB appearance at 100%, so out-of-sRGB spots are clipped.
+first painted. Spot inks used only inside soft masks are left out. A spot whose alternate space
+is DeviceCMYK keeps that CMYK as its alternate. Any other gets a Lab alternate measured from its
+sRGB appearance at 100%, so out-of-sRGB spots are clipped.
 
 ### Process color
 
