@@ -76,17 +76,18 @@ impl QuoteStyle {
 }
 
 /// `s` as typed after the character `prev` (the one before the caret, `None` at the start of the
-/// text), with straight quotes replaced: a quote opens after whitespace, an opening bracket or a
-/// dash (or at the start), and closes elsewhere; `'` after a letter is the apostrophe. Each
-/// converted character becomes `prev` for the next.
+/// text), with straight quotes replaced: a quote opens after whitespace, an opening bracket, a
+/// dash or the opening mark of the other kind of quotation (or at the start), and closes
+/// elsewhere; `'` after a letter is the apostrophe. Each converted character becomes `prev` for
+/// the next.
 // pc: crates/ui-egui/src/tools/type_tool/editing.rs:186 `smart_quotes` and :212 `opens_quote`.
 pub fn smart_quotes(s: &str, mut prev: Option<char>, style: QuoteStyle) -> String {
     let mut out = String::with_capacity(s.len());
     for c in s.chars() {
         let c = match c {
-            '"' if opens_quote(prev) => style.double.0,
+            '"' if opens_quote(prev) || opens_inside(prev, style.single, style.double) => style.double.0,
             '"' => style.double.1,
-            '\'' if opens_quote(prev) => style.single.0,
+            '\'' if opens_quote(prev) || opens_inside(prev, style.double, style.single) => style.single.0,
             '\'' if prev.is_some_and(char::is_alphanumeric) => style.apostrophe,
             '\'' => style.single.1,
             _ => c,
@@ -99,4 +100,43 @@ pub fn smart_quotes(s: &str, mut prev: Option<char>, style: QuoteStyle) -> Strin
 
 fn opens_quote(prev: Option<char>) -> bool {
     prev.is_none_or(|p| p.is_whitespace() || matches!(p, '(' | '[' | '{' | '-' | '\u{2013}' | '\u{2014}'))
+}
+
+/// Whether a quote typed after `prev` opens an `inner` quotation at the start of an `outer` one
+/// (`“‘Hi’`). Not where the mark before it could also be the inner quotation's own or a closing
+/// one, as in French («, « for both) and Swedish (”): there it closes, as after any other mark.
+fn opens_inside(prev: Option<char>, outer: (char, char), inner: (char, char)) -> bool {
+    prev.is_some_and(|p| p == outer.0 && p != outer.1 && p != inner.0 && p != inner.1)
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+    use craft_ui::testing::trial;
+
+    /// A quotation that starts another one opens it: `"'Hi,' she said"` had a closing mark
+    /// before Hi, also when each character is typed on its own.
+    #[trial]
+    fn a_quotation_at_the_start_of_another_opens() {
+        for (language, typed, expected) in [
+            ("en", "\"'Hi,' she said\"", "“‘Hi,’ she said”"),
+            ("en", "'\"Hi,\" she said'", "‘“Hi,” she said’"),
+            ("en", "(\"'a' b\")", "(“‘a’ b”)"),
+            ("de", "\"'Hallo!' sagte sie\"", "„‚Hallo!‘ sagte sie“"),
+            ("ru", "\"'Да!' да\"", "«„Да!“ да»"),
+            // An empty quotation still closes, also where both kinds share their marks.
+            ("en", "\"\" ''", "“” ‘’"),
+            ("fr", "\"\" ''", "«» «»"),
+            ("sv", "\"Hej\"", "”Hej”"),
+            ("nl", "\"'t is\"", "‘’t is’"),
+        ] {
+            let style = QuoteStyle::for_language(language);
+            assert_eq!(smart_quotes(typed, None, style), expected, "{language}");
+            let mut one_by_one = String::new();
+            for c in typed.chars() {
+                one_by_one += &smart_quotes(c.encode_utf8(&mut [0; 4]), one_by_one.chars().last(), style);
+            }
+            assert_eq!(one_by_one, expected, "{language}, a character at a time");
+        }
+    }
 }

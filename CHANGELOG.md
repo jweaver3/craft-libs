@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-text: smart quotes for a quotation inside a quotation
+
+- A quotation typed right at the start of another opens with its opening mark: `"'Hi,' she said"` becomes “‘Hi,’ she said”. It became “’Hi,’ she said”.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
