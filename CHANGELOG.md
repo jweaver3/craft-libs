@@ -4,6 +4,12 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-media: MPEG-2 video in MOV and MP4
+
+- MPEG-2 and MPEG-1 video in a MOV (XDCAM, HDV, IMX and `m2v1` entries) or an MP4 (`mp4v`) has the codec
+  `CodecId::Mpeg2Video`, and MPEG-4 Part 2 video `CodecId::Mpeg4Video`. They were `CodecId::Unknown`, so MPEG-2 footage
+  in these files did not decode. The entries are still `CodecConfig::Unknown`.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

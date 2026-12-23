@@ -389,7 +389,19 @@ fn descriptor(c: &mut Cur) -> Result<(u8, usize)> {
     Ok((tag, len))
 }
 
-fn parse_esds(p: &[u8]) -> Result<CodecConfig> {
+/// The `DecoderConfigDescriptor` of an `esds` box.
+pub(super) struct DecoderConfig {
+    /// `objectTypeIndication`.
+    pub(super) object_type: u8,
+    /// `DecoderSpecificInfo`, empty without one.
+    pub(super) specific: Vec<u8>,
+    buffer_size: u32,
+    max_bitrate: u32,
+    avg_bitrate: u32,
+}
+
+/// Reads the `DecoderConfigDescriptor` of the `esds` payload `p`.
+pub(super) fn decoder_config(p: &[u8]) -> Result<DecoderConfig> {
     let mut c = Cur::labeled(p, "esds");
     c.full_header()?;
     let (tag, len) = descriptor(&mut c)?;
@@ -417,30 +429,35 @@ fn parse_esds(p: &[u8]) -> Result<CodecConfig> {
             continue;
         }
         let mut d = Cur::labeled(body, "DecoderConfigDescriptor");
-        let oti = d.u8()?;
+        let object_type = d.u8()?;
         let _stream_type = d.u8()?;
         let buffer_size = d.u24()?;
         let max_bitrate = d.u32()?;
         let avg_bitrate = d.u32()?;
-        let mut asc = Vec::new();
+        let mut specific = Vec::new();
         while d.remaining() > 0 {
             let (t, l) = descriptor(&mut d)?;
             let b = d.bytes(l.min(d.remaining()))?;
             if t == 5 {
-                asc = b.to_vec();
+                specific = b.to_vec();
                 break;
             }
         }
-        return Ok(match oti {
-            0x69 | 0x6B => CodecConfig::Mp3,
-            _ => {
-                let mut a = AacConfig::from_asc(asc);
-                a.max_bitrate = max_bitrate;
-                a.avg_bitrate = avg_bitrate;
-                a.buffer_size = buffer_size;
-                CodecConfig::Aac(a)
-            }
-        });
+        return Ok(DecoderConfig { object_type, specific, buffer_size, max_bitrate, avg_bitrate });
     }
     Err(Error::Invalid("esds without DecoderConfigDescriptor".into()))
+}
+
+fn parse_esds(p: &[u8]) -> Result<CodecConfig> {
+    let d = decoder_config(p)?;
+    Ok(match d.object_type {
+        0x69 | 0x6B => CodecConfig::Mp3,
+        _ => {
+            let mut a = AacConfig::from_asc(d.specific);
+            a.max_bitrate = d.max_bitrate;
+            a.avg_bitrate = d.avg_bitrate;
+            a.buffer_size = d.buffer_size;
+            CodecConfig::Aac(a)
+        }
+    })
 }
