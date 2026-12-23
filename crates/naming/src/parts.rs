@@ -9,7 +9,8 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{NameInput, format_date, push_capped, replace_reserved, sanitize, split_ext};
+use crate::limit::NameLimit;
+use crate::{NameInput, file_stem, format_date, push_capped, replace_reserved, split_ext};
 
 /// Most digits a serial number part pads to.
 pub const MAX_SERIAL_DIGITS: u8 = 6;
@@ -134,16 +135,25 @@ fn clean_ext(ext: &str) -> String {
 /// The name of the file at `index` (from 0) in a list saved with `parts`, the serial number
 /// `serial` and the extension `ext` (with or without its dot; empty for none). Characters a file
 /// name can't hold become `-`; parts that come out empty (no parts, or only an empty date) keep the
-/// original name.
+/// original name. A name too long for a file system has the document name cut to fit.
 pub fn name_from_parts(parts: &[NamePart], input: &NameInput, serial: u32, index: usize, ext: &str) -> String {
+    let (stem, _) = split_ext(&input.file_name);
+    let limit = NameLimit::beside(&input.file_name);
+    let ext = clean_ext(ext);
+    let name = file_stem(stem, limit, &ext, |max| join_parts(parts, input, serial, index, limit, max));
+    if ext.is_empty() { name } else { format!("{name}.{ext}") }
+}
+
+/// The parts one after the other, the document name cut to `max`.
+fn join_parts(parts: &[NamePart], input: &NameInput, serial: u32, index: usize, limit: NameLimit, max: usize) -> String {
     let (stem, _) = split_ext(&input.file_name);
     let mut out = String::new();
     for part in parts {
         let v = match part {
             NamePart::Text(t) => t.clone(),
-            NamePart::Name(NameCase::AsIs) => stem.to_string(),
-            NamePart::Name(NameCase::Lower) => stem.to_lowercase(),
-            NamePart::Name(NameCase::Upper) => stem.to_uppercase(),
+            NamePart::Name(NameCase::AsIs) => limit.cut(stem, max).to_string(),
+            NamePart::Name(NameCase::Lower) => limit.cut(&stem.to_lowercase(), max).to_string(),
+            NamePart::Name(NameCase::Upper) => limit.cut(&stem.to_uppercase(), max).to_string(),
             NamePart::Serial { digits } => {
                 let w = serial_digits(*digits);
                 format!("{serial:0w$}")
@@ -156,15 +166,7 @@ pub fn name_from_parts(parts: &[NamePart], input: &NameInput, serial: u32, index
             break;
         }
     }
-    let mut name = sanitize(&out);
-    if name.is_empty() {
-        name = sanitize(stem);
-    }
-    if name.is_empty() {
-        name = "photo".into();
-    }
-    let ext = clean_ext(ext);
-    if ext.is_empty() { name } else { format!("{name}.{ext}") }
+    out
 }
 
 /// The names of `inputs` saved in their order with `parts`, one serial counter running from

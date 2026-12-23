@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-naming: names a file system can hold
+
+- `expand`, `expand_folder` and the names from parts stay within 255 bytes, the most a file name may have. A long title or caption in the template gave a name that couldn't be saved. The long value is cut; typed text, dates and numbers stay, so numbered files keep different names.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

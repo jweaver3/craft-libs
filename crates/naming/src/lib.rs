@@ -6,13 +6,16 @@
 //! `{date}` / `{date:%Y%m%d}` (the date; `%Y %y %m %B %b %d %H %M %S`), `{folder}` (the original's
 //! folder name), `{camera}`, `{lens}`, `{iso}`, `{rating}`, `{title}`, `{creator}`, `{ext}`
 //! (extension, without the dot). Unknown tokens stay as typed. Characters that aren't allowed in
-//! file names become `-`. The original extension is always kept.
+//! file names become `-`. The original extension is always kept. A name too long for a file system
+//! gets shorter values from the file; typed text and numbers stay.
 //!
 //! The values come from a [`NameInput`]; which date, folder or metadata an app fills in is the
 //! app's choice.
 
+use limit::NameLimit;
 use serde::Serialize;
 
+mod limit;
 mod parts;
 pub use parts::{
     DateOrder, MAX_SERIAL_DIGITS, NameCase, NamePart, begin_number_text, example_name, name_from_parts, names_from_parts, next_begin_number,
@@ -215,14 +218,15 @@ pub fn folder_template_error(template: &str) -> Option<String> {
 /// name — a value can never add a level or climb out (`/`, `\`, `:`… become `-`, leading and
 /// trailing dots are dropped). A level that comes out empty (missing metadata) is `unknown`; empty
 /// levels in the template (`a//b`) are skipped. Check [`folder_template_error`] first; levels it
-/// rejects are skipped.
+/// rejects are skipped. A level too long for a file system is cut as [`expand`] cuts names.
 pub fn expand_folder(template: &str, input: &NameInput, seq: usize) -> Vec<String> {
     template
         .split(['/', '\\'])
         .map(str::trim)
         .filter(|s| !s.is_empty() && !matches!(*s, "." | ".."))
         .map(|s| {
-            let v = sanitize(&expand_tokens(s, input, seq, 1));
+            let limit = NameLimit::beside(&input.folder);
+            let v = limit.fit("", |max| expand_within(s, input, seq, limit, max));
             if v.is_empty() { "unknown".to_string() } else { v }
         })
         .collect()
@@ -246,18 +250,39 @@ pub fn unknown_tokens(template: &str) -> Vec<String> {
 
 /// Expand `template` for `input` (sequence number `seq`) into a file name with `input`'s
 /// extension. A template that comes out empty keeps the original name (`photo` if that is empty
-/// too).
+/// too). In a name too long for a file system, the longest values taken from the file are cut to
+/// fit; typed text, numbers and dates stay.
 pub fn expand(template: &str, input: &NameInput, seq: usize) -> String {
     let (stem, ext) = split_ext(&input.file_name);
-    let out = expand_tokens(template, input, seq, 1);
-    let mut stem_out = sanitize(&out);
-    if stem_out.is_empty() {
-        stem_out = sanitize(stem);
-    }
-    if stem_out.is_empty() {
-        stem_out = "photo".into();
-    }
+    let limit = NameLimit::beside(&input.file_name);
+    let stem_out = file_stem(stem, limit, ext, |max| expand_within(template, input, seq, limit, max));
     if ext.is_empty() { stem_out } else { format!("{stem_out}.{ext}") }
+}
+
+/// The name `build` makes (see [`NameLimit::fit`]), `stem` if that is empty and `photo` if
+/// both are.
+fn file_stem(stem: &str, limit: NameLimit, ext: &str, build: impl Fn(usize) -> String) -> String {
+    let mut out = limit.fit(ext, build);
+    if out.is_empty() {
+        out = limit.fit(ext, |max| limit.cut(stem, max).to_string());
+    }
+    if out.is_empty() { "photo".into() } else { out }
+}
+
+/// [`expand_tokens`] with the texts taken from the file cut to `max`.
+fn expand_within(template: &str, input: &NameInput, seq: usize, limit: NameLimit, max: usize) -> String {
+    expand_tokens_with(template, input, seq, 1, &|name, _, _| {
+        let value = match name {
+            "name" | "filename" => split_ext(&input.file_name).0,
+            "folder" => &input.folder,
+            "camera" => &input.camera,
+            "lens" => &input.lens,
+            "title" => &input.title,
+            "creator" => &input.creator,
+            _ => return None,
+        };
+        Some(limit.cut(value, max).to_string())
+    })
 }
 
 /// Most bytes one expansion yields (far above any file name or overlay line). A token repeated many times
