@@ -44,12 +44,17 @@ pub(super) fn escape_line_start(s: String) -> String {
     format!("{indent}\\{t}")
 }
 
-/// [`escape_line_start`] for every line of a body, including those after a manual line break.
+/// [`escape_line_start`] for every line of a body, including those after a manual line break. A
+/// break that ends the body is written `<br>`: a backslash with no line after it is a backslash.
 fn escape_lines(body: String) -> String {
     if !body.contains("\\\n") {
         return escape_line_start(body);
     }
-    body.split("\\\n").map(|l| escape_line_start(l.to_string())).collect::<Vec<_>>().join("\\\n")
+    let (body, end) = match body.trim_end_matches([' ', '\t']).strip_suffix("\\\n") {
+        Some(b) => (b, "<br>"),
+        None => (body.as_str(), ""),
+    };
+    body.split("\\\n").map(|l| escape_line_start(l.to_string())).collect::<Vec<_>>().join("\\\n") + end
 }
 
 fn code_span(t: &str) -> String {
