@@ -352,14 +352,17 @@ impl UnitKind {
 }
 
 impl UnitKind {
-    /// The document numbers every conversion uses, so `from_pixels` and `to_pixels` stay exact inverses: the extent
-    /// and the pixels per inch are at least 1.
+    /// The document numbers every conversion uses, so `from_pixels` and `to_pixels` stay exact inverses: the extent is
+    /// at least 1, and pixels per inch that are not a finite number above 0 count as 1. An imported file can have less
+    /// than one pixel per inch.
     fn document_numbers(extent: f64, pixels_per_inch: f64) -> (f64, f64) {
-        (extent.max(1.0), pixels_per_inch.max(1.0))
+        let resolution = if pixels_per_inch.is_finite() && pixels_per_inch > 0.0 { pixels_per_inch } else { 1.0 };
+        (extent.max(1.0), resolution)
     }
 
     /// `pixels` in this unit: Pixels as they are, Percent of `extent` pixels, a length through `pixels_per_inch`
-    /// (`extent` and `pixels_per_inch` clamped to at least 1; `points_per_inch` as in [`per_inch`](Self::per_inch)).
+    /// (`extent` is at least 1, and a `pixels_per_inch` that is not a finite number above 0 counts as 1;
+    /// `points_per_inch` as in [`per_inch`](Self::per_inch)).
     /// `None` for a kind that is not a pixel or length unit.
     pub fn from_pixels(self, pixels: f64, extent: f64, pixels_per_inch: f64, points_per_inch: f64) -> Option<f64> {
         let (extent, resolution) = Self::document_numbers(extent, pixels_per_inch);
@@ -841,8 +844,8 @@ impl Units {
 
     /// A reader for the numbers of a document measured in `ruler`: the unit spellings of every pixel and length unit
     /// (px, %, in, cm, mm, pt, pica) convert to `ruler` through the document's numbers, percent of `extent` pixels
-    /// and lengths at `pixels_per_inch`, with points of `points_per_inch` to the inch (`UnitKind::to_pixels` clamps
-    /// them). A bare number is in `ruler`.
+    /// and lengths at `pixels_per_inch`, with points of `points_per_inch` to the inch ([`UnitKind::to_pixels`] says what
+    /// numbers it takes). A bare number is in `ruler`.
     pub fn document_reader(&self, ruler: UnitKind, extent: f64, pixels_per_inch: f64, points_per_inch: f64) -> Reader {
         let pixels = |kind: UnitKind| kind.to_pixels(1.0, extent, pixels_per_inch, points_per_inch);
         let one_ruler = pixels(ruler).filter(|one| *one != 0.0);
