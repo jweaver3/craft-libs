@@ -10,6 +10,8 @@ fn decodes_latin2_and_utf8() {
     assert_eq!(d, "żółw");
     let (_, d) = decode(b"SET ISO8859-9\n", b"\xd0\xdd\xde\xf0\xfd\xfe\xd6\xe7").unwrap();
     assert_eq!(d, "ĞİŞğışÖç");
+    let (_, d) = decode(b"SET ISO8859-13\n", b"\xe0\xe8\xe6\xeb\xe1\xf0\xf8\xfb\xfe \xc0\xc8\xc6\xcb\xc1\xd0\xd8\xdb\xde").unwrap();
+    assert_eq!(d, "ąčęėįšųūž ĄČĘĖĮŠŲŪŽ", "Lithuanian");
     assert!(decode(b"SET SHIFT_JIS\n", b"").is_err());
     assert!(decode(b"SET UTF-8\n", b"\xff\xfe").is_err());
 }
