@@ -260,10 +260,13 @@ pub fn svg_budgeted(parts: &[Part], setup: &ScoreSetup, budget: usize) -> Result
                 if pi == 0 {
                     let _ = writeln!(o, "<text x=\"{:.1}\" y=\"{:.1}\" font-size=\"9\">{}</text>", x0 + 2.0, y0 - 8.0, mi + 1);
                 }
+                let before = mi.checked_sub(1).and_then(|i| p.measures.get(i));
+                // Room before the first note, at most half of what the notes have.
+                let signature = time_signature(&mut o, x0 + 3.0, y0, SP, m, before).min((bar_w - 16.0) / 2.0);
                 let total: u32 = m.items.iter().map(|i| i.units).sum::<u32>().max(1);
                 let mut acc = 0u32;
                 for it in &m.items {
-                    let x = x0 + 10.0 + (bar_w - 16.0) * f64::from(acc) / f64::from(total);
+                    let x = x0 + 10.0 + signature + (bar_w - 16.0 - signature) * f64::from(acc) / f64::from(total);
                     acc += it.units;
                     let (_, dot) = note_type(it.units);
                     if it.pitches.is_empty() {
@@ -397,6 +400,25 @@ fn rest(o: &mut String, x: f64, y0: f64, sp: f64, units: u32) {
     }
 }
 
+/// The meter of `m` from `x`, its numbers over each other and each two staff spaces high, when the
+/// measure `before` it has another or there is none; returns the width it takes.
+fn time_signature(o: &mut String, x: f64, y0: f64, sp: f64, m: &Measure, before: Option<&Measure>) -> f64 {
+    if before.is_some_and(|b| (b.numerator, b.denominator) == (m.numerator, m.denominator)) {
+        return 0.0;
+    }
+    let digits = m.numerator.max(m.denominator).to_string().len();
+    let width = sp * 1.5 * digits as f64;
+    for (number, baseline) in [(m.numerator, y0 + 2.0 * sp), (m.denominator, y0 + 4.0 * sp)] {
+        let _ = writeln!(
+            o,
+            "<text x=\"{:.1}\" y=\"{baseline:.1}\" font-size=\"{:.1}\" font-weight=\"bold\" text-anchor=\"middle\">{number}</text>",
+            x + width / 2.0,
+            sp * 3.0
+        );
+    }
+    width + sp / 2.0
+}
+
 // Public notation data can come from callers other than SoundCraft's bounded layout.
 // Validate before writing/escaping so malicious dimensions cannot overflow sums or create
 // an unbounded temporary string before the output-budget checks run.
@@ -473,6 +495,22 @@ mod tests {
         parts[0].measures[0].items[0].units = u32::MAX;
         assert!(musicxml(&parts, &setup()).is_err());
         assert!(svg(&parts, &setup()).is_err());
+    }
+    /// The printed score shows its meter at the start and where it changes, before the first note.
+    #[test]
+    fn a_time_signature_is_drawn_where_the_meter_changes() {
+        let measure = |numerator, denominator| Measure { numerator, denominator, ..parts().remove(0).measures.remove(0) };
+        let meters = [(4, 4), (4, 4), (3, 4), (3, 4), (12, 8), (4, 4)];
+        let part = Part { name: "Keys".into(), bass: false, measures: meters.map(|(n, d)| measure(n, d)).to_vec() };
+        // Two bars to a system: the second 3/4 starts one, and shows nothing new.
+        let drawn = svg(&[part], &ScoreSetup { bars_per_system: 2, ..setup() }).unwrap();
+        let attribute = |line: &str, name: &str| -> f64 { line.split(name).nth(1).unwrap().split('"').nth(1).unwrap().parse().unwrap() };
+        let bold = |line: &&str| line.contains("bold");
+        let numbers: Vec<&str> = drawn.lines().filter(bold).map(|l| l.split(['>', '<']).nth(2).unwrap()).collect();
+        assert_eq!(numbers, ["4", "4", "3", "4", "12", "8", "4", "4"]);
+        let first_number = drawn.lines().find(bold).unwrap();
+        let first_note = drawn.lines().find(|l| l.starts_with("<ellipse")).unwrap();
+        assert!(attribute(first_number, " x=") < attribute(first_note, " cx="));
     }
     #[test]
     fn spelling_and_staff_steps() {
