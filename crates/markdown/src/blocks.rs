@@ -709,7 +709,15 @@ fn parse_list(lines: &[String], mut i: usize, depth: usize, level: u8, out: &mut
                     {
                         // A code block, quote or heading in the item joins the item's last
                         // paragraph, a sublist's included, with a line break: it is no item of
-                        // its own, and only a plain paragraph is read as a further one.
+                        // its own, and only a plain paragraph is read as a further one. Code
+                        // stays code there, as a code span on each line.
+                        if p.kind == Kind::Code && prev.kind != Kind::Code {
+                            for i in &mut p.inlines {
+                                if let model::Inline::Text(_, f) = i {
+                                    f.code = true;
+                                }
+                            }
+                        }
                         prev.push_text("\n", &Fmt::default());
                         prev.inlines.extend(p.inlines);
                         continue;
