@@ -4,6 +4,13 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-timeline: the sound of Final Cut Pro clips is imported
+
+- FCPXML: a `clip` keeps its sound when the file holds it in a lane of the clip's `video`, as Final Cut Pro writes it.
+- FCPXML: sound detached from its picture imports as an audio clip. It was left out without a warning.
+- FCPXML: an `audio` element on the timeline imports as an audio clip.
+- FCPXML: a `clip` whose media can't be read is reported.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
