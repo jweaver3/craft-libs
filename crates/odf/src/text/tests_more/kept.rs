@@ -1000,3 +1000,36 @@ fn rewriting_shared_style_names_scales_linearly_in_name_lookups() {
     assert!(small > 0);
     assert!(large <= 8 * small, "name lookups grew faster than the input: {small} -> {large}");
 }
+
+/// A damaged part is read past its damage, and the file saved from it is sound: another program
+/// opens it, and it says what the document showed.
+#[test]
+fn a_damaged_part_is_not_saved_back_damaged() {
+    let texts = |d: &craft_wordmodel::Document| d.body.iter().filter_map(|b| b.as_para()).map(|p| p.text.clone()).collect::<Vec<_>>();
+    let end = "</office:text></office:body></office:document-content>";
+    for (damage, xml, expected) in [
+        ("an ampersand that starts no reference", format!("<text:p>R&D</text:p><text:p>next</text:p>{end}"), ["R&D", "next"]),
+        (
+            "one in an attribute",
+            format!(r#"<text:p>a <text:a xlink:href="http://x.test/?a=1&b=2">b</text:a></text:p><text:p>next</text:p>{end}"#),
+            ["a b", "next"],
+        ),
+        ("a missing end tag", format!("<text:p>a <text:span>b</text:p><text:p>next</text:p>{end}"), ["a b", "next"]),
+        ("an end tag of nothing open", format!("<text:p>a</text:span> b</text:p><text:p>next</text:p>{end}"), ["a b", "next"]),
+        ("a control character", format!("<text:p>a \u{1}b</text:p><text:p>next</text:p>{end}"), ["a b", "next"]),
+        ("a part cut short", "<text:p>a b</text:p><text:p>next<text:sp".to_string(), ["a b", "next"]),
+    ] {
+        let content = format!(r#"<office:document-content {NS_T} xmlns:xlink="http://www.w3.org/1999/xlink"><office:body><office:text>{xml}"#);
+        let styles = format!(
+            r#"<office:document-styles {NS_T}><office:styles><style:style style:name="Kept" style:display-name="R&D" style:family="paragraph"/>"#
+        );
+        let d = import(&package(&content, Some(&styles))).unwrap();
+        assert_eq!(texts(&d), expected, "{damage}");
+        let saved = export(&d).unwrap();
+        for part in [content_of(&saved), styles_of(&saved)] {
+            craft_xml::Options::default().strict().parse(part.as_bytes()).unwrap_or_else(|e| panic!("{damage}: {e}: {part}"));
+            assert!(part.chars().all(craft_xml::is_xml_char), "{damage}: {part}");
+        }
+        assert_eq!(texts(&import(&saved).unwrap()), expected, "{damage}");
+    }
+}
