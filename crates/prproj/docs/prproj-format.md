@@ -161,6 +161,10 @@ identifying as `AE.Impact_Blur_FX`).
   `DiscontinuousInterpolate`; temporal and spatial easing is not read, and the report says so. A
   keyframe can precede the source's first frame (a negative time), here and in the controls below.
   At most 10,000 keyframes; duplicate times and non-finite or out-of-range values are errors.
+  A project written by After Effects (version 40 seen) has `ParameterID` -1 for every parameter,
+  and `Param@Index` tells them apart: 0 Position, 1 Scale, 4 Rotation. It leaves `IsTimeVarying` out
+  of an animated one, so a parameter without it is animated when it has `Keyframes`; one whose
+  keyframes cannot be read is reported and left out.
 - **Intrinsic audio** (`Internal Volume …`, `Internal Channel Volume …`), matched by `Param@Index`
   because `Name` is localised (`Nivel`, `Izquierda`, `Derecha`): Volume is Mute 0, Level 1; Channel
   Volume is Bypass 0, Left 1, Right 2. Levels are normalised 0..1: 0.17782794 is 0 dB and zero is

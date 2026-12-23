@@ -156,6 +156,55 @@ fn animated_motion_retains_source_times_points_and_hold_segments() {
     assert_eq!(scale.keyframes.iter().map(|k| k.value).collect::<Vec<_>>(), [Value::Float(100.0), Value::Float(50.0)]);
 }
 
+/// Motion as After Effects writes it: `ParameterID` -1 throughout, and no `IsTimeVarying` where there
+/// are keyframes. Values are made up.
+fn after_effects_motion(indexes: [&str; 3], scale_keys: &str) -> String {
+    let [position, scale, rotation] = indexes;
+    fixture(
+        &format!(
+            r#"<VideoFilterComponent ObjectID="fx"><MatchName>AE.ADBE Motion</MatchName><Component><Params><Param Index="{position}" ObjectRef="position"/><Param Index="{scale}" ObjectRef="scale"/><Param Index="2" ObjectRef="width"/><Param Index="{rotation}" ObjectRef="rotation"/></Params></Component></VideoFilterComponent>"#
+        ),
+        &format!(
+            r#"<PointComponentParam ObjectID="position" Version="3"><StartKeyframe>-100,0.625:0.5,0,0</StartKeyframe><Keyframes>0,0.625:0.5,0,0;254016000000,0.375:0.5,0,0;</Keyframes><ParameterID>-1</ParameterID></PointComponentParam>
+<VideoComponentParam ObjectID="scale" Version="9"><StartKeyframe>-100,160.,0,0</StartKeyframe>{scale_keys}<ParameterID>-1</ParameterID></VideoComponentParam>
+<VideoComponentParam ObjectID="width" Version="9"><IsTimeVarying>false</IsTimeVarying><StartKeyframe>-100,33.,0,0</StartKeyframe><ParameterID>-1</ParameterID></VideoComponentParam>
+<VideoComponentParam ObjectID="rotation" Version="9"><IsTimeVarying>false</IsTimeVarying><StartKeyframe>-100,12.5,0,0</StartKeyframe><ParameterID>-1</ParameterID></VideoComponentParam>"#
+        ),
+    )
+}
+
+/// craft-libs#10629
+#[test]
+fn a_project_written_by_after_effects_keeps_its_motion() {
+    let still = "<IsTimeVarying>false</IsTimeVarying>";
+    let (tree, report) = read_test(after_effects_motion(["0", "1", "4"], still).as_bytes()).unwrap();
+    let clip = &tree.sequences[0].tracks[0].items[0];
+    let still: Vec<_> = clip.motion.iter().map(|(key, v)| (key.as_str(), v.parse::<f64>().unwrap())).collect();
+    assert_eq!(still, [("Rotation", 12.5), ("Scale", 160.0)]);
+    let position: Vec<_> = clip.motion_keys["Position"].keyframes.iter().map(|k| (k.time, k.value)).collect();
+    assert_eq!(position, [(Tick::ZERO, Value::Point { x: 0.625, y: 0.5 }), (Tick(TICKS_PER_SECOND), Value::Point { x: 0.375, y: 0.5 })]);
+    assert!(!report.mentions("Motion without"), "{report}");
+}
+
+/// A mirrored layer's scale is negative, which Premiere's own Scale is not: the clip keeps the rest of
+/// its motion and the project opens.
+#[test]
+fn a_scale_only_after_effects_has_is_reported_and_left_out() {
+    let (tree, report) = read_test(after_effects_motion(["0", "1", "4"], "<Keyframes>0,-100,0,0;</Keyframes>").as_bytes()).unwrap();
+    let clip = &tree.sequences[0].tracks[0].items[0];
+    assert!(!clip.motion.contains_key("Scale") && !clip.motion_keys.contains_key("Scale"));
+    assert!(clip.motion_keys.contains_key("Position"));
+    assert!(report.mentions("Motion Scale"), "{report}");
+}
+
+#[test]
+fn motion_with_no_parameter_the_reader_knows_is_reported() {
+    let (tree, report) = read_test(after_effects_motion(["7", "8", "9"], "").as_bytes()).unwrap();
+    let clip = &tree.sequences[0].tracks[0].items[0];
+    assert!(clip.motion.is_empty() && clip.motion_keys.is_empty());
+    assert!(report.mentions("Motion without"), "{report}");
+}
+
 #[test]
 fn malformed_motion_keys_return_errors_without_panicking() {
     for keys in [
