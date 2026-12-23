@@ -4,6 +4,12 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-pages: a turned page shows whole
+
+- In a one-row `PageView`, a turn to a page or spread that fits the view brings the whole of it into view sideways. After
+  a spread wider than the view, the cover could lie almost wholly past the edge.
+- A view that opens beside wider rows shows the whole of its first row.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
