@@ -804,11 +804,14 @@ pub fn spiral_configured(center: Point, radius: f64, turns: f64, divergence: f64
     let inner_frac = if inner_radius.is_finite() { inner_radius.clamp(0.0, 0.99) } else { 0.0 };
     let r_outer = if radius.is_finite() { radius.abs().max(0.01) } else { 50.0 };
     let r_inner = r_outer * inner_frac;
-    let steps = (turns * 4.0).round().clamp(1.0, 200.0) as usize;
+    // As few pieces as keep each to a quarter turn at most.
+    let steps = (turns * 4.0 - 1e-9).ceil().clamp(1.0, 200.0) as usize;
     let dir = if clockwise { 1.0 } else { -1.0 };
     let total_angle = dir * turns * TAU;
     let dtheta = (turns * TAU) / (steps as f64);
-    let k = if dtheta > 1e-6 { KAPPA / dtheta } else { KAPPA };
+    // The handle, per unit of the derivative by angle, of a cubic that follows a circle through
+    // `dtheta`, which is a quarter turn only when `turns` is a whole number of quarters.
+    let k = 4.0 / 3.0 * (dtheta / 4.0).tan() / dtheta;
     let mut anchors = Vec::with_capacity(steps + 1);
     for i in 0..=steps {
         let u = (i as f64) / (steps as f64);
@@ -1807,6 +1810,26 @@ mod tests {
         let want = Point::new(center.x + diagonal, center.y + diagonal);
         assert!(last.distance(want) < 1e-9, "last anchor {last:?}, want {want:?}");
         assert!((last.distance(center) - radius).abs() < 1e-9);
+    }
+
+    /// With uniform spacing the radius grows evenly with the angle, whatever part of a turn the
+    /// spiral ends on.
+    #[test]
+    fn a_spiral_of_part_turns_follows_its_curve_between_anchors() {
+        use kurbo::ParamCurve;
+        let (radius, inner) = (100.0, 0.2);
+        for turns in [0.3, 0.37, 0.6, 1.1, 2.6] {
+            let sp = spiral_configured(Point::ZERO, radius, turns, 1.0, inner, true);
+            let (mut angle, mut last) = (0.0, 0.0);
+            for p in sp.to_bezpath().segments().flat_map(|s| (0..=20).map(move |i| s.eval(f64::from(i) / 20.0))) {
+                let at = p.y.atan2(p.x);
+                angle += (at - last + PI).rem_euclid(TAU) - PI;
+                last = at;
+                let want = radius * (inner + (1.0 - inner) * angle / (turns * TAU));
+                assert!((p.to_vec2().hypot() - want).abs() < 0.02 * radius, "{turns} turns at {angle}: {p:?}, radius {want}");
+            }
+            assert!((angle - turns * TAU).abs() < 1e-9, "{turns} turns end at {angle}");
+        }
     }
 
     /// Randomize moves each vertex out or in by at most 45% of its radius per unit of Randomize,
