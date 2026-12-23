@@ -4,6 +4,12 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-media: more Matroska video codecs
+
+- `matroska::Track::codec_params` names MPEG-1, MPEG-2, MPEG-4 Part 2 and Theora tracks, ProRes, DNxHD and Motion JPEG
+  tracks stored as `V_QUICKTIME`, and the `V_MS/VFW/FOURCC` codecs the AVI reader knows. They were `CodecId::Unknown`, so
+  an MKV copy of a DVD did not decode.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

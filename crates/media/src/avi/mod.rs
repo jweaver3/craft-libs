@@ -293,23 +293,7 @@ impl Stream {
     pub fn codec_params(&self) -> crate::CodecParams {
         use crate::CodecId as Id;
         if let Some(b) = &self.video {
-            let mut f = b.compression;
-            f.make_ascii_uppercase();
-            let id = match &f {
-                b"MJPG" | b"AVRN" | b"LJPG" | b"JPGL" | b"DMB1" | b"JPEG" | b"MJPA" => Id::Mjpeg,
-                b"H264" | b"X264" | b"AVC1" | b"DAVC" | b"VSSH" => Id::H264,
-                b"HEVC" | b"H265" | b"HEV1" | b"HVC1" | b"X265" => Id::Hevc,
-                b"DIVX" | b"DX50" | b"XVID" | b"FMP4" | b"MP4V" | b"M4S2" | b"3IV2" => Id::Mpeg4Video,
-                b"MPG2" | b"MPEG" | b"MPG1" => Id::Mpeg2Video,
-                b"FFV1" => Id::Ffv1,
-                b"VP80" => Id::Vp8,
-                b"VP90" => Id::Vp9,
-                b"AV01" => Id::Av1,
-                [b'A', b'P', b'C' | b'4', _] => Id::ProRes,
-                b"AVDN" | b"AVDH" => Id::Dnxhd,
-                b"CVID" => Id::Cinepak,
-                _ => Id::Unknown,
-            };
+            let id = Id::from_video_fourcc(b.compression);
             let palette = if id == Id::Cinepak { b.palette() } else { None };
             let mut extradata = b.extra.clone();
             if let Some(count) = palette.as_ref().and_then(|_| b.palette_entry_count()) {
