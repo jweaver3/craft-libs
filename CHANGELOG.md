@@ -4,6 +4,12 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-geom: a spiral of part turns keeps its curve
+
+- `spiral_configured` follows its spiral between anchors for any number of turns. Unless the turns were a whole number
+  of quarters its segments were too flat or too full: a 0.37-turn spiral of radius 100 strayed up to 24 from the curve.
+- Each segment covers a quarter turn at most, so a spiral whose turns end a little past a quarter has one anchor more.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
