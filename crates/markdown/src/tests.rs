@@ -870,6 +870,30 @@ fn exported_link_destinations_read_back_unchanged() {
     assert_eq!(md("https://e.com/x\ny"), "[x](https://e.com/xy)");
 }
 
+/// Text ending in `!` right before a link: `![` opens a picture, and the link's address and the
+/// text's `!` were lost with it.
+#[test]
+fn an_exclamation_mark_before_a_link_stays_text() {
+    let runs = |p: &Para| -> Vec<(String, bool, bool)> {
+        p.inlines.iter().filter_map(|i| if let Inline::Text(t, f) = i { Some((t.clone(), f.link.is_some(), f.bold)) } else { None }).collect()
+    };
+    let link = || Fmt { link: Some("https://example.com/".into()), ..Default::default() };
+    for (before, fmt, linked) in [
+        ("New!", Fmt::default(), link()),
+        ("New!", Fmt::default(), Fmt { bold: true, ..link() }),
+        ("New!", Fmt { bold: true, ..Default::default() }, link()),
+        ("a\\!", Fmt::default(), link()),
+        ("New! ", Fmt::default(), link()),
+    ] {
+        let mut p = Para::default();
+        p.push_text(before, &fmt);
+        p.push_text("Read on", &linked);
+        let md = inlines_md(&p.inlines);
+        let q = Para { inlines: inl(&md), ..Default::default() };
+        assert_eq!(runs(&q), runs(&p), "{md}");
+    }
+}
+
 #[test]
 fn heading_trailing_hash_survives_round_trip() {
     let heading = |md: &str| {

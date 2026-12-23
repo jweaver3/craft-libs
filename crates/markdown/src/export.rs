@@ -162,6 +162,10 @@ fn inlines_md_impl(inlines: &[Inline], in_table: bool) -> String {
                 continue;
             }
             if let Some(l) = f_link {
+                // `![` would open a picture.
+                if out.ends_with('!') {
+                    out.insert(out.len() - 1, '\\');
+                }
                 out.push('[');
                 link = Some(l);
             }
