@@ -585,10 +585,6 @@ impl Decoder {
         let _picture_structure = rac.symbol(&mut hs, false, t0);
         let _sar = (rac.symbol(&mut hs, false, t0), rac.symbol(&mut hs, false, t0));
         let rect = slice_rect(p, self.width as usize, self.height as usize, sx, sy, sw, sh)?;
-        let (sx_mask, sy_mask) = ((1usize << p.shift.0) - 1, (1usize << p.shift.1) - 1);
-        if p.colorspace == Colorspace::YCbCr && p.chroma_planes && (rect.x & sx_mask != 0 || rect.y & sy_mask != 0) {
-            return Err(Error::Unsupported("slice boundaries that are not multiples of the chroma subsampling"));
-        }
         let (mut coders, mut classes) = make_coders(p, rect, &set_idx)?;
         let bits = coded_bits(p);
         let mask = (1i32 << bits) - 1;
@@ -757,7 +753,7 @@ impl Encoder {
             intra: true,
         };
         check_frame_size(&params, template.width, template.height)?;
-        // Every slice boundary must be a multiple of the chroma subsampling, so the decoder accepts it.
+        // Every slice boundary must be a multiple of the chroma subsampling, or chroma samples can be lost.
         for i in 0..=cfg.slices_h as usize {
             if params.chroma_planes && (i * template.width as usize / cfg.slices_h as usize) & ((1 << shift.0) - 1) != 0 && i != cfg.slices_h as usize
             {
