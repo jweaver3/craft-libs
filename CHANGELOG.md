@@ -4,6 +4,13 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-audio: surround Vorbis in Matroska and WebM
+
+- Vorbis of more than two channels in a Matroska or WebM file decodes to the right audio. Many files from libvorbis came
+  out as loud noise in most channels, because symphonia's Vorbis decoder can mix up the residue classes of neighboring
+  channels; the crate's own decoder reads these tracks now, as it does in Ogg.
+- Such a track says which speaker each channel is for, in WAV order. Its layout was unknown.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
