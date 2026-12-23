@@ -1550,7 +1550,8 @@ impl<C: Collection> ItemsHooks<'_, '_, C> {
     ) {
         let mut draft = std::mem::take(&mut self.renaming.draft);
         let name = self.rename_name(comp, at).unwrap_or_default();
-        let editor = comp.rename_editor(row_ui, Bind::bound(&mut draft), label, &name);
+        let field_name = comp.rename_field_name(key);
+        let editor = comp.rename_editor(row_ui, Bind::bound(&mut draft), label, field_name.as_deref().unwrap_or(&name));
         self.renaming.draft = draft;
         if let Some(editor) = editor {
             let gesture = self.renaming.gesture;

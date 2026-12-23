@@ -793,7 +793,7 @@ pub trait Collection: Component + HasProps + Meta<Shape = shape::Items> {
     }
 
     /// The rename editor at `label`: the label rect the renaming item reports (`ItemOutput::label_rect`), else its row.
-    /// `name` is the item's name before the rename; the editor is named after it.
+    /// `name` names the editor for a screen reader: `rename_field_name`, else the item's name before the rename.
     fn rename_editor(&mut self, _ui: &mut Ui, _draft: Bind<'_, String>, _label: Rect, _name: &str) -> Option<EditResponse<String>> {
         None
     }
@@ -824,6 +824,12 @@ pub trait Collection: Component + HasProps + Meta<Shape = shape::Items> {
 
     /// The text the rename field of the item `key` opens with; `None` for the item's own text.
     fn rename_draft(&self, _key: &Self::Key) -> Option<String> {
+        None
+    }
+
+    /// What the rename field of the item `key` edits, as a screen reader names the field ("Color group name"); `None`
+    /// for the item's own text.
+    fn rename_field_name(&self, _key: &Self::Key) -> Option<String> {
         None
     }
 

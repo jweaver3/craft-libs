@@ -631,6 +631,40 @@ fn a_rename_draft_opens_the_field_with_it_and_without_one_the_field_holds_the_na
     assert_eq!(opened_with(empty_for_first, 1).as_deref(), Some(NAMES[1]), "a row without a draft opens with its name");
 }
 
+/// The accessible name of the field that opens when a rename of `row` is asked for.
+fn field_name(fixture: &mut Fixture, row: usize) -> Option<String> {
+    request_rename(fixture.ctx(), list_id(), &row);
+    fixture.settle();
+    let tree = fixture.tree();
+    let focused = tree.focused_key();
+    assert_eq!(tree.role_of(focused), Some(craft_ui::contract::Role::TEXT_INPUT), "the rename field holds the focus");
+    tree.name_of(focused).map(str::to_owned)
+}
+
+/// A rename field has the name the app gives it, so a screen reader says what is edited; without one it has the item's.
+#[trial]
+fn a_rename_field_is_named_after_what_it_edits() {
+    const FIELD: &str = "Artboard name";
+    let named = |key: &usize| (*key == 0).then(|| String::from(FIELD));
+    for grid in [false, true] {
+        let mut fixture = Fixture::new(move |ui| {
+            let keys = [0_usize, 1, 2];
+            let source = keyed(&keys, |key: &usize| *key).with_text(|key| std::borrow::Cow::Borrowed(NAMES[*key]));
+            if grid {
+                let grid = craft_ui::tile_grid::TileGrid::new("Artboards").id(list_id()).rename(true).rename_field_name(named);
+                let _ = grid.show_items(ui, &source, &mut |key, _| craft_ui::tile_grid::Tile::new(NAMES[*key]));
+            } else {
+                let list = List::new("Artboards").id(list_id()).rename(true).rename_field_name(named);
+                let _ = list.show_items(ui, &source, &mut |key, _| ListRow::new(NAMES[*key]));
+            }
+        });
+        fixture.room(Vec2::new(500.0, 300.0)).settle();
+        assert_eq!(field_name(&mut fixture, 0).as_deref(), Some(FIELD), "the given name (grid: {grid})");
+        fixture.key(egui::Key::Escape, egui::Modifiers::NONE).settle();
+        assert_eq!(field_name(&mut fixture, 1).as_deref(), Some(NAMES[1]), "the row's name (grid: {grid})");
+    }
+}
+
 /// The rename field caps no name length: a name typed past the text field's usual 1,024 characters is kept whole, and
 /// Enter commits all of it.
 #[trial]
