@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-markdown: a line break at the end of a paragraph
+
+- A paragraph that ends in a line break (Shift+Enter) is saved without a stray `\`. The backslash was text to every reader, and each open and save added another.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

@@ -783,6 +783,28 @@ fn lines_after_line_break_stay_in_list_item_and_quote() {
     }
 }
 
+/// A line break at the end of a paragraph has no line after it, so its backslash was read as text:
+/// a paragraph ending in Shift+Enter gained a `\\` with every save.
+#[test]
+fn a_line_break_ending_a_paragraph_adds_no_backslash() {
+    let texts = |d: &Document| d.body.iter().filter_map(|b| b.as_para()).map(|p| p.text.clone()).collect::<Vec<_>>();
+    let item = Some(ListInfo::default());
+    for (list, kind) in [(None, Kind::Normal), (None, Kind::Quote), (item, Kind::Normal), (item, Kind::Quote)] {
+        for text in ["One\n", "One\nTwo\n", "One\n\n", "\n", "One\\\n"] {
+            let mut p = Para { list, kind, ..Default::default() };
+            p.push_text(text, &Fmt::default());
+            let mut next = Para { list, kind, ..Default::default() };
+            next.push_text("Next", &Fmt::default());
+            let d = craft_flow::to_doc(&model::Flow { blocks: vec![FBlock::Para(p), FBlock::Para(next)], ..Default::default() });
+            let md = export(&d);
+            assert_eq!(texts(&import(&md)), texts(&d), "{kind:?}, list {}: {md}", list.is_some());
+        }
+    }
+    // After a further paragraph of an item, and with spaces after the break.
+    let md = export(&import("1. One\n\n   More<br>  \n2. Two\n"));
+    assert!(!md.contains('\\') && md.contains("\n2. Two"), "{md}");
+}
+
 #[test]
 fn table_column_alignments_import_and_export() {
     let md = "| Left | Center | Right | Default |\n| :--- | :---: | ---: | --- |\n| 1 | 2 | 3 | 4 |\n";
