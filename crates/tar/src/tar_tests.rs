@@ -1,7 +1,7 @@
 // ---- from Craft Anything crates/formats/tests/tar_gnu_names.rs
 mod tar_gnu_names {
     use crate::testkit as fx;
-    use crate::{member_data, tar};
+    use crate::{MemberKind, member_data, tar};
 
     fn checksum(header: &mut [u8]) {
         header[148..156].fill(b' ');
@@ -21,6 +21,16 @@ mod tar_gnu_names {
         assert!(listing.complete);
         assert_eq!(listing.members[0].name, "program");
         assert_eq!(member_data(&archive, &listing.members[0]), Some(b"payload".as_slice()));
+    }
+
+    #[test]
+    fn a_gnu_incremental_folder_is_a_folder() {
+        // Its data is a list of names: `Y` for a file in this archive, `N` for one that is not.
+        let archive = fx::tar_entries(&[("docs/", b'D', b"Ya.txt\0Nb.txt\0\0", ""), ("docs/a.txt", b'0', b"text", "")]);
+        let listing = tar(&archive, 10).unwrap();
+        let members: Vec<_> = listing.members.iter().map(|m| (m.name.as_str(), m.kind)).collect();
+        assert_eq!(members, [("docs/", MemberKind::Dir), ("docs/a.txt", MemberKind::File)]);
+        assert_eq!(member_data(&archive, &listing.members[1]), Some(b"text".as_slice()));
     }
 
     #[test]
