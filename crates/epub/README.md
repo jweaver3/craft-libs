@@ -47,7 +47,7 @@ assert!(craft_epub::is_epub(&bytes));
 - The archive holds `mimetype` (stored), `META-INF/container.xml`, then under `OEBPS/` the package
   document `content.opf`, the navigation document `nav.xhtml`, and the resources in their order.
 - `Layout::PrePaginated` writes the fixed-layout metadata; `NavKind::PageList` makes the
-  navigation a page list.
+  navigation a page list, beside a table of contents with one entry to the first spine item.
 - `Book::ncx` also writes `toc.ncx`, the EPUB 2 table of contents, for older reading systems.
 - Navigation entries nest by `level`. With no entries the navigation has one, to the first spine
   item, because an empty list is not valid.

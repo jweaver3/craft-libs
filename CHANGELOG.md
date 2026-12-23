@@ -4,6 +4,12 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-epub: a book with a page list also has a table of contents
+
+- `NavKind::PageList` wrote a navigation document with a page list alone. EPUB 3 asks for exactly
+  one table of contents, so the checks bookshops run refused the book. One with a single entry, to
+  the first page, is now written beside the page list.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
