@@ -9,7 +9,7 @@ use crate::runtime::requests::{ColorRequest, EyedropperRequest, HostAnswer, List
 
 use super::form::{FormDialog, FormDialogWords};
 use super::host_requests::HostRequests;
-use super::param::{Param, ParamKind, edited_rows, open_fields, set_color_field};
+use super::param::{Param, ParamKind, edited_rows, group_takes_input, open_fields, set_color_field};
 use super::preview::{PagerStep, PaneOverlay, PanePager, PreviewPane, PreviewState, PreviewView, PreviewZoom};
 
 use super::rows::{ParamRows, ParamRowsOutput, RadioLayout};
@@ -207,8 +207,16 @@ fn every_param<'p>(params: Cow<'p, [Param]>, tabs: &[ParamTab]) -> Cow<'p, [Para
         return params;
     }
     let mut every = params.into_owned();
-    every.extend(tabs.iter().flat_map(|tab| tab.params.iter().cloned().map(move |param| if tab.read_only { param.disabled() } else { param })));
+    for tab in tabs {
+        let rows = tab.params.iter().cloned().map(|param| if tab.read_only { param.disabled() } else { param });
+        every.extend(own_list(rows));
+    }
     Cow::Owned(every)
+}
+
+/// The rows of one tab for a list of every tab's: the first row starts them, so a tab's group ends with its tab.
+pub(super) fn own_list(rows: impl IntoIterator<Item = Param>) -> impl Iterator<Item = Param> {
+    rows.into_iter().enumerate().map(|(at, param)| if at == 0 { param.starting_list() } else { param })
 }
 
 /// Where a tabbed dialog's own `params` go.
@@ -2312,14 +2320,15 @@ impl HostedParamDialog {
 /// Checks `value` against the row `field` of `params` and sets it in `fields`, as the user editing the row would; `Err`
 /// says why the row refused (`FieldRefusal`). The field is a row's key, its unit key or a custom row's companion key
 /// ([`Param::companions`]); a Files row takes a `{files, folder, useFolder}` object and sets its two companion keys with
-/// it. A custom row with a set-time rule ([`Param::on_set`]) writes its key and companions through that rule instead.
+/// it. A row in a group whose head is hidden or unchecked ([`Param::section_check`]) takes nothing, as on screen.
+/// A custom row with a set-time rule ([`Param::on_set`]) writes its key and companions through that rule instead.
 /// Every dialog built on `Param`s sets its fields through this one rule.
 pub fn set_param_field(params: &[Param], fields: &mut DialogFields, field: &str, value: Value) -> Result<(), String> {
     let companion = |param: &Param| matches!(&param.kind, ParamKind::Custom(row) if row.has_companion(field));
-    let Some(param) = params.iter().find(|param| param.owns_field(field)) else {
+    let Some((at, param)) = params.iter().enumerate().find(|(_, param)| param.owns_field(field)) else {
         return Err(FieldRefusal::Unknown.message(field));
     };
-    if !param.visible(fields) || !param.enabled(fields) {
+    if !param.visible(fields) || !param.enabled(fields) || !group_takes_input(params, at, fields) {
         return Err(FieldRefusal::Inactive.message(field));
     }
     let held = fields.get(&param.key).cloned();

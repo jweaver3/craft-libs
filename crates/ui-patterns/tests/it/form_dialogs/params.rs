@@ -9,8 +9,8 @@ use craft_ui::form::AfterSlider;
 use craft_ui::list::ThumbAspect;
 use craft_ui::patterns::blend_keys::{BlendKeyEntry, BlendShortcut};
 use craft_ui::patterns::form_dialogs::{
-    DialogFields, FieldValue, FormLook, HostedParamDialog, NumberUnit, Param, ParamDialog, ParamKind, ParamRows, RadioLayout, open_fields,
-    set_color_field, set_param_field,
+    DialogFields, FieldValue, FormLook, HostedParamDialog, HostedPropertiesDialog, NumberUnit, Param, ParamDialog, ParamKind, ParamRows, ParamTab,
+    PropertiesDialog, PropertiesTab, PropertyRow, RadioLayout, open_fields, set_color_field, set_param_field,
 };
 use craft_ui::patterns::presets::{PresetFns, PresetRow, PresetSource};
 use craft_ui::primitives::IconSpec;
@@ -941,6 +941,45 @@ fn a_row_checks_all_its_enable_conditions_on_screen_and_in_automation() {
         let mut fields = values.borrow().clone();
         assert_eq!(set_param_field(&params, &mut fields, "zone", json!(8)).is_ok(), enabled, "{hyphenate}, {composer:?}");
     }
+}
+
+// Automation sets a row under a group's check box only while the user can: the head is checked and shows. A tab's group
+// ends with its tab: it holds no row of the next one.
+#[trial]
+fn automation_sets_a_row_in_a_group_only_while_the_group_takes_input() {
+    let group = || {
+        vec![
+            Param::new("grouped", "Grouped", ParamKind::bool(true)),
+            Param::section_check("rays", "Rays", false).visible_when("grouped", true),
+            Param::new("length", "Length", ParamKind::int(Some(0), Some(100), 50)),
+        ]
+    };
+    let mut fields = DialogFields::new();
+    open_fields(&group(), &mut fields);
+    let mut set = |field: &str, value: serde_json::Value| set_param_field(&group(), &mut fields, field, value);
+    assert!(set("length", json!(8)).is_err(), "the head is unchecked");
+    set("rays", json!(true)).expect("the head takes input");
+    set("length", json!(8)).expect("the head is checked");
+    set("grouped", json!(false)).expect("a row in no group takes input");
+    assert!(set("length", json!(9)).is_err(), "the head is hidden");
+    assert_eq!(fields.int("length"), Some(8), "a refused value is not set");
+
+    let next = || vec![Param::new("size", "Size", ParamKind::int(Some(0), Some(100), 50))];
+    let ctx = egui::Context::default();
+    let mut host = DialogHost::new();
+    let tabbed = host.open(HostedParamDialog::new(&ctx, "tabbed", DialogFields::new(), move |fields| {
+        ParamDialog::new("tabbed", "Tabbed", Vec::new())
+            .values(Bind::bound(fields))
+            .tabs(vec![ParamTab::new("Rays", group()), ParamTab::new("Size", next())])
+    }));
+    assert!(host.set_json_field(&ctx, tabbed, "length", json!(8)).is_err(), "a tabbed dialog refuses the row too");
+    host.set_json_field(&ctx, tabbed, "size", json!(8)).expect("the next tab's row takes input");
+    let properties = host.open(HostedPropertiesDialog::new("properties", DialogFields::new(), move |fields| {
+        let tab = |title: &'static str, rows: Vec<Param>| PropertiesTab::new(title, rows.into_iter().map(PropertyRow::field).collect());
+        PropertiesDialog::new("properties", "Properties", vec![tab("Rays", group()), tab("Size", next())], fields)
+    }));
+    assert!(host.set_json_field(&ctx, properties, "length", json!(8)).is_err(), "a properties dialog refuses the row too");
+    host.set_json_field(&ctx, properties, "size", json!(8)).expect("the next tab's row takes input");
 }
 
 // A row with two `visible_when` conditions is there only while both hold: the second call adds a condition, not

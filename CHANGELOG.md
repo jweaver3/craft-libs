@@ -4,6 +4,9 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-ui-patterns: automation leaves the rows of a locked group alone
+- `set_param_field`, and with it every dialog built on `Param`s, refuses a row whose group head (`Param::section_check`) is unchecked, and a row whose group head is hidden, with the refusal a disabled row gives. On screen these rows took no input already.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
