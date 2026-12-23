@@ -198,10 +198,36 @@ impl Dictionary {
     /// Up to `max` suggestions for `word`: dictionary words within edit distance 1 (words of up to
     /// four letters) or 2 (Damerau: a transposition counts 1), nearest first; among equals, the
     /// same letters in another order first, then the most common (lowest SCOWL level). Written in
-    /// `word`'s case (capitalised or all caps).
+    /// `word`'s case (capitalised or all caps), and with its possessive: "freind's" gives
+    /// "friend's".
     // pc: crates/text/src/spell.rs:114 `suggest` and :220 `distance`.
     pub fn suggest(&self, word: &str, max: usize) -> Vec<String> {
         let w = normalize(word);
+        let base = without_possessive(&w);
+        let possessive = w.get(base.len()..).unwrap_or_default();
+        let mut out = self.suggest_form(base, max);
+        if !possessive.is_empty() {
+            if out.is_empty() {
+                return self.suggest_form(&w, max);
+            }
+            for s in &mut out {
+                // A listed form with a possessive of its own ("it's") takes no second one, and a
+                // plural takes only the apostrophe.
+                if without_possessive(s).len() == s.len() {
+                    s.push_str(if self.is_plural(s) { "'" } else { possessive });
+                }
+            }
+        }
+        out
+    }
+
+    /// Whether `w` ends in the `s` of a plural: the word without it is listed too.
+    fn is_plural(&self, w: &str) -> bool {
+        w.to_lowercase().strip_suffix('s').is_some_and(|stem| self.by_lower.contains_key(stem))
+    }
+
+    /// [`suggest`](Self::suggest) for `w` as it is, apostrophes normalised.
+    fn suggest_form(&self, w: &str, max: usize) -> Vec<String> {
         let lower = w.to_lowercase();
         let lc: Vec<char> = lower.chars().collect();
         let n = lc.len();
@@ -300,8 +326,12 @@ fn normalize(w: &str) -> String {
 
 /// A normalised token without its trailing possessive `'s` and surrounding apostrophes.
 fn strip_word(w: &str) -> &str {
-    let w = w.strip_suffix("'s").or_else(|| w.strip_suffix("'S")).filter(|b| !b.is_empty()).unwrap_or(w);
-    w.trim_matches('\'')
+    without_possessive(w).trim_matches('\'')
+}
+
+/// A normalised token without its trailing possessive `'s`.
+fn without_possessive(w: &str) -> &str {
+    w.strip_suffix("'s").or_else(|| w.strip_suffix("'S")).filter(|b| !b.is_empty()).unwrap_or(w)
 }
 
 fn capitalize(w: &str) -> String {
