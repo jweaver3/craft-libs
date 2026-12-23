@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-color-ui: a gradient stop's drag and an app that keeps the stops in its own form
+- `GradientBar` goes on with a drag when the app hands the stops back with other tags, with the stops at one location in another order, or without the opacity stops while all are opaque. Before, that ended the drag, and the stop stayed where it was then.
+- A drag that ended because the app replaced the stops no longer writes the old stops back when the button is released.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

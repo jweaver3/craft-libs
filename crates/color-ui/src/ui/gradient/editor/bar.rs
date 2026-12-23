@@ -19,7 +19,7 @@ use craft_ui::style::{ComponentStyle, DataColor, Flags, FocusLook, StyleColor, S
 use egui::{Color32, CornerRadius, Pos2, Rect, Response, Vec2, pos2, vec2};
 
 use crate::gradient::stops::{self, STOP_STEP, STOP_STEP_FAR, Sampler, StopRules, default_sampler, location, locations, midpoint, midpoint_at};
-use crate::gradient::{GradientStops, StopRow, StopRows};
+use crate::gradient::{ColorStop, GradientStops, StopRow, StopRows};
 use crate::ui::gradient::StopRef;
 use crate::ui::gradient::ramp::GradientRamp;
 use crate::ui::gradient::words::GradientWords;
@@ -66,6 +66,27 @@ fn marker_of(part: PartRef) -> Option<StopRef> {
         k if k == OPACITY_MIDPOINT => Some(StopRef::Midpoint(StopRow::Opacity, i)),
         _ => None,
     }
+}
+
+/// Whether `a` and `b` show the same stops. A host that stores the stops in its own form hands them back with other
+/// tags, with the stops at one location in another order, or without the opacity stops while all are opaque.
+fn same_stops(a: &GradientStops, b: &GradientStops) -> bool {
+    let colors = |stops: &GradientStops| {
+        let values = |stop: &ColorStop| [stop.location, stop.color.r, stop.color.g, stop.color.b, stop.color.a, stop.midpoint];
+        ordered(stops.color.iter().map(values))
+    };
+    let opacities = |stops: &GradientStops| match stops.opacity.iter().all(|stop| stop.opacity >= 1.0) {
+        true => Vec::new(),
+        false => ordered(stops.opacity.iter().map(|stop| [stop.location, stop.opacity, stop.midpoint])),
+    };
+    colors(a) == colors(b) && opacities(a) == opacities(b)
+}
+
+/// `stops` in one order whatever order they came in.
+fn ordered<const N: usize>(stops: impl Iterator<Item = [f32; N]>) -> Vec<[f32; N]> {
+    let mut stops: Vec<_> = stops.collect();
+    stops.sort_by(|a, b| a.iter().zip(b).map(|(a, b)| a.total_cmp(b)).find(|order| order.is_ne()).unwrap_or(std::cmp::Ordering::Equal));
+    stops
 }
 
 /// Where a payload dropped on the bar landed.
@@ -748,6 +769,10 @@ impl<P: Clone + Send + Sync + 'static> Component for GradientBar<'_, P> {
         Some(self.value.reborrow())
     }
 
+    fn same_value(&self, proposed: &GradientStops, host: &GradientStops) -> bool {
+        same_stops(proposed, host)
+    }
+
     fn parts(&mut self, rect: Rect, cx: &mut PartsCx<'_, Self>) {
         let Some(stops) = cx.value().cloned() else { return };
         let geo = self.geometry(rect, cx.style);
@@ -778,6 +803,10 @@ impl<P: Clone + Send + Sync + 'static> Component for GradientBar<'_, P> {
         let geo = self.geometry(cx.rect, cx.style);
         let enabled = cx.resolved.enabled;
         let was = self.selected_marker;
+        // The app replaced the stops under the drag, which ended its edit: the stops from the press are out of date.
+        if cx.gesture().is_none() {
+            cx.memory::<Held>().drag = None;
+        }
         self.selected_marker = self.selected_marker.filter(|m| geo.valid(&stops, *m));
         if enabled {
             let focused = cx.active_part().and_then(marker_of).filter(|m| geo.valid(&stops, *m));
