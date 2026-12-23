@@ -4,6 +4,9 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-ui-contract: a disabled control's tooltip above and beside raw egui widgets
+- A disabled control shows its tooltip where egui's click target is a widget no component registered that can't cover it: the ground of the `egui::Area` the control is in, a widget on a lower layer, or one that is only near the pointer, such as a scroll bar. Under a raw widget on the same layer that holds the point it still shows none.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

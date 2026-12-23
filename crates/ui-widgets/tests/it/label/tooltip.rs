@@ -81,6 +81,35 @@ fn texts_added_by_hover_in(show: impl Fn(&mut Ui) -> Rect + 'static, prepare: im
     after.filter(|run| !before.contains(run)).map(|(text, _)| text).collect()
 }
 
+/// egui gives a press near a disabled control to a clickable widget no component registered: the ground of the area the
+/// control is in, or a widget beside it. The control still shows its tooltip there; under a widget on top it does not.
+#[trial]
+fn a_disabled_control_shows_its_tooltip_above_and_beside_raw_widgets() {
+    const WHY: &str = "Pick an object first";
+    let button = |ui: &mut Ui| Button::new("Import").enabled(false).tooltip(WHY.to_owned()).show(ui).rect;
+    let in_area = texts_added_by_hover(move |ui| {
+        let area = egui::Area::new(Id::unique("raw area")).fixed_pos(Pos2::new(10.0, 10.0));
+        area.show(ui.ctx(), button).inner
+    });
+    assert_eq!(in_area, [WHY], "in an area");
+    let over_raw = texts_added_by_hover(move |ui| {
+        ui.interact(ui.max_rect(), Id::unique("raw widget below"), egui::Sense::click());
+        let area = egui::Area::new(Id::unique("raw area")).fixed_pos(Pos2::new(10.0, 10.0)).sense(egui::Sense::hover());
+        area.show(ui.ctx(), button).inner
+    });
+    assert_eq!(over_raw, [WHY], "on a layer above a raw widget");
+    let with_raw = |place: fn(Rect) -> Rect| {
+        texts_added_by_hover(move |ui| {
+            let shown = button(ui);
+            ui.interact(place(shown), Id::unique("raw widget"), egui::Sense::click());
+            // The pointer rests just inside the lower edge.
+            Rect::from_center_size(shown.center_bottom() - Vec2::new(0.0, 2.0), Vec2::ZERO)
+        })
+    };
+    assert_eq!(with_raw(|shown| shown.translate(Vec2::new(0.0, shown.height()))), [WHY], "beside a raw widget");
+    assert!(with_raw(|shown| shown).is_empty(), "a raw widget on top takes the hover");
+}
+
 /// A mark in the field "Layer", with `own` as its own label.
 fn mark_in_field(own: Option<&'static str>) -> Vec<String> {
     texts_added_by_hover(move |ui| {
