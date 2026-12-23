@@ -3,6 +3,7 @@
 use std::ops::Range;
 
 use super::PageMatches;
+use super::replace::replace_code;
 
 /// A paragraph mark in the searched text: `^p` finds it.
 pub const PARAGRAPH_MARK: char = '\r';
@@ -478,6 +479,12 @@ fn ansi(n: u32) -> u32 {
 /// Read a numeric code after `^` (`13`, `0151`, `u8212`) starting at `chars[i]`; returns the
 /// character and how many characters it took.
 pub(super) fn numeric_code(chars: &[char], i: usize) -> Option<(char, usize)> {
+    let (n, used) = numeric_value(chars, i)?;
+    Some((code_char(n)?, used))
+}
+
+/// The number of a numeric code as a Unicode scalar, and how many characters it took.
+fn numeric_value(chars: &[char], i: usize) -> Option<(u32, usize)> {
     let (start, max) = if chars.get(i) == Some(&'u') { (i + 1, 5) } else { (i, 4) };
     let digits: String = chars.get(start..).unwrap_or(&[]).iter().take(max).take_while(|c| c.is_ascii_digit()).collect();
     if digits.is_empty() {
@@ -486,7 +493,7 @@ pub(super) fn numeric_code(chars: &[char], i: usize) -> Option<(char, usize)> {
     let n: u32 = digits.parse().ok()?;
     // `^0nnn` is a Windows-1252 code; `^nnn` and `^unnnn` are Unicode.
     let n = if start == i && digits.starts_with('0') { ansi(n) } else { n };
-    Some((code_char(n)?, start - i + digits.chars().count()))
+    Some((n, start - i + digits.chars().count()))
 }
 
 /// A literal character as an expression atom.
@@ -571,8 +578,10 @@ fn wildcards(query: &str) -> Result<(String, bool), WildcardError> {
                 i += end + 1;
             }
             '[' => {
-                let end = chars.get(i..).and_then(|r| r.iter().position(|c| *c == ']')).ok_or(WildcardError::UnclosedBracket)?;
-                out.push_str(&class(chars.get(i..i + end).unwrap_or(&[]))?);
+                let end = class_end(chars.get(i..).unwrap_or(&[])).ok_or(WildcardError::UnclosedBracket)?;
+                let (set, marks) = class(chars.get(i..i + end).unwrap_or(&[]))?;
+                spans |= marks;
+                out.push_str(&set);
                 i += end + 1;
             }
             '\\' => match chars.get(i) {
@@ -633,8 +642,50 @@ fn count(body: &str) -> Result<String, WildcardError> {
     }
 }
 
-/// `[abc]`, `[a-z]`, `[!x]`: the characters inside are literal.
-fn class(inner: &[char]) -> Result<String, WildcardError> {
+/// Where the class whose inside starts `rest` ends: the first `]` not written `\]`, or the first
+/// one of all when every one is (`[ab\]`, a class with a backslash).
+fn class_end(rest: &[char]) -> Option<usize> {
+    let mut i = 0;
+    while let Some(&c) = rest.get(i) {
+        match c {
+            ']' => return Some(i),
+            '\\' => i += 2,
+            _ => i += 1,
+        }
+    }
+    rest.iter().position(|&c| c == ']')
+}
+
+/// The character of a class at `inner[i]` and how many characters it takes: itself, one after a
+/// `\`, or a `^` code that stands for one character (`^t`, `^s`, `^13`, `^u8212`). A number may
+/// name a control character here: `[!^1-^127]` is any character that isn't ASCII.
+fn class_char(inner: &[char], i: usize) -> Option<(char, usize)> {
+    let &c = inner.get(i)?;
+    let Some(&next) = inner.get(i + 1) else { return Some((c, 1)) };
+    if c == '\\' {
+        return Some((next, 2));
+    }
+    if c == '^' {
+        let code = match next {
+            'b' => Some(SECTION_MARK),
+            'g' => Some('\u{FFFC}'),
+            _ => replace_code(next),
+        };
+        if let Some(ch) = code {
+            return Some((ch, 2));
+        }
+        if let Some((n, used)) = numeric_value(inner, i + 1)
+            && let Some(ch) = code_char(n).or_else(|| char::from_u32(n))
+        {
+            return Some((ch, used + 1));
+        }
+    }
+    Some((c, 1))
+}
+
+/// `[abc]`, `[a-z]`, `[!x]` as an expression, and whether it can match a paragraph or section
+/// mark. The characters inside are literal but for `\` and the `^` codes.
+fn class(inner: &[char]) -> Result<(String, bool), WildcardError> {
     let (negated, inner) = match inner.split_first() {
         Some(('!', rest)) => (true, rest),
         _ => (false, inner),
@@ -643,27 +694,27 @@ fn class(inner: &[char]) -> Result<String, WildcardError> {
         return Err(WildcardError::EmptyClass);
     }
     let mut out = String::from(if negated { r"[^\r\x{1D}" } else { "[" });
+    let mut marks = false;
     let mut i = 0;
-    while let Some(&c) = inner.get(i) {
-        let c = if c == '\\' && i + 1 < inner.len() {
-            i += 1;
-            inner.get(i).copied().unwrap_or(c)
-        } else {
-            c
-        };
-        i += 1;
+    while let Some((from, used)) = class_char(inner, i) {
+        i += used;
+        let mut to = from;
         if inner.get(i) == Some(&'-')
-            && let Some(&hi) = inner.get(i + 1)
+            && let Some((hi, used)) = class_char(inner, i + 1)
         {
-            if hi < c {
-                return Err(WildcardError::ReversedRange { from: c, to: hi });
+            if hi < from {
+                return Err(WildcardError::ReversedRange { from, to: hi });
             }
-            out.push_str(&format!("{}-{}", lit(c), lit(hi)));
-            i += 2;
-        } else {
-            out.push_str(&lit(c));
+            to = hi;
+            i += 1 + used;
+        }
+        marks |= [PARAGRAPH_MARK, SECTION_MARK].iter().any(|mark| (from..=to).contains(mark));
+        out.push_str(&lit(from));
+        if to != from {
+            out.push('-');
+            out.push_str(&lit(to));
         }
     }
     out.push(']');
-    Ok(out)
+    Ok((out, marks && !negated))
 }
