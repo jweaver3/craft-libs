@@ -1,6 +1,6 @@
 //! The spelling engine on small word lists and the bundled dictionary.
 
-use crate::spell::Dictionary;
+use crate::spell::{Dictionary, UserWords};
 use craft_ui::testing::trial;
 
 // "teh" suggests "the" first (a transposition), and nearer words come before more common ones.
@@ -21,3 +21,27 @@ fn suggestions_rank_by_distance_then_frequency() {
 
 // A word added with a curly apostrophe is accepted when the text uses either apostrophe, is stored
 // straight, and is found again by the curly spelling for removal.
+
+/// Adding the word the check stopped at stops it there: a possessive was kept with its 's and
+/// looked up without it, so it stayed a misspelling however often it was added.
+#[trial]
+fn an_added_possessive_is_no_misspelling() {
+    let dictionary = Dictionary::english();
+    let text = "Zorblax’s ZORBLAX'S";
+    for listed in [false, true] {
+        let mut user = UserWords::default();
+        let stopped_at = dictionary.misspellings(text, &user);
+        assert_eq!(stopped_at.len(), 2, "{stopped_at:?}");
+        if listed {
+            // As an app reads its settings back.
+            user = UserWords::from_words([stopped_at[0].word.clone()]);
+        } else {
+            assert!(user.add(&stopped_at[0].word));
+        }
+        assert!(dictionary.misspellings(text, &user).is_empty());
+        assert!(!dictionary.check("Zorblax", &user), "only the form that was added");
+        assert!(user.remove(&stopped_at[0].word) && !dictionary.check("Zorblax's", &user));
+    }
+    let user = UserWords::from_words(["Zorblax".to_owned()]);
+    assert!(dictionary.misspellings(text, &user).is_empty(), "a word brings its possessive");
+}

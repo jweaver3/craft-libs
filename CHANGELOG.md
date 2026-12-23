@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-text: a possessive added to the user's words is accepted
+
+- `UserWords` accepts a word it was given with its possessive: adding `Zorblax's` had no effect, and the spelling check stopped at it again.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

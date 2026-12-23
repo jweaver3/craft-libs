@@ -97,12 +97,12 @@ impl UserWords {
         }
     }
 
-    /// Whether `word` (possessive and apostrophes normalised as in [`Dictionary::check`]) is one
-    /// of the user's words, ignoring case.
+    /// Whether `word` is one of the user's words, ignoring case: as it is written, or without its
+    /// possessive (apostrophes normalised as in [`Dictionary::check`]).
     // pc: crates/text/src/spell.rs:89 `check` (the `user` set lookup).
     pub fn contains(&self, word: &str) -> bool {
-        let w = normalize(word);
-        self.contains_lower(&strip_word(&w).to_lowercase())
+        let w = stored(word).to_lowercase();
+        self.contains_lower(strip_word(&w)) || self.contains_lower(&w)
     }
 
     fn contains_lower(&self, lower: &str) -> bool {
@@ -180,7 +180,7 @@ impl Dictionary {
         if w.is_empty() || w.chars().any(|c| c.is_numeric()) || !w.chars().any(char::is_alphabetic) {
             return true;
         }
-        if self.words.contains_key(w) || user.contains_lower(&w.to_lowercase()) {
+        if self.words.contains_key(w) || user.contains(word) {
             return true;
         }
         let Some(forms) = self.by_lower.get(&w.to_lowercase()) else {
