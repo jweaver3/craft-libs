@@ -229,16 +229,12 @@ pub fn apply_shape_arc(path: PathData, center: Point, start_deg: f64, end_deg: f
     }
     let raw_span = (end_deg - start_deg).rem_euclid(360.0);
     let full = raw_span < 1e-9 || 360.0 - raw_span < 1e-9;
-    if full {
-        if mode == EllipseMode::Arc {
-            let mut open_sp = sp.clone();
-            open_sp.closed = false;
-            return PathData::single(open_sp);
-        }
+    if full && mode != EllipseMode::Arc {
         return path;
     }
     let u0 = start_deg.rem_euclid(360.0) / 360.0;
-    let du = (raw_span / 360.0).clamp(1e-6, 1.0 - 1e-6);
+    // A whole turn runs along every segment, the closing one too, back to where it starts.
+    let du = if full { 1.0 } else { (raw_span / 360.0).clamp(1e-6, 1.0 - 1e-6) };
     let s0 = u0 * (n as f64);
     let s1 = (u0 + du) * (n as f64);
     let k0 = (s0.floor() as usize).min(n.saturating_sub(1));
@@ -1899,8 +1895,14 @@ mod tests {
     #[test]
     fn a_span_within_rounding_of_a_full_turn_opens_the_whole_shape() {
         let r = Rect::new(0.0, 0.0, 100.0, 60.0);
-        let mut opened = ellipse(r);
-        opened.subpaths[0].closed = false;
-        assert_eq!(apply_shape_arc(ellipse(r), r.center(), 0.0, -1e-10, EllipseMode::Arc), opened);
+        // Opened, an outline is drawn whole: it ends on its first anchor instead of closing to it.
+        for shape in [ellipse(r), rectangle(r), star(r.center(), 30.0, 12.0, 5, 0.0)] {
+            for (start, end) in [(0.0, -1e-10), (0.0, 360.0), (100.0, 460.0)] {
+                let opened = apply_shape_arc(shape.clone(), r.center(), start, end, EllipseMode::Arc);
+                let ends = &opened.subpaths[0].anchors;
+                assert!(!opened.is_closed() && ends[0].p.distance(ends[ends.len() - 1].p) < 1e-9, "{start} to {end}: {ends:?}");
+                assert!((opened.length() - shape.length()).abs() < 1e-3, "{start} to {end}: {} of {}", opened.length(), shape.length());
+            }
+        }
     }
 }

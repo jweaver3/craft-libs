@@ -4,6 +4,11 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-geom: a shape opened as an arc over a full turn keeps its last side
+
+- `apply_shape_arc` with `EllipseMode::Arc` over a whole turn gives the whole outline, open where it starts and ends. It
+  left the closing side out: a rectangle lost its left side and an ellipse a quarter.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
