@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 
-use crate::doc::rt;
+use crate::doc::{ppt9_records, rt};
 use crate::record::{MAX_DEPTH, Rec};
 
 /// Property ids ([MS-ODRAW] §2.3).
@@ -221,6 +221,8 @@ pub struct RawShape<'a> {
     pub placeholder: Option<Placeholder>,
     /// The records of the shape's text box (`OfficeArtClientTextbox`).
     pub text: Option<Rec<'a>>,
+    /// The `StyleTextProp9Atom` of the shape's own text (its `___PPT9` tag): the numbering.
+    pub text_style9: Option<Rec<'a>>,
 }
 
 /// The top-level shapes and the background shape of a `DrawingContainer`.
@@ -287,6 +289,7 @@ fn shape<'a>(sp: &Rec<'a>) -> RawShape<'a> {
         is_group: false,
         placeholder: None,
         text: None,
+        text_style9: None,
     };
     // Tables in specificity order: primary (the last one first), then secondary and tertiary.
     let mut primary: Vec<Rec> = vec![];
@@ -333,6 +336,7 @@ fn shape<'a>(sp: &Rec<'a>) -> RawShape<'a> {
                 if let Some(p) = r.child(rt::PLACEHOLDER_ATOM) {
                     s.placeholder = Some(Placeholder { position: p.u32(0).unwrap_or(0), kind: p.u8(4).unwrap_or(0) });
                 }
+                s.text_style9 = r.child(rt::PROG_TAGS).and_then(|tags| ppt9_records(&tags).find(|r| r.kind == rt::STYLE_TEXT_PROP9));
             }
             rt::CLIENT_TEXTBOX => s.text = Some(r),
             _ => {}

@@ -841,7 +841,8 @@ impl<'a> Ctx<'a> {
     /// win over the block's.
     fn text_block(&self, raw: &RawShape<'a>, scope: &Scope) -> Option<TextBlock> {
         let tb = raw.text?;
-        let own = text::read_block(tb.children())?;
+        let mut own = text::read_block(tb.children())?;
+        own.style9 = raw.text_style9.map(|r| text::read_style9(r.data)).unwrap_or_default();
         let own_ruler = own.ruler;
         match own.outline_ref {
             Some(i) if own.chars.is_empty() && scope.used_outline.borrow_mut().insert(i as usize) => scope
@@ -912,6 +913,11 @@ impl<'a> Ctx<'a> {
                 })
                 .checked_sub(1)
         };
+        // An outline block's numbering is in the document's tag, a shape's own text's in the shape's.
+        let style9 = match block.outline_index {
+            Some(i) => scope.numbering.get(i).and_then(Option::as_deref).unwrap_or_default(),
+            None => &block.style9,
+        };
         let mut out = vec![];
         let mut start = 0usize;
         loop {
@@ -944,13 +950,7 @@ impl<'a> Ctx<'a> {
             let mut para = Paragraph { level, props: self.para_props(&pf, &scope.scheme, first.size.unwrap_or(18.0)), ..Default::default() };
             // A bulleted paragraph whose PowerPoint 2000 formatting numbers it.
             if matches!(para.props.bullet, Some(Bullet::Char { .. }))
-                && let Some((scheme, start_at)) = block
-                    .outline_index
-                    .and_then(|i| scope.numbering.get(i))
-                    .and_then(Option::as_ref)
-                    .zip(first_cf.pp9rt)
-                    .and_then(|(entries, i)| entries.get(usize::from(i)))
-                    .and_then(|e| e.auto_number)
+                && let Some((scheme, start_at)) = first_cf.pp9rt.and_then(|i| style9.get(usize::from(i))).and_then(|e| e.auto_number)
             {
                 para.props.bullet =
                     Some(Bullet::AutoNum { scheme: text::auto_number_scheme(scheme).into(), start_at: u32::try_from(start_at).unwrap_or(1).max(1) });
