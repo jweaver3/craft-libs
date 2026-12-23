@@ -925,33 +925,8 @@ impl<'a> Imp<'a, '_, '_> {
         let mut incomplete_audio = false;
         let media: Option<(ItemId, Tick, bool, bool)> = match tag {
             "asset-clip" => el.attribute("ref").and_then(|r| self.asset(r, None)).map(|a| (a.item, a.start, a.has_video, a.has_audio)),
-            "video" => {
-                // FCPXML 1.10 DTD: video selects an asset's picture, or references a generator.
-                // Our media model does not select additional video sources within an asset.
-                let asset = el
-                    .attribute("srcID")
-                    .is_none_or(|id| id == "1")
-                    .then(|| el.attribute("ref").and_then(|r| self.asset(r, None)))
-                    .flatten()
-                    .filter(|a| a.has_video);
-                if asset.is_none() {
-                    self.report
-                        .warn_limited(self.report_limit, format!("FCPXML <video> \"{name}\" has no supported video asset/source; clip was skipped"));
-                }
-                asset.map(|a| (a.item, a.start, true, false))
-            }
-            "clip" => {
-                // A clip wraps video/audio/asset-clip children that reference the asset.
-                let inner = elements(el).find(|c| matches!(c.name(), "video" | "audio" | "asset-clip") && c.attribute("ref").is_some());
-                inner.and_then(|c| {
-                    let a = self.asset(c.attribute("ref").unwrap_or(""), None)?;
-                    // inner local time = inner.start + (t - inner.offset)
-                    let shift = attr_time(c, "start").unwrap_or(Tick::ZERO) - attr_time(c, "offset").unwrap_or(Tick::ZERO);
-                    let v = a.has_video && c.name() != "audio";
-                    let au = a.has_audio && (c.name() != "video" || elements(el).any(|x| x.has_tag_name("audio")));
-                    Some((a.item, a.start - shift, v, au))
-                })
-            }
+            "video" | "audio" => self.source_element(el, &name),
+            "clip" => self.clip_media(el, &name),
             "ref-clip" => el.attribute("ref").and_then(|r| {
                 let item = self.media(r)?;
                 let tc = self.b.p.sequence(item).map(|s| s.settings.frame_rate.tick_of(s.start_timecode)).unwrap_or(Tick::ZERO);
@@ -960,7 +935,7 @@ impl<'a> Imp<'a, '_, '_> {
                 Some((item, tc, true, has_audio))
             }),
             "gap" => None,
-            "title" | "audio" | "sync-clip" | "mc-clip" | "live-drawing" => {
+            "title" | "sync-clip" | "mc-clip" | "live-drawing" => {
                 self.report.warn_limited(self.report_limit, format!("FCPXML <{tag}> elements are not supported and were skipped"));
                 None
             }
@@ -1064,8 +1039,9 @@ impl<'a> Imp<'a, '_, '_> {
                 seq.markers.push(Marker { start: t0 + m.start, ..m });
             }
         }
-        // Connected clips and secondary storylines.
-        for c in elements(el) {
+        // Connected clips and secondary storylines. A clip's own sound may have a lane too, and is placed with the clip.
+        let own = if tag == "clip" { clip_content(el).map(|(c, _)| c) } else { None };
+        for c in elements(el).filter(|&c| !own.is_some_and(|own| is_sound_of(c, own))) {
             let Some(l) = c.attribute("lane").and_then(|l| l.parse::<i32>().ok()) else { continue };
             let off = attr_time(c, "offset").unwrap_or(Tick::ZERO);
             let ct0 = t0 + (off - local_start);
@@ -1080,6 +1056,38 @@ impl<'a> Imp<'a, '_, '_> {
         }
         let _ = placed;
         (t0 + dur, vclip)
+    }
+
+    /// The media of a `video` or `audio` element, as `element_inner` takes it.
+    fn source_element(&mut self, el: Node<'a>, name: &str) -> Option<ClipMedia> {
+        // FCPXML 1.10 DTD: video selects an asset's picture, or references a generator; audio selects its sound.
+        // Our media model does not select additional sources within an asset.
+        let kind = el.name();
+        let picture = kind == "video";
+        let asset = el
+            .attribute("srcID")
+            .is_none_or(|id| id == "1")
+            .then(|| el.attribute("ref").and_then(|r| self.asset(r, None)))
+            .flatten()
+            .filter(|a| if picture { a.has_video } else { a.has_audio });
+        if asset.is_none() {
+            self.report.warn_limited(self.report_limit, format!("FCPXML <{kind}> \"{name}\" has no supported {kind} asset/source; clip was skipped"));
+        }
+        asset.map(|a| (a.item, a.start, picture, !picture))
+    }
+
+    /// The media of a `clip`, as `element_inner` takes it.
+    fn clip_media(&mut self, el: Node<'a>, name: &str) -> Option<ClipMedia> {
+        let content = clip_content(el).and_then(|(c, shift)| Some((c, shift, self.asset(c.attribute("ref")?, None)?)));
+        let Some((c, shift, asset)) = content else {
+            self.report.warn_limited(self.report_limit, format!("FCPXML <clip> \"{name}\" has no supported media; clip was skipped"));
+            return None;
+        };
+        let sound = c.name() != "video" || elements(el).chain(elements(c)).any(|x| is_sound_of(x, c));
+        if elements(c).any(|x| x.has_tag_name("audio") && !is_sound_of(x, c)) {
+            self.report.warn_limited(self.report_limit, format!("FCPXML <clip> \"{name}\" has sound of another asset, which was skipped"));
+        }
+        Some((asset.item, asset.start - shift, asset.has_video && c.name() != "audio", asset.has_audio && sound))
     }
 
     fn markers(&mut self, el: Node, local_start: Tick, src_in: Tick, speed: f64, rate: FrameRate) -> Vec<Marker> {
@@ -1202,6 +1210,25 @@ impl<'a> Imp<'a, '_, '_> {
         }
         Some(p)
     }
+}
+
+/// The media item, the asset time at its start, and whether its picture and its sound play.
+type ClipMedia = (ItemId, Tick, bool, bool);
+
+/// The element inside a `clip` that says what the clip plays, and the time that shows there at the clip's local time
+/// zero. Final Cut Pro writes sound detached from its picture as an `audio` in a lane of a gap that fills the clip.
+fn clip_content(el: Node) -> Option<(Node, Tick)> {
+    let media = |c: &Node| matches!(c.name(), "video" | "audio" | "asset-clip") && c.attribute("ref").is_some();
+    let shift = |c: Node| attr_time(c, "start").unwrap_or(Tick::ZERO) - attr_time(c, "offset").unwrap_or(Tick::ZERO);
+    let gap = || children(el, "gap").find_map(|gap| elements(gap).find(media).map(|c| (c, shift(gap) + shift(c))));
+    // An element with a lane is a connected clip, unless the clip has nothing else.
+    let filling = elements(el).filter(media).find(|c| c.attribute("lane").is_none());
+    filling.map(|c| (c, shift(c))).or_else(gap).or_else(|| elements(el).find(media).map(|c| (c, shift(c))))
+}
+
+/// Whether `audio` is the sound of what `content` plays: an `audio` element of the same asset.
+fn is_sound_of(audio: Node, content: Node) -> bool {
+    audio.has_tag_name("audio") && audio.attribute("ref") == content.attribute("ref")
 }
 
 fn filter_name(element: Node, effects: &HashMap<String, String>) -> String {

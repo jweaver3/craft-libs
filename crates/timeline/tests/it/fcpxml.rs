@@ -60,6 +60,63 @@ fn explicit_has_audio_false_is_not_inferred_from_the_extension() {
     assert_eq!(audio_clips(doc(r#" hasAudio="0""#)), 0, "an explicit false audio flag is kept");
 }
 
+/// Final Cut Pro writes a clip's sound as an `audio` in a lane of its `video`, sound detached from its picture as a clip
+/// that holds a gap with the `audio` in a lane, and other apps an `audio` of its own. Each plays where the clip lies.
+#[trial]
+fn the_sound_of_a_clip_is_read_wherever_the_file_keeps_it() {
+    let read = |clip: &str| {
+        let xml = format!(
+            r#"<fcpxml version="1.10"><resources>
+          <format id="r1" frameDuration="1/25s" width="1920" height="1080"/>
+          <asset id="r2" name="Take" src="file:///Media/take.mov" start="60s" duration="90s" format="r1" hasVideo="1" hasAudio="1"/>
+          <asset id="r3" name="Song" src="file:///Media/song.wav" duration="90s" hasAudio="1"/>
+        </resources><library><event><project name="P"><sequence format="r1"><spine>
+          <gap offset="0s" start="3600s" duration="30s">{clip}</gap>
+        </spine></sequence></project></event></library></fcpxml>"#
+        );
+        let (imported, report) = import(xml.as_bytes(), Format::Fcpxml, None).unwrap();
+        let sequence = imported.project.sequence(only_seq(&imported)).unwrap();
+        let clips = |kind| -> Vec<_> {
+            let items = sequence.tracks(kind).iter().flat_map(|track| &track.items);
+            items.map(|i| (imported.project.item(i.item).unwrap().name.clone(), i.start, i.duration, i.source_in, i.link)).collect()
+        };
+        let warned: Vec<_> = report.entries.iter().map(|entry| entry.message.clone()).collect();
+        (clips(TrackKind::Video), clips(TrackKind::Audio), warned)
+    };
+    let s = |n: i64| Tick(n * TICKS_PER_SECOND);
+    // Two seconds into the gap, ten seconds of the take from its fifth second.
+    let clip = |lane: &str, content: &str| format!(r#"<clip name="c" lane="{lane}" offset="3602s" start="5s" duration="10s">{content}</clip>"#);
+    let at = |name: &str, link| vec![(name.to_string(), s(2), s(10), s(5), link)];
+    let sound = r#"<audio lane="-1" offset="0s" start="60s" ref="r2" duration="90s"/>"#;
+
+    let nested = clip("1", &format!(r#"<video offset="0s" start="60s" ref="r2" duration="90s">{sound}</video>"#));
+    let beside = clip("1", &format!(r#"<video offset="0s" start="60s" ref="r2" duration="90s"/>{sound}"#));
+    for xml in [nested, beside] {
+        let (video, audio, warned) = read(&xml);
+        assert!(video[0].4.is_some(), "the picture and its sound are linked: {xml}");
+        assert_eq!((&video, &audio, warned.as_slice()), (&at("Take", video[0].4), &at("Take", video[0].4), &[][..]), "{xml}");
+    }
+    let detached = clip("-1", &format!(r#"<gap offset="0s" duration="90s">{sound}</gap>"#));
+    // The gap's own times count too: here its first second shows at the clip's fourth.
+    let shifted =
+        clip("-1", r#"<gap offset="4s" start="1s" duration="90s"><audio lane="-1" offset="1s" start="64s" ref="r2" duration="90s"/></gap>"#);
+    let own = r#"<audio lane="-1" offset="3602s" start="65s" ref="r2" duration="10s"/>"#.to_string();
+    for xml in [detached, shifted, own] {
+        assert_eq!(read(&xml), (vec![], at("Take", None), vec![]), "{xml}");
+    }
+    // A clip connected to detached sound stays a clip of its own.
+    let connected =
+        clip("-1", &format!(r#"<gap offset="0s" duration="90s">{sound}</gap><asset-clip lane="-1" offset="7s" ref="r3" duration="1s"/>"#));
+    let (_, audio, _) = read(&connected);
+    assert_eq!(audio.iter().map(|a| (a.0.as_str(), a.1)).collect::<Vec<_>>(), [("Take", s(2)), ("Song", s(4))], "{connected}");
+    // Sound of another asset does not play with the picture; what is left out is reported.
+    let other = clip("1", r#"<video offset="0s" start="60s" ref="r2" duration="90s"><audio lane="-1" offset="0s" ref="r3" duration="90s"/></video>"#);
+    let (video, audio, warned) = read(&other);
+    assert_eq!((video, audio, warned.len()), (at("Take", None), vec![], 1), "{other}");
+    let (video, audio, warned) = read(&clip("1", "<title/>"));
+    assert_eq!((video.len(), audio.len(), warned.len()), (0, 0, 1), "a clip without media is reported");
+}
+
 fn ft(n: i64) -> String {
     format!("{}/24000s", n * 1001)
 }
