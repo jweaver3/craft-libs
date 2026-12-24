@@ -40,6 +40,24 @@ fn faces_declared_in_styles_xml_count_too() {
 }
 
 #[test]
+fn a_symbol_font_is_declared_as_one() {
+    // A check mark of Word's Symbol dialog beside a private-use character of an ordinary font.
+    let mut d = craft_wordmodel::Document::new();
+    let symbol = craft_wordmodel::props::CharProps { sym_font: Some("Wingdings".into()), ..Default::default() };
+    let icon = craft_wordmodel::props::CharProps { font: Some("Icon Font".into()), ..Default::default() };
+    let mut p = craft_wordmodel::Paragraph::with_text("\u{F0FC}", symbol);
+    p.insert_text(p.text.len(), "\u{F0FC}", &icon).unwrap();
+    d.body = vec![craft_wordmodel::para_block(p)];
+    let saved = crate::text::export(&d).unwrap();
+    let content = crate::text::tests::content_of(&saved);
+    let face = |name: &str| {
+        let at = content.find(&format!(r#"<style:font-face style:name="{name}""#)).expect(name);
+        content[at..].split_once("/>").unwrap().0.contains(r#"style:font-charset="x-symbol""#)
+    };
+    assert_eq!((face("Wingdings"), face("Icon Font")), (true, false), "{content}");
+}
+
+#[test]
 fn hostile_font_faces_do_not_panic() {
     let many: String = (0..20_000).map(|i| format!(r#"<style:font-face style:name="F{i}" svg:font-family="X{i}"/>"#)).collect();
     let long = "n".repeat(10_000);

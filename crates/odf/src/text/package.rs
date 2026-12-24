@@ -1661,8 +1661,11 @@ fn with_font_faces(xml: &str) -> String {
         .iter()
         .map(|f| {
             let (generic, pitch) = font_kind(f);
+            // A symbol font's characters are its own, not Unicode's (`style:font-charset`): a
+            // reader without the font finds them elsewhere only when told.
+            let charset = if craft_math::symbol_fonts::is_symbol_font(f) { " style:font-charset=\"x-symbol\"" } else { "" };
             format!(
-                "<style:font-face style:name=\"{0}\" svg:font-family=\"'{0}'\" style:font-family-generic=\"{generic}\" style:font-pitch=\"{pitch}\"/>",
+                "<style:font-face style:name=\"{0}\" svg:font-family=\"'{0}'\" style:font-family-generic=\"{generic}\" style:font-pitch=\"{pitch}\"{charset}/>",
                 super::writer::x(f)
             )
         })
