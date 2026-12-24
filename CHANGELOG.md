@@ -4,6 +4,11 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-audio: older iTunes AAC files start and end where their music does
+
+- An M4A file without an edit list follows its `iTunSMPB` tag, which says how many samples at the start and the end are not music. They were played as a short silence.
+- craft-media: iTunes' freeform tags are listed under their names, as `----:com.apple.iTunes:iTunSMPB`. They were all called `----`.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

@@ -964,6 +964,18 @@ fn ac3_mp4_timing(src: &Src<'_>, samples: &[isobmff::Sample], timescale: u32, ra
     Ok(Some(Ac3Mp4Timing { starts, frames, has_short_frames }))
 }
 
+/// The priming and the length in the tag iTunes gives its AAC files, whose older ones have no edit
+/// list: `iTunSMPB`, hexadecimal numbers of which the second to fourth are the priming, the padding
+/// and the audio's frames. Together they are all that is decoded (`decoded` frames). A tag for
+/// which that is not so counts something else, or belongs to another file.
+fn itunes_gapless(metadata: &isobmff::Metadata, decoded: u64) -> Option<(u64, u64)> {
+    let tag = metadata.get("----:com.apple.iTunes:iTunSMPB")?;
+    let mut numbers = tag.split_whitespace().skip(1).map(|n| u64::from_str_radix(n, 16).ok());
+    let (priming, padding, frames) = (numbers.next()??, numbers.next()??, numbers.next()??);
+    let all = priming.checked_add(padding)?.checked_add(frames)?;
+    (frames > 0 && all == decoded).then_some((priming, frames))
+}
+
 /// An MP4 / QuickTime file's audio track, if its codec is native. Samples that claim to lie
 /// beyond the end of the file are refused rather than read leniently.
 fn open_mp4<'a>(src: &Src<'a>, container: Container, track: Option<usize>) -> Option<Result<Native<'a>>> {
@@ -1015,6 +1027,10 @@ fn open_mp4<'a>(src: &Src<'a>, container: Container, track: Option<usize>) -> Op
             let skip = rescale(e.media_time.unsigned_abs(), u64::from(timescale), u64::from(rate));
             let limit = (e.segment_duration > 0).then(|| rescale(e.segment_duration, u64::from(file.timescale), u64::from(rate)));
             (skip, limit)
+        }
+        _ if t.edits.is_empty() && params.codec == CodecId::Aac => {
+            let decoded = probe.frames_per_packet().map_or(0, |n| (t.samples.len() as u64).saturating_mul(n as u64));
+            itunes_gapless(&file.metadata, decoded).map_or((0, None), |(skip, frames)| (skip, Some(frames)))
         }
         _ => (0, None),
     };
