@@ -126,6 +126,18 @@ pub fn write(doc: &AleDoc) -> String {
     out
 }
 
+/// The fields of one heading line: a name, a tab and its value. Some programs put the whole heading
+/// on one line, name and value in turn.
+fn heading_fields(line: &str) -> Vec<(String, String)> {
+    let cells: Vec<&str> = line.trim_end().split('\t').map(str::trim).collect();
+    let (pairs, rest) = cells.as_chunks::<2>();
+    if rest.is_empty() && pairs.iter().all(|[key, _]| !key.is_empty()) {
+        return pairs.iter().map(|[key, value]| ((*key).to_string(), (*value).to_string())).collect();
+    }
+    let (key, value) = line.split_once('\t').unwrap_or((line, ""));
+    vec![(key.trim().to_string(), value.trim().to_string())]
+}
+
 /// Read an ALE file.
 pub fn parse(text: &str) -> Result<AleDoc, String> {
     #[derive(PartialEq)]
@@ -158,11 +170,7 @@ pub fn parse(text: &str) -> Result<AleDoc, String> {
         }
         match sec {
             Sec::None => return Err("not an ALE file (no Heading section)".into()),
-            Sec::Heading => {
-                let mut it = line.splitn(2, '\t');
-                let k = it.next().unwrap_or_default().trim().to_string();
-                doc.heading.push((k, it.next().unwrap_or_default().trim().to_string()));
-            }
+            Sec::Heading => doc.heading.extend(heading_fields(line)),
             Sec::Column => doc.columns.extend(line.split('\t').map(|c| c.trim().to_string())),
             Sec::Data => doc.rows.push(line.split('\t').map(str::to_string).collect()),
         }
@@ -193,6 +201,15 @@ pub(crate) mod tests {
         let doc = parse("\u{feff}Heading\r\nFPS\t24\r\n\r\nColumn\r\nName\tStart\r\n\r\nData\r\nA\t01:00:00:00\r\n").unwrap();
         assert_eq!(doc.columns, ["Name", "Start"]);
         assert_eq!(doc.rows.len(), 1);
+    }
+
+    #[trial]
+    fn a_heading_on_one_line_gives_the_frame_rate() {
+        let clips = "Column\r\nName\tStart\tEnd\r\n\r\nData\r\nA\t04:00:00:00\t04:00:46:16\r\n";
+        let one = parse(&format!("Heading\r\nFIELD_DELIM\tTABS\tVIDEO_FORMAT\t1080\tFPS\t23.98\t\r\n\r\n{clips}")).unwrap();
+        let each = parse(&format!("Heading\r\nFIELD_DELIM\tTABS\r\nVIDEO_FORMAT\t1080\r\nFPS\t23.98\r\n\r\n{clips}")).unwrap();
+        assert_eq!(one, each);
+        assert!(row_range(&one, 0).is_some_and(|(start, end)| start < end));
     }
 
     /// A `;` label reads drop-frame, so a drop-frame clip's Start and End read back as the frames
