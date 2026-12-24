@@ -1,6 +1,9 @@
 //! `udta` and `meta` text metadata, bounded by a byte budget.
 
-use super::{Cur, METADATA_ENTRY_COST, Metadata, boxes, find};
+use super::{Cur, FourCc, METADATA_ENTRY_COST, Metadata, boxes, find};
+
+/// Bytes read of each of a freeform item's two names.
+const MAX_FREEFORM_NAME: usize = 256;
 
 /// Takes an entry of `key_len` and `value_len` bytes from `left`; false once it would not fit.
 pub(super) fn charge_metadata(left: &mut usize, key_len: usize, value_len: usize) -> bool {
@@ -37,6 +40,21 @@ pub(super) fn parse_udta(p: &[u8], md: &mut Metadata, left: &mut usize) {
     }
 }
 
+/// The key of an `ilst` item with no `keys` name: its four-character code, and for a freeform
+/// `----` item the names that tell it from the others, as `----:com.apple.iTunes:iTunSMPB`.
+fn item_key(kind: FourCc, payload: &[u8]) -> String {
+    let mut key = kind.to_string_lossy();
+    if kind == b"----" {
+        for part in [b"mean", b"name"] {
+            // Both are full boxes: four bytes of version and flags, then the text.
+            let text = find(payload, part).and_then(|b| b.get(4..)).unwrap_or_default();
+            key.push(':');
+            key.push_str(&String::from_utf8_lossy(text.get(..MAX_FREEFORM_NAME).unwrap_or(text)));
+        }
+    }
+    key
+}
+
 pub(super) fn parse_meta(p: &[u8], md: &mut Metadata, left: &mut usize) {
     // QuickTime `meta` is a plain box; ISO `meta` is a full box.
     let body = if p.len() >= 8 && &p[4..8] == b"hdlr" { p } else { p.get(4..).unwrap_or(&[]) };
@@ -65,7 +83,7 @@ pub(super) fn parse_meta(p: &[u8], md: &mut Metadata, left: &mut usize) {
             // Charged before the key is copied (every item naming one long key is another copy)
             // and before the value is converted, at the lengths they will be stored at.
             if ty == 1 || ty == 0 {
-                let fallback = if named.is_none() { Some(item.kind.to_string_lossy()) } else { None };
+                let fallback = if named.is_none() { Some(item_key(item.kind, item.payload)) } else { None };
                 let key_len = named.or(fallback.as_ref()).map_or(0, String::len);
                 if charge_metadata(left, key_len, lossy_len(&d[8..])) {
                     let key = named.cloned().or(fallback).unwrap_or_default();

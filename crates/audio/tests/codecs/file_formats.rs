@@ -68,6 +68,47 @@ fn aac_timing_is_in_the_sample_table_and_the_edit_list() {
     assert_eq!((groups[0].runs.as_slice(), &groups[0].descriptions), ([(track.samples.len() as u32, 1)].as_slice(), &vec![vec![0xFF, 0xFF]]));
 }
 
+/// An AAC file whose edit list became a free box, with `tag` as its iTunSMPB tag.
+fn tagged_instead_of_edited(file: &[u8], tag: &str) -> Vec<u8> {
+    let boxed = |kind: &[u8; 4], body: &[u8]| [&(body.len() as u32 + 8).to_be_bytes(), kind.as_slice(), body].concat();
+    let data = boxed(b"data", &[&[0, 0, 0, 1, 0, 0, 0, 0], tag.as_bytes()].concat());
+    let item = [boxed(b"mean", b"\0\0\0\0com.apple.iTunes"), boxed(b"name", b"\0\0\0\0iTunSMPB"), data].concat();
+    let udta = boxed(b"udta", &boxed(b"meta", &[&[0; 4], boxed(b"ilst", &boxed(b"----", &item)).as_slice()].concat()));
+    let mut out = file.to_vec();
+    let edts = out.windows(4).position(|w| w == b"edts").unwrap();
+    out[edts..edts + 4].copy_from_slice(b"free");
+    // The movie box is the last one, so it can grow.
+    let moov = out.windows(4).rposition(|w| w == b"moov").unwrap() - 4;
+    assert_eq!(moov + u32::from_be_bytes(out[moov..moov + 4].try_into().unwrap()) as usize, out.len());
+    out.extend(&udta);
+    let size = (out.len() - moov) as u32;
+    out[moov..moov + 4].copy_from_slice(&size.to_be_bytes());
+    out
+}
+
+/// iTunes' older AAC files say in a tag, not in an edit list, how much of the decoded audio is
+/// priming and padding. A tag that does not add up to the decoded length is left alone.
+#[test]
+fn an_itunes_tag_gives_the_priming_and_the_length() {
+    let frames = 48_017;
+    let buf = tones(48_000, 2, frames);
+    let file = encode(&buf, &EncodeOptions::new(EncodeFormat::Aac)).unwrap();
+    let packets = craft_audio::craft_media::isobmff::open(file.as_slice()).unwrap().tracks[0].samples.len();
+    let padding = packets * 1024 - 1024 - frames;
+    let tag = |padding: usize| format!(" 00000000 00000400 {padding:08X} {frames:016X} 00000000 00000000");
+    let tagged = tagged_instead_of_edited(&file, &tag(padding));
+    let (info, out) = decode(&tagged, Some("m4a")).unwrap();
+    assert_eq!((info.frames, out.frames()), (frames as u64, frames));
+    assert_eq!(craft_audio::probe(&tagged, Some("m4a")).unwrap().frames, info.frames);
+    for (want, got) in buf.channels.iter().zip(&out.channels) {
+        assert!(snr(want, got) > 30.0, "{} dB", snr(want, got));
+    }
+    for wrong in [tag(padding + 1), tag(0xFFFF_FFFF), "00000000 400".into(), "x y z".into(), String::new()] {
+        let (_, whole) = decode(&tagged_instead_of_edited(&file, &wrong), Some("m4a")).unwrap();
+        assert_eq!(whole.frames(), frames + 1024, "{wrong:?}");
+    }
+}
+
 /// The sample entry is completed when the file is: AAC's average bit rate, and the largest packet
 /// and average bit rate in ALAC's cookie.
 #[test]
