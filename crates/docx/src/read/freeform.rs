@@ -8,6 +8,8 @@ use crate::xml::El;
 
 /// Straight pieces a Bézier curve is flattened into.
 const CURVE_STEPS: usize = 8;
+/// Longest side a preset's outline is built at, points.
+const MAX_BUILT: f64 = 2_000.0;
 /// Largest path coordinate kept, in EMUs.
 const MAX_EMU: f64 = 1.0e12;
 
@@ -27,53 +29,102 @@ pub fn cust_geom(sppr: &El, w: f32, h: f32) -> Option<Freeform> {
         let (pw, ph) = (if p.w > 0.0 { p.w } else { w_emu }, if p.h > 0.0 { p.h } else { h_emu });
         let sx = if pw > 0.0 { w as f64 / pw } else { 1.0 / 12_700.0 };
         let sy = if ph > 0.0 { h as f64 / ph } else { 1.0 / 12_700.0 };
-        let scale = |[x, y]: [f64; 2]| -> [f32; 2] { [(x * sx) as f32, (y * sy) as f32] };
-        let at =
-            |a: &[f64], i: usize| -> Option<[f64; 2]> { Some([a.get(2 * i)?.clamp(-MAX_EMU, MAX_EMU), a.get(2 * i + 1)?.clamp(-MAX_EMU, MAX_EMU)]) };
-        // Each subpath (from a move) becomes a path of its own.
-        let mut cur: Vec<[f64; 2]> = Vec::new();
-        let mut done: Vec<(Vec<[f64; 2]>, bool)> = Vec::new();
-        for (op, args) in craft_drawingml::custgeom::parse_path(&p.d) {
-            if cur.len() >= MAX_POINTS || done.len() >= MAX_PATHS {
-                break;
-            }
-            match op {
-                'M' => {
-                    if !cur.is_empty() {
-                        done.push((std::mem::take(&mut cur), false));
-                    }
-                    cur.extend(at(&args, 0));
-                }
-                'L' => cur.extend(at(&args, 0)),
-                'C' | 'Q' => {
-                    let n = if op == 'C' { 3 } else { 2 };
-                    let pts: Vec<[f64; 2]> = (0..n).filter_map(|i| at(&args, i)).collect();
-                    let Some(&start) = cur.last() else {
-                        cur.extend(pts.last());
-                        continue;
-                    };
-                    let ctrl: Vec<[f64; 2]> = std::iter::once(start).chain(pts).collect();
-                    for i in 1..=CURVE_STEPS {
-                        cur.push(bezier(&ctrl, i as f64 / CURVE_STEPS as f64));
-                    }
-                }
-                'Z' if !cur.is_empty() => done.push((std::mem::take(&mut cur), true)),
-                _ => {}
-            }
+        let fill = p.fill != craft_drawingml::preset::FillMode::None;
+        add_path(&p.d, [sx, sy], fill, &mut paths);
+    }
+    let f = Freeform { w, h, paths, alpha: 1.0, ink: None, order: None }.sanitized();
+    (!f.paths.is_empty()).then_some(f)
+}
+
+/// Adds the subpaths of the path data `d`, scaled and with curves flattened: each (from a move) is
+/// a path of its own. Closed ones are filled when `fill`; without it they are left open.
+fn add_path(d: &str, [sx, sy]: [f64; 2], fill: bool, paths: &mut Vec<FreePath>) {
+    let scale = |[x, y]: [f64; 2]| -> [f32; 2] { [(x * sx) as f32, (y * sy) as f32] };
+    let at = |a: &[f64], i: usize| -> Option<[f64; 2]> { Some([a.get(2 * i)?.clamp(-MAX_EMU, MAX_EMU), a.get(2 * i + 1)?.clamp(-MAX_EMU, MAX_EMU)]) };
+    // Each subpath (from a move) becomes a path of its own.
+    let mut cur: Vec<[f64; 2]> = Vec::new();
+    let mut done: Vec<(Vec<[f64; 2]>, bool)> = Vec::new();
+    for (op, args) in craft_drawingml::custgeom::parse_path(d) {
+        if cur.len() >= MAX_POINTS || done.len() >= MAX_PATHS {
+            break;
         }
-        if !cur.is_empty() {
-            // A path drawn back to where it started is closed, though it has no `a:close` (#743:
-            // Word's cover pages), so it's filled.
-            let back = cur.len() > 2 && cur.first() == cur.last();
-            done.push((cur, back));
+        match op {
+            'M' => {
+                if !cur.is_empty() {
+                    done.push((std::mem::take(&mut cur), false));
+                }
+                cur.extend(at(&args, 0));
+            }
+            'L' => cur.extend(at(&args, 0)),
+            'C' | 'Q' => {
+                let n = if op == 'C' { 3 } else { 2 };
+                let pts: Vec<[f64; 2]> = (0..n).filter_map(|i| at(&args, i)).collect();
+                let Some(&start) = cur.last() else {
+                    cur.extend(pts.last());
+                    continue;
+                };
+                let ctrl: Vec<[f64; 2]> = std::iter::once(start).chain(pts).collect();
+                for i in 1..=CURVE_STEPS {
+                    cur.push(bezier(&ctrl, i as f64 / CURVE_STEPS as f64));
+                }
+            }
+            'Z' if !cur.is_empty() => done.push((std::mem::take(&mut cur), true)),
+            _ => {}
         }
-        let fill_none = p.fill == craft_drawingml::preset::FillMode::None;
-        for (pts, closed) in done.into_iter().take(MAX_PATHS.saturating_sub(paths.len())) {
-            paths.push(FreePath { pts: pts.into_iter().take(MAX_POINTS).map(scale).collect(), closed: closed && !fill_none });
+    }
+    if !cur.is_empty() {
+        // A path drawn back to where it started is closed, though it has no `a:close` (#743:
+        // Word's cover pages), so it's filled.
+        let back = cur.len() > 2 && cur.first() == cur.last();
+        done.push((cur, back));
+    }
+    for (mut pts, closed) in done.into_iter().take(MAX_PATHS.saturating_sub(paths.len())) {
+        // Closed but not filled: open, drawn back to its start.
+        if closed && !fill && pts.first() != pts.last() {
+            pts.extend(pts.first().copied());
+        }
+        paths.push(FreePath { pts: pts.into_iter().take(MAX_POINTS).map(scale).collect(), closed: closed && fill });
+    }
+}
+
+/// The outline of the preset geometry in `sppr`, for a preset that has no [`ShapeKind`](craft_wordmodel::para::ShapeKind) of its own (it
+/// would be a rectangle), as `craft-drawingml` draws it at `w` × `h` points with the file's adjust
+/// values. A preset can have paths that are only filled and paths that are only outlined: those
+/// for a fill or an outline the shape hasn't (`painted`) are left out. `None` for the presets
+/// that are a rectangle, and unknown ones.
+pub fn preset_geom(sppr: &El, w: f32, h: f32, painted: (bool, bool)) -> Option<Freeform> {
+    use craft_drawingml::preset;
+    let geom = sppr.child("a:prstGeom")?;
+    let name = geom.attr("prst")?;
+    if super::shape_style::preset_kind(name) != craft_wordmodel::para::ShapeKind::Rectangle || matches!(name, "rect" | "flowChartProcess") {
+        return None;
+    }
+    // The file names its values `adj`, or `adj1`, `adj2`…
+    let adjusts: Vec<f64> = preset::adjust_defaults(name)
+        .iter()
+        .enumerate()
+        .map(|(i, default)| {
+            let given = preset_adj(geom, &format!("adj{}", i + 1));
+            given.or_else(|| preset_adj(geom, "adj").filter(|_| i == 0)).map_or(*default, |v| v as f64)
+        })
+        .collect();
+    // Built at a size whose curves need few pieces, and scaled to the shape's.
+    let scale = (f64::from(w.max(h)) / MAX_BUILT).max(1.0);
+    let mut paths = Vec::new();
+    for sub in preset::build(name, f64::from(w) / scale, f64::from(h) / scale, &adjusts)?.paths {
+        let fill = sub.fill != preset::FillMode::None;
+        if (fill && painted.0) || (sub.stroke && painted.1) || painted == (false, false) {
+            add_path(&sub.path.to_svg(), [scale; 2], fill, &mut paths);
         }
     }
     let f = Freeform { w, h, paths, alpha: 1.0, ink: None, order: None }.sanitized();
     (!f.paths.is_empty()).then_some(f)
+}
+
+/// A preset geometry's adjust value `name` (`a:avLst/a:gd` with `fmla="val N"`).
+pub fn preset_adj(geom: &El, name: &str) -> Option<i64> {
+    let gd = geom.child("a:avLst")?.children("a:gd").find(|g| g.attr("name") == Some(name))?;
+    gd.attr("fmla")?.trim().strip_prefix("val")?.trim().parse::<i64>().ok()
 }
 
 /// Largest VML path coordinate kept (coordinate-space units).
@@ -385,6 +436,26 @@ mod tests {
 
     /// Arcs and guide-named points are read (craft-drawingml); they were drawn straight, and a
     /// point given by a guide was lost.
+    #[test]
+    fn preset_outlines_stay_bounded_whatever_the_adjust_values() {
+        let mut outlines = 0;
+        for name in craft_drawingml::preset::CATALOG.iter().map(|p| p.name) {
+            for value in [i64::MIN, -1, 0, i64::MAX] {
+                let guides: String = (1..=8).map(|i| format!(r#"<a:gd name="adj{i}" fmla="val {value}"/>"#)).collect();
+                let xml = format!(
+                    r#"<wps:spPr xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"><a:prstGeom prst="{name}"><a:avLst><a:gd name="adj" fmla="val {value}"/>{guides}</a:avLst></a:prstGeom></wps:spPr>"#
+                );
+                let sppr = crate::xml::parse(xml.as_bytes()).unwrap();
+                for (w, h) in [(100.0, 50.0), (0.0, 0.0), (f32::NAN, 1.0), (1.0e30, 1.0e30)] {
+                    let Some(f) = preset_geom(&sppr, w, h, (true, true)) else { continue };
+                    outlines += 1;
+                    assert!(f.paths.len() <= MAX_PATHS && f.paths.iter().all(|p| p.pts.len() <= MAX_POINTS), "{name} {value}");
+                }
+            }
+        }
+        assert!(outlines > 1000, "{outlines}");
+    }
+
     #[test]
     fn arcs_and_guides_are_read() {
         let sppr = sppr("<a:arcTo wR=\"50\" hR=\"50\" stAng=\"10800000\" swAng=\"10800000\"/><a:close/>");

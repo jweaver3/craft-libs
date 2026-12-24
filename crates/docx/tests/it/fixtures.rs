@@ -3196,6 +3196,59 @@ fn theme_styled_connectors_and_callout_boxes_keep_their_paint() {
     assert!(matches!(&paras(&again)[0].objects[0], InlineObject::Shape { stroke, extra, .. } if *stroke == Some(theme[7]) && extra.arrow_end));
 }
 
+/// A preset without a shape kind of its own is read as a freeform with the preset's outline, its
+/// text kept, and saved as one: it doesn't become a rectangle.
+#[test]
+fn presets_without_a_shape_kind_keep_their_outline() {
+    let fill = r#"<a:solidFill><a:srgbClr val="D9D9D9"/></a:solidFill>"#;
+    let line = r#"<a:ln w="9525"><a:solidFill><a:srgbClr val="000000"/></a:solidFill></a:ln>"#;
+    let geom = |prst: &str, av: &str, paint: &str| format!(r#"<a:prstGeom prst="{prst}"><a:avLst>{av}</a:avLst></a:prstGeom>{paint}"#);
+    let text = "<wps:cNvSpPr/><wps:txbx><w:txbxContent><w:p><w:r><w:t>Step</w:t></w:r></w:p></w:txbxContent></wps:txbx>";
+    let wide = r#"<a:gd name="adj" fmla="val 45000"/>"#;
+    let body = [
+        (geom("rect", "", fill), "<wps:cNvSpPr/>"),
+        (geom("flowChartProcess", "", fill), "<wps:cNvSpPr/>"),
+        (geom("notAPreset", "", fill), "<wps:cNvSpPr/>"),
+        (geom("hexagon", "", &format!("{fill}{line}")), text),
+        (geom("hexagon", wide, &format!("{fill}{line}")), text),
+        (geom("leftBrace", "", &format!("{fill}<a:ln><a:noFill/></a:ln>")), "<wps:cNvSpPr/>"),
+        (geom("leftBrace", "", &format!("<a:noFill/>{line}")), "<wps:cNvSpPr/>"),
+    ]
+    .iter()
+    .map(|(sppr, inner)| anchored_wsp("Preset", 2540000, 1270000, sppr, "", inner))
+    .collect::<String>();
+    /// A shape's kind, whether it has text, and its paths: the points and whether each is filled.
+    type Look = (ShapeKind, bool, Vec<(Vec<[f32; 2]>, bool)>);
+    let looks = |d: &Document| -> Vec<Look> {
+        paras(d)[0]
+            .objects
+            .iter()
+            .filter_map(|o| match o {
+                InlineObject::Shape { kind, story, freeform, .. } => {
+                    let paths = freeform.iter().flat_map(|f| f.paths.iter().map(|p| (p.pts.clone(), p.closed))).collect();
+                    Some((*kind, story.is_some(), paths))
+                }
+                _ => None,
+            })
+            .collect()
+    };
+    let d = read_body(&format!("<w:p>{body}</w:p>"));
+    let read = looks(&d);
+    let kinds: Vec<ShapeKind> = read.iter().map(|l| l.0).collect();
+    assert_eq!(kinds, [vec![ShapeKind::Rectangle; 3], vec![ShapeKind::Freeform; 4]].concat());
+    // A hexagon has text and no corner of its box; its adjust value moves its points.
+    let (hexagon, adjusted) = (&read[3], &read[4]);
+    assert!(hexagon.1 && hexagon.2.iter().all(|(pts, filled)| *filled && !pts.contains(&[0.0, 0.0])), "{hexagon:?}");
+    assert_ne!(hexagon.2, adjusted.2);
+    // A brace has a path to fill and one to outline: each shape has only the one it's painted with.
+    assert_eq!([&read[5], &read[6]].map(|b| b.2.iter().map(|p| p.1).collect::<Vec<_>>()), [vec![true], vec![false]]);
+    let saved = craft_docx::read(&craft_docx::write(&d).unwrap()).unwrap();
+    let shape = |l: Vec<Look>| -> Vec<(ShapeKind, bool, Vec<(usize, bool)>)> {
+        l.into_iter().map(|(kind, text, paths)| (kind, text, paths.iter().map(|(pts, filled)| (pts.len(), *filled)).collect())).collect()
+    };
+    assert_eq!(shape(looks(&saved)), shape(read));
+}
+
 /// A rounded rectangle's corner is its `adj` (100000ths of the shorter side), read, capped and
 /// written back; without one, and for presets only drawn as rounded rectangles, the default.
 #[test]
