@@ -19,7 +19,8 @@
 //! scratch buffer per worker, so no second full-size buffer exists. Image data cut off by the
 //! end of the file leaves the missing chunks empty and adds a [`DecodeWarning::Truncated`].
 //! [`TiffBands`] runs the same decode a group of bands at a time and hands each group to its
-//! caller, so a document can be filled without the image ever existing whole (#8169).
+//! caller, so a document can be filled without the image ever existing whole (#8169). Zstandard
+//! data is unpacked by `zstd.rs` and read by the crate as uncompressed.
 //!
 //! Photoshop's private tags are carried as opaque bytes in [`Metadata`]: 34377 (image
 //! resources) and 37724 (`ImageSourceData`, the layers of a layered TIFF). They are read with
@@ -270,6 +271,7 @@ mod decode;
 mod encode;
 mod tags;
 mod ycbcr;
+mod zstd;
 
 pub use decode::TiffBands;
 pub(crate) use decode::{decode, decode_page, has_unretained_samples, orientation, probe};

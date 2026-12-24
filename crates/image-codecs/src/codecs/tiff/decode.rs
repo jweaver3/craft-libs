@@ -3,6 +3,7 @@ use std::borrow::Cow;
 use super::bands::{Tally, convert_ab, decode_bands, extra_sample_indices, refill_zeroed, split_extra_samples, zeroed};
 use super::tags::{F, TAG_IMAGE_SOURCE_DATA, TAG_PHOTOSHOP, TAG_XMP, TEXT_TAGS, photoshop_tags};
 use super::ycbcr::YCbCr;
+use super::zstd::{Current, Unpacked, ZSTD};
 use super::{
     ChannelLayout, ChunkType, CodecError, DecodeWarning, Decoder, ExifDirs, File, Ifd, Image, Limits, Metadata, Read, SampleType, Seek, SeekFrom,
     Tag, camera_raw, err, ifd, io, map_err, tiff_exif,
@@ -210,7 +211,16 @@ impl<'a> TiffBands<'a> {
         let workers = rayon::current_num_threads() as u64;
         #[cfg(target_arch = "wasm32")]
         let workers = 1;
-        scratch_bound(self.p.lay.direct(), self.p.scratch_bytes as u64, self.p.band_rows, self.p.h, workers)
+        // A Zstandard strip or tile is unpacked whole, once in the decoder's history (which grows by
+        // doubling) and once out of it.
+        let unpacked = self.p.unpacked.as_ref().map_or(0, |u| (u.size() as u64).saturating_mul(3));
+        scratch_bound(self.p.lay.direct(), self.p.scratch_bytes as u64, self.p.band_rows, self.p.h, workers).saturating_add(scratch_bound(
+            false,
+            unpacked,
+            self.p.band_rows,
+            self.p.h,
+            workers,
+        ))
     }
 
     /// Decodes the image a group of bands at a time, in order, handing each group to `sink`
@@ -338,22 +348,29 @@ fn metadata(f: &File<'_>, dir: &Ifd, icc: &mut Option<Vec<u8>>) -> Metadata {
 /// The file seen with a few byte ranges replaced: the header's first-IFD offset (so the `tiff`
 /// decoder opens the chosen directory as its IFD0) and, for WhiteIsZero and palette images,
 /// the PhotometricInterpretation value (so the decoder hands over the stored samples and this
-/// module applies the interpretation itself). Reads past the end return no bytes.
-#[derive(Clone, Copy)]
+/// module applies the interpretation itself). Reads past the end return no bytes, or the strips and
+/// tiles in `unpacked`.
 pub(super) struct Patched<'a> {
     b: &'a [u8],
     patches: &'a [(u64, Vec<u8>)],
     pos: u64,
+    unpacked: Option<&'a Unpacked>,
+    current: Current,
 }
 
 impl Read for Patched<'_> {
     fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+        if let Some((unpacked, past)) = self.unpacked.zip(self.pos.checked_sub(self.b.len() as u64)) {
+            let n = unpacked.read(self.b, past, out, &mut self.current)?;
+            self.pos = self.pos.saturating_add(n as u64);
+            return Ok(n);
+        }
         let Some(src) = usize::try_from(self.pos).ok().and_then(|p| self.b.get(p..)) else { return Ok(0) };
         let n = out.len().min(src.len());
         let (Some(o), Some(s)) = (out.get_mut(..n), src.get(..n)) else { return Ok(0) };
         o.copy_from_slice(s);
         let end = self.pos.saturating_add(n as u64);
-        for (at, bytes) in self.patches {
+        for (at, bytes) in self.patches.iter().chain(self.unpacked.map(|u| u.patches.as_slice()).unwrap_or_default()) {
             let lo = (*at).max(self.pos);
             let hi = at.saturating_add(bytes.len() as u64).min(end);
             for i in lo..hi {
@@ -611,6 +628,8 @@ pub(super) struct Prepared {
     /// Rows per band: one strip, or one row of tiles.
     band_rows: usize,
     patches: Vec<(u64, Vec<u8>)>,
+    /// Zstandard strips or tiles, unpacked as they are read.
+    unpacked: Option<Unpacked>,
     tl: tiff::decoder::Limits,
     /// Lab samples: `Some(true)` for CIELab (a* and b* stored signed), `Some(false)` for ICCLab.
     lab: Option<bool>,
@@ -632,7 +651,10 @@ pub(super) struct Prepared {
 impl Prepared {
     /// A decoder over `b` (the file the directory was read from) that opens the directory.
     pub(super) fn open<'a>(&'a self, b: &'a [u8]) -> Result<Decoder<Patched<'a>>, CodecError> {
-        Decoder::new(Patched { b, patches: &self.patches, pos: 0 }).map(|d| d.with_limits(self.tl.clone())).map_err(map_err)
+        let unpacked = self.unpacked.as_ref();
+        Decoder::new(Patched { b, patches: &self.patches, pos: 0, unpacked, current: Current::default() })
+            .map(|d| d.with_limits(self.tl.clone()))
+            .map_err(map_err)
     }
 
     /// Output bytes of one full band.
@@ -724,6 +746,11 @@ fn prepare(f: &File<'_>, dir: &Ifd, limits: &Limits, whole: bool) -> Result<Prep
     let (cw, ch, expected) = check_chunk_tables(f, dir, (w, h), spp, planar, tiled)?;
     let (offsets_tag, counts_tag) = if tiled { (324, 325) } else { (273, 279) };
     let src = sample_src(format, bits)?;
+    let chunk_size = || {
+        let row = cw.checked_mul(if planar { 1 } else { spp })?.checked_mul(bits)?.div_ceil(8);
+        usize::try_from(row.checked_mul(ch)?).ok().filter(|&n| n <= limits.alloc_usize())
+    };
+    let unpacked = Unpacked::of(f, dir, (offsets_tag, counts_tag), chunk_size)?;
     // WhiteIsZero and palette images are handed to the `tiff` crate as BlackIsZero: it then
     // returns the stored samples, and the interpretation is applied here (for every depth and
     // with alpha, which the crate's own inversion does not cover).
@@ -758,10 +785,13 @@ fn prepare(f: &File<'_>, dir: &Ifd, limits: &Limits, whole: bool) -> Result<Prep
         let mut l = tiff::decoder::Limits::default();
         l.decoding_buffer_size = limits.alloc_usize();
         // Each compressed chunk must fit both the file and the allocation budget.
-        l.intermediate_buffer_size = f.b.len().max(1).min(limits.alloc_usize());
+        let stored = f.b.len().max(unpacked.as_ref().map_or(1, Unpacked::size));
+        l.intermediate_buffer_size = stored.min(limits.alloc_usize());
         l
     };
-    let mut dec = Decoder::new(Patched { b: f.b, patches: &patches, pos: 0 }).map(|d| d.with_limits(tl.clone())).map_err(map_err)?;
+    let mut dec = Decoder::new(Patched { b: f.b, patches: &patches, pos: 0, unpacked: unpacked.as_ref(), current: Current::default() })
+        .map(|d| d.with_limits(tl.clone()))
+        .map_err(map_err)?;
     if dec.dimensions().map_err(map_err)? != (w, h) || (dec.get_chunk_type() == ChunkType::Tile) != tiled {
         return Err(err("inconsistent image directory"));
     }
@@ -829,6 +859,8 @@ fn prepare(f: &File<'_>, dir: &Ifd, limits: &Limits, whole: bool) -> Result<Prep
     let ratio: u64 = match compression {
         1 => 4,
         32773 => 130,
+        // A block of 128 KiB of one value takes four bytes.
+        ZSTD => 32_768,
         4 => cw.clamp(4096, 65_535),
         _ => 4096,
     };
@@ -911,6 +943,7 @@ fn prepare(f: &File<'_>, dir: &Ifd, limits: &Limits, whole: bool) -> Result<Prep
         lay,
         band_rows: ch.min(hu),
         patches,
+        unpacked,
         tl,
         lab: lab.then_some(photometric == 8),
         ycbcr: ycbcr.then(|| YCbCr::of(f, dir, compression, if out == SampleType::U16 { 65535.0 } else { 255.0 })),
