@@ -635,6 +635,13 @@ const WORD_COMPAT: &[(&str, bool)] = &[
     ("MsWordCompMinLineHeightByFly", false),
 ];
 
+/// The switches of [`WORD_COMPAT`] that LibreOffice sets the other way for a file of Word 2010 and
+/// before (compatibility mode under 15, observed). Among other things, a line with a picture in it
+/// takes its line spacing from the picture's height too, and a justified line isn't squeezed to
+/// take one more word.
+const OLD_WORD_COMPAT: &[(&str, bool)] =
+    &[("MsWordCompMinLineHeightByFly", true), ("TabOverMargin", true), ("AddFrameOffsets", true), ("JustifyLinesWithShrinking", false)];
+
 /// `settings.xml` (ODF 1.3 §3.10) for `doc`: an ODT's own, kept from opening it, or LibreOffice's
 /// switches for Word's layout. Either way tab stops are measured from the margin, as WordCraft
 /// writes them (LibreOffice's own default measures them from the paragraph's indent).
@@ -668,7 +675,9 @@ fn settings_xml(doc: &Document) -> String {
     // defaults have it); and what WordCraft's layout of this document needs.
     let mut all: Vec<(&str, bool)> = LO_DEFAULTS.to_vec();
     let word = if doc.settings.odf.is_none() { WORD_COMPAT } else { &[] };
-    for (name, on) in word.iter().copied().chain(ours) {
+    let old = doc.settings.odf.is_none() && doc.settings.effective_compat_mode() < craft_wordmodel::COMPAT_MODE_CURRENT;
+    let old = if old { OLD_WORD_COMPAT } else { &[] };
+    for (name, on) in word.iter().chain(old).copied().chain(ours) {
         match all.iter_mut().find(|(n, _)| *n == name) {
             Some(slot) => slot.1 = on,
             None => all.push((name, on)),

@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-odf: files of Word 2010 and before keep their line breaks and picture spacing in ODT
+- LibreOffice breaks the justified lines of such a document, saved as ODT, where it does in the Word
+  file, and gives a line with a picture in it the same height.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
