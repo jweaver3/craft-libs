@@ -509,7 +509,7 @@ fn rich_inlines(doc: &Document, o: &InlineObject, f: &Fmt, opts: FlowOpts, links
         InlineObject::FieldEnd if opts.fields => vec![Inline::FieldEnd],
         // Where a bookmark ends, so it covers its text (Word's `_GoBack` is the last edit's spot).
         InlineObject::BookmarkEnd { name } if opts.fields && name != "_GoBack" => vec![Inline::AnchorEnd(name.clone())],
-        InlineObject::Field { instr, result, locked, .. } if opts.fields => {
+        InlineObject::Field { instr, result, locked, .. } if opts.fields && form_choice(o).is_none() => {
             vec![Inline::Field { instr: instr.clone(), result: result.clone(), fmt: f.clone(), locked: *locked }]
         }
         _ => return None,
@@ -689,11 +689,23 @@ fn direct_spacing(p: &craft_wordmodel::props::ParaProps) -> Spacing {
 
 /// A document paragraph as flow paragraphs: a page break character inside the text ends the
 /// paragraph, and the text after it starts a new one that carries `page_break`.
-/// An object's text in the flow: ASK and SET show nothing, whatever result they hold.
-fn shown_text(o: &InlineObject) -> &str {
+/// An object's text in the flow: ASK and SET show nothing, whatever result they hold, and a form's
+/// check box or drop-down shows its choice.
+fn shown_text(o: &InlineObject) -> std::borrow::Cow<'_, str> {
     match o {
-        InlineObject::Field { instr, .. } if super::shows_nothing(instr) => "",
-        o => o.plain_text(),
+        InlineObject::Field { instr, .. } if super::shows_nothing(instr) => "".into(),
+        o => form_choice(o).map_or_else(|| o.plain_text().into(), Into::into),
+    }
+}
+
+/// What a legacy form's check box or drop-down shows: a box, crossed when it is checked, or the
+/// chosen entry. Word keeps these in the field's definition and leaves its result empty.
+fn form_choice(o: &InlineObject) -> Option<String> {
+    use craft_wordmodel::control::{CHECKED, UNCHECKED};
+    use craft_wordmodel::legacy_form::LegacyForm;
+    match o.legacy_form()? {
+        LegacyForm::CheckBox { checked, .. } => Some(if checked { CHECKED } else { UNCHECKED }.into()),
+        form => form.shown_text().map(Into::into),
     }
 }
 
@@ -884,7 +896,7 @@ fn flow_paras_in(doc: &Document, p: &Paragraph, opts: FlowOpts, links: &mut Draw
                     out.inlines.push(Inline::Anchor(name.clone()));
                 }
                 Some(o @ (InlineObject::ControlStart { .. } | InlineObject::ControlEnd)) if control.object(o, opts, &mut buf, &mut out, &f) => {}
-                Some(o) => buf.push_str(shown_text(o)),
+                Some(o) => buf.push_str(&shown_text(o)),
                 None => {}
             }
             raise_drawings(&mut out.inlines, from, props.position.filter(|_| opts.paras));

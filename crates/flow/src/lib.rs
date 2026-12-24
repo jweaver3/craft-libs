@@ -84,6 +84,40 @@ mod tests {
         assert!(kept);
     }
 
+    /// A legacy form's check box or drop-down shows its choice in every export: Word keeps it in the
+    /// field's definition, with an empty result.
+    #[test]
+    fn form_choices_export_as_text() {
+        let check = |state: &str| ("FORMCHECKBOX", format!("<w:ffData><w:checkBox><w:sizeAuto/>{state}</w:checkBox></w:ffData>"));
+        let list = r#"<w:ffData><w:ddList><w:result w:val="1"/><w:listEntry w:val="Tea"/><w:listEntry w:val="Coffee"/></w:ddList></w:ffData>"#;
+        for ((instr, form), shown) in
+            [(check("<w:checked/>"), "\u{2612}"), (check(r#"<w:default w:val="0"/>"#), "\u{2610}"), (("FORMDROPDOWN", list.to_string()), "Coffee")]
+        {
+            let mut doc = craft_wordmodel::Document::from_text("Answer: .");
+            let p = doc.para_mut(craft_wordmodel::StoryRef::Body, &craft_wordmodel::Path::top(0)).unwrap();
+            let field = craft_wordmodel::para::InlineObject::Field {
+                instr: instr.into(),
+                result: String::new(),
+                locked: false,
+                dirty: false,
+                code: false,
+                form,
+            };
+            p.insert_object(8, field, &Default::default()).unwrap();
+            for fields in [false, true] {
+                let flow = from_doc_with(&doc, FlowOpts { fields, ..Default::default() });
+                let text: String = flow
+                    .blocks
+                    .iter()
+                    .filter_map(|b| if let FBlock::Para(p) = b { Some(&p.inlines) } else { None })
+                    .flatten()
+                    .map(|i| if let Inline::Text(text, _) = i { text.as_str() } else { "" })
+                    .collect();
+                assert_eq!(text, format!("Answer: {shown}."), "{instr}, fields {fields}");
+            }
+        }
+    }
+
     /// The default look's header row is an option of the table style: a table with no style (or a
     /// style the document doesn't have) has an ordinary first row, so RTF doesn't bold it or
     /// repeat it on each page, and HTML doesn't make it `th`. Repeat as header row still does.
