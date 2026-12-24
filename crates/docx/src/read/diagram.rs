@@ -444,8 +444,15 @@ fn text(sp: &El, xf: Xf, b: [f64; 4], theme: &[Rgb], filled: bool, fit: f32, out
         if text.is_empty() {
             continue;
         }
-        let run = p.children("a:r").find(|r| r.child("a:t").is_some());
-        let rpr = run.and_then(|r| r.child("a:rPr"));
+        // A line has one look: that of the run with most of its text (the first of equals).
+        let mut run = None;
+        for r in p.children("a:r") {
+            let len = r.child("a:t").map_or(0, |t| t.text().trim().chars().count());
+            if run.is_none_or(|(_, most)| len > most) {
+                run = Some((r, len));
+            }
+        }
+        let rpr = run.and_then(|(r, _)| r.child("a:rPr"));
         // The file's size (18 pt when unset), reduced by the autofit and scaled with the drawing.
         let base = rpr.and_then(|r| r.attr("sz")).and_then(int).map_or(18.0, |v| (v as f32 / 100.0).clamp(1.0, 400.0));
         let size = base * scale * fit;
@@ -684,6 +691,26 @@ mod tests {
         assert_eq!(sizes(items(body, 100.0, 100.0)), [("Big".to_string(), 10.0), ("Small".to_string(), 9.0)]);
         // In a 50 pt frame the whole drawing is at half size, so its text is too.
         assert_eq!(sizes(items(body, 50.0, 50.0)), [("Big".to_string(), 5.0), ("Small".to_string(), 4.5)]);
+    }
+
+    /// A big number before a title doesn't set the title in its own size and colour.
+    #[test]
+    fn a_line_looks_as_most_of_its_text_does() {
+        let run = |sz: u32, color: &str, text: &str| {
+            format!(r#"<a:r><a:rPr sz="{sz}"><a:solidFill><a:srgbClr val="{color}"/></a:solidFill></a:rPr><a:t>{text}</a:t></a:r>"#)
+        };
+        let look = |runs: String| {
+            let body = format!(
+                r#"<dsp:sp><dsp:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="2540000" cy="1270000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></dsp:spPr><dsp:txBody><a:bodyPr/><a:p>{runs}</a:p></dsp:txBody></dsp:sp>"#
+            );
+            items(&body, 200.0, 100.0)
+                .into_iter()
+                .find_map(|i| if let GraphicItem::Text { size, color, .. } = i { Some((size, color)) } else { None })
+                .expect("a line of text")
+        };
+        let (number, title) = (run(4000, "00FF00", "2"), run(2400, "FF0000", "  Manage"));
+        assert_eq!(look(format!("{number}{title}")), look(title.clone()));
+        assert_eq!(look(format!("{title}{number}")), look(title));
     }
 
     #[test]
