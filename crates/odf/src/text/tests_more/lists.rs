@@ -168,6 +168,54 @@ fn list_level_positions_are_read_and_written() {
 }
 
 #[test]
+fn list_level_positions_given_by_the_labels_width_are_read() {
+    // The first way ODF had (`label-width-and-position`, the default mode): the label's
+    // place and width, the text after it.
+    let level = |properties: &str| {
+        let styles = format!(
+            r#"<text:list-style style:name="W"><text:list-level-style-number text:level="1" style:num-format="1"><style:list-level-properties {properties}/></text:list-level-style-number></text:list-style>"#
+        );
+        let d = doc(&styles, &list("W", &["one"], ""));
+        let n = d.body[0].as_para().unwrap().props.numbering.unwrap();
+        let l = d.numbering.level(n.num, n.level).unwrap();
+        (l.indent, l.hanging)
+    };
+    assert_eq!(level(r#"text:min-label-width="0.25in""#), (18.0, 18.0));
+    let place = r#"text:space-before="0.5in" text:min-label-width="0.25in" text:min-label-distance="0.1in""#;
+    assert_eq!(level(place), (54.0, 18.0));
+    // Numbers aligned at the end stop that distance before the text.
+    assert_eq!(level(&format!(r#"{place} fo:text-align="end""#)), (54.0, 7.2));
+    // The other mode has its own properties, and a level that says nothing keeps the default.
+    let unsaid = level("");
+    assert_eq!(level(&format!(r#"{place} text:list-level-position-and-space-mode="label-alignment""#)), unsaid);
+}
+
+#[test]
+fn a_paragraphs_margin_adds_to_a_list_placed_by_its_labels() {
+    let open = |mode: &str, margin: &str| {
+        let styles = format!(
+            r#"<style:style style:name="P" style:family="paragraph"><style:paragraph-properties {margin}/></style:style><text:list-style style:name="W"><text:list-level-style-number text:level="1" style:num-format="1"><style:list-level-properties text:space-before="0.25in" text:min-label-width="0.25in" {mode}/></text:list-level-style-number></text:list-style>"#
+        );
+        let item = r#"<text:list text:style-name="W"><text:list-item><text:p text:style-name="P">one</text:p><text:p text:style-name="P">more</text:p></text:list-item></text:list>"#;
+        let d = doc(&styles, item);
+        // Where the text starts, and the first line from there: the paragraph's own, or its list's.
+        [0, 1].map(|i| {
+            let p = &d.body[i].as_para().unwrap().props;
+            let level = p.numbering.and_then(|n| d.numbering.level(n.num, n.level));
+            (p.indent_left.or(level.map(|l| l.indent)), p.indent_first.or(level.map(|l| -l.hanging)))
+        })
+    };
+    let list = open("", "");
+    assert_eq!(list, [(Some(36.0), Some(-18.0)), (Some(36.0), Some(0.0))]);
+    // OpenOffice states a margin of 0 in every list paragraph of a file that was a Word one.
+    assert_eq!(open("", r#"fo:margin-left="0in" fo:text-indent="0in""#), list);
+    assert_eq!(open("", r#"fo:margin-left="0.5in""#), [(Some(72.0), Some(-18.0)), (Some(72.0), Some(0.0))]);
+    // In the other mode the paragraph's margin goes before the list's.
+    let other = open(r#"text:list-level-position-and-space-mode="label-alignment""#, r#"fo:margin-left="0in""#);
+    assert_eq!(other.map(|p| p.0), [Some(0.0); 2]);
+}
+
+#[test]
 fn a_list_items_further_paragraphs_are_paragraphs_with_no_number() {
     // LibreOffice writes an unnumbered entry as an item's second paragraph. It was joined to the
     // first by a line break, losing its paragraph, and so the first's markup too.

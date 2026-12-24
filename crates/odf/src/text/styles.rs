@@ -479,6 +479,8 @@ pub(super) struct ParaLook {
     /// The paragraph's left indent over its whole style chain, points: where tab stops are
     /// measured from when they are measured from the indent.
     pub(super) tab_origin: f32,
+    /// The first line's indent the paragraph ends up with, from there.
+    pub(super) first_line: f32,
 }
 
 /// Where a custom style's formatting comes from besides its own ([`NamedStyle::parent`]).
@@ -1050,6 +1052,9 @@ pub(super) struct ListLevel {
     pub(super) ordered: bool,
     pub(super) label: Option<model::Label>,
     pub(super) start: u32,
+    /// The level's place is that of its label (`label-width-and-position`, not `label-alignment`):
+    /// a paragraph's own indents add to it.
+    pub(super) label_placed: bool,
 }
 
 /// ODF number format (`style:num-format`, ODF 1.3 §19.500) → WordCraft's; an empty format shows
@@ -1065,11 +1070,14 @@ pub(super) fn num_format(f: &str) -> NumFormat {
     }
 }
 
-/// A level's `style:list-level-properties` (its label's alignment, `fo:text-align`) or
-/// `style:list-level-label-alignment` (its indent, `fo:margin-left`, and the label's hanging,
-/// `fo:text-indent`), ODF 1.3 §17.19–17.20, into `slot`'s label.
+/// A level's `style:list-level-properties` (its label's alignment, `fo:text-align`, and, unless
+/// it is in label-alignment mode, the label's place, `text:space-before`, and width,
+/// `text:min-label-width`, which the text follows) or `style:list-level-label-alignment` (its
+/// indent, `fo:margin-left`, and the label's hanging, `fo:text-indent`), ODF 1.3 §17.19–17.20,
+/// into `slot`'s label.
 fn level_position(slot: &mut ListLevel, local: &str, a: &Attrs) {
     let Some(label) = slot.label.as_mut() else { return };
+    let len = |k: &str| get(a, k).and_then(length).filter(|v| v.is_finite());
     if local == "list-level-properties" {
         label.align = match get(a, "fo:text-align").map(str::trim) {
             Some("end" | "right") => Some(Align::Right),
@@ -1077,9 +1085,22 @@ fn level_position(slot: &mut ListLevel, local: &str, a: &Attrs) {
             Some("start" | "left") => Some(Align::Left),
             _ => label.align,
         };
+        let (before, width) = (len("text:space-before"), len("text:min-label-width"));
+        if (before.is_some() || width.is_some()) && get(a, "text:list-level-position-and-space-mode").is_none_or(|m| m.trim() != "label-alignment") {
+            let width = width.unwrap_or(0.0).clamp(0.0, MAX_LEN);
+            // The model aligns a label at the point it hangs to, here it is aligned in its width:
+            // one at the end stops before the text, by at least a point so that a tab fits.
+            let hanging = match label.align {
+                Some(Align::Right) => len("text:min-label-distance").unwrap_or(0.0).max(1.0).min(width),
+                Some(Align::Center) => width / 2.0,
+                _ => width,
+            };
+            label.indent = model::Label::twips((before.unwrap_or(0.0) + width).clamp(-MAX_LEN, MAX_LEN));
+            label.hanging = model::Label::twips(hanging);
+            slot.label_placed = true;
+        }
         return;
     }
-    let len = |k: &str| get(a, k).and_then(length).filter(|v| v.is_finite());
     if let Some(m) = len("fo:margin-left") {
         label.indent = model::Label::twips(m.clamp(-MAX_LEN, MAX_LEN));
         label.hanging = model::Label::twips((-len("fo:text-indent").unwrap_or(0.0)).clamp(-MAX_LEN, MAX_LEN));
@@ -1104,12 +1125,12 @@ fn list_level(local: &str, a: &Attrs) -> ListLevel {
                 hanging: None,
                 align: None,
             };
-            ListLevel { ordered, label: ordered.then_some(label), start }
+            ListLevel { ordered, label: ordered.then_some(label), start, label_placed: false }
         }
         _ => {
             // A picture bullet shows as the default bullet.
             let bullet = get(a, "text:bullet-char").and_then(|b| b.chars().find(|c| !c.is_control() && !c.is_whitespace()));
-            ListLevel { ordered: false, label: Some(model::Label::bulleted(bullet)), start: 1 }
+            ListLevel { ordered: false, label: Some(model::Label::bulleted(bullet)), start: 1, label_placed: false }
         }
     }
 }
@@ -1890,7 +1911,8 @@ impl Styles {
         let hyphenate = chain.iter().find_map(|(_, s)| s.hyphenate);
         // Where LibreOffice measures the tab stops from: the indent the paragraph ends up with,
         // whichever style in the chain gives it.
-        let tab_origin = chain.iter().find_map(|(_, s)| s.spacing.left).filter(|v| v.is_finite()).unwrap_or(0.0);
+        let indent = |of: fn(&Spacing) -> Option<f32>| chain.iter().find_map(|(_, s)| of(&s.spacing)).filter(|v| v.is_finite()).unwrap_or(0.0);
+        let (tab_origin, first_line) = (indent(|s| s.left), indent(|s| s.first));
         ParaLook {
             kind,
             align,
@@ -1908,6 +1930,7 @@ impl Styles {
             contextual,
             rtl,
             tab_origin,
+            first_line,
             drop_cap,
             keep_lines,
             widow_control,
