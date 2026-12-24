@@ -193,6 +193,27 @@ fn what_a_covered_cell_holds_stays_out_of_the_document() {
     assert_eq!(t.rows[0].cells[0].props.span, 2);
 }
 
+/// ODF covers the rows a merged cell takes by empty cells; in Word's files each row's part of it
+/// has edges of its own.
+#[test]
+fn a_cell_merged_across_rows_keeps_its_edges_in_each() {
+    let content = format!(
+        r##"<office:document-content {NS_T}><office:automatic-styles><style:style style:name="M" style:family="table-cell"><style:table-cell-properties fo:border="2pt solid #0000ff" fo:background-color="#ffff00"/></style:style></office:automatic-styles><office:body><office:text><table:table><table:table-column table:number-columns-repeated="2"/><table:table-row><table:table-cell table:style-name="M" table:number-rows-spanned="3"><text:p>big</text:p></table:table-cell><table:table-cell/></table:table-row>{}<table:table-row><table:table-cell/><table:table-cell/></table:table-row></table:table></office:text></office:body></office:document-content>"##,
+        "<table:table-row><table:covered-table-cell/><table:table-cell/></table:table-row>".repeat(2)
+    );
+    let d = import(&package(&content, None)).unwrap();
+    let Block::Table(t) = &*d.body[0] else { panic!() };
+    let blue = |b: Option<Border>| b.is_some_and(|b| b.is_visible() && b.color == Some(Rgb(0, 0, 255)));
+    let first: Vec<_> = t.rows.iter().map(|r| &r.cells[0].props).collect();
+    for c in &first[..3] {
+        let b = c.borders.unwrap_or_default();
+        assert!(blue(b.left) && blue(b.right) && c.shading == Some(Rgb(255, 255, 0)), "{c:?}");
+    }
+    let last = first[2].borders.unwrap();
+    assert!(blue(last.bottom) && !blue(last.top), "{last:?}");
+    assert_eq!(first[3].shading, None);
+}
+
 /// The cells of `d`'s first table, to change before saving.
 fn edit_cells(d: &mut Document, f: impl Fn(&mut [Vec<craft_wordmodel::table::Cell>])) {
     for b in d.body.iter_mut() {

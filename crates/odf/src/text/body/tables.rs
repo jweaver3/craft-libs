@@ -1,6 +1,7 @@
 //! Tables being read (ODF 1.3 §9.1): rows, cells and their shared edges.
 
 use super::{Borders, Cell, FTable};
+use craft_wordmodel::props::{Border, BorderStyle};
 
 /// Swaps a cell's left and right padding and borders: between the page's sides (as ODF gives
 /// them) and a right-to-left table's own, where left is the side its text starts on.
@@ -74,6 +75,48 @@ pub(in crate::text) fn share_edges(rows: &mut [Vec<Cell>]) {
                 }
             }
         }
+    }
+}
+
+/// Gives the covered cells below a cell that spans rows its outer edges and its shading: ODF's say
+/// nothing (§9.1.5), where in Word's files the part of a merged cell in each row has its own.
+fn edge_covered(rows: &mut [Vec<Cell>]) {
+    /// A cell spanning rows: how many more it covers, its columns, borders and shading.
+    struct Over {
+        rows: u32,
+        span: usize,
+        borders: Option<Borders>,
+        shading: Option<craft_wordmodel::props::Rgb>,
+    }
+    let none = Some(Border { style: BorderStyle::None, width: 0.0, color: None, space: 0.0 });
+    // By the grid column it starts at.
+    let mut open: std::collections::BTreeMap<usize, Over> = std::collections::BTreeMap::new();
+    for row in rows {
+        let mut new = Vec::new();
+        let mut g = 0usize;
+        for c in row {
+            let span = c.colspan.max(1) as usize;
+            if !c.covered {
+                if c.rowspan > 1 {
+                    new.push((g, Over { rows: c.rowspan, span, borders: c.borders, shading: c.shading }));
+                }
+            } else if let Some((start, o)) = open.range(..=g).next_back().filter(|(start, o)| g < *start + o.span) {
+                c.shading = c.shading.or(o.shading);
+                c.borders = c.borders.or(o.borders.map(|b| Borders {
+                    top: none,
+                    left: if g == *start { b.left } else { none },
+                    bottom: if o.rows == 1 { b.bottom } else { none },
+                    right: if g + span >= *start + o.span { b.right } else { none },
+                    ..b
+                }));
+            }
+            g += span;
+        }
+        open.extend(new);
+        open.retain(|_, o| {
+            o.rows -= 1;
+            o.rows > 0
+        });
     }
 }
 
@@ -156,6 +199,7 @@ impl TableB {
         if self.extra.rtl {
             rows.iter_mut().flatten().for_each(mirror_sides);
         }
+        edge_covered(&mut rows);
         share_edges(&mut rows);
         // A table whose cells all say "no line" draws none.
         let stated = rows.iter().flatten().filter(|c| !c.covered).all(|c| c.borders.is_some());
