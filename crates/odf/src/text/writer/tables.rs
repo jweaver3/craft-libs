@@ -167,8 +167,11 @@ impl Writer {
         } else {
             vec![468.0 / cols as f32; cols]
         };
+        // One that says nothing of its width but its columns' is as wide as they are.
+        let narrow = widths == t.widths && widths.iter().sum::<f32>() + 1.0 < self.table_room;
+        let look = |x: &model::TableExtra| (x.align, x.width_pct.filter(|p| *p < 100.0), narrow && x.width_pct.is_none());
+        self.table_looks.push(t.extra.as_deref().map(look).unwrap_or_default());
         self.tables.push(widths);
-        self.table_looks.push(t.extra.as_ref().map(|x| (x.align, x.width_pct.filter(|p| *p < 100.0))).unwrap_or_default());
         // Its first paragraph starting a page: the table does (§20.191).
         let first = t.rows.first().and_then(|r| r.first()).and_then(|c| c.blocks.first());
         self.table_spaces.push(t.extra.as_ref().map(|x| x.space).unwrap_or_default());
@@ -260,7 +263,10 @@ impl Writer {
                     out.push_str("<text:p text:style-name=\"Standard\"/>");
                 }
                 // With the sections kept around its blocks, closed in it.
+                let cell = t.widths.iter().skip(g - span).take(span).sum();
+                let room = std::mem::replace(&mut self.table_room, cell);
                 self.story_blocks(&c.blocks, out, depth + 1);
+                self.table_room = room;
                 self.close_ins(out);
                 out.push_str("</table:table-cell>");
                 for _ in 1..span {

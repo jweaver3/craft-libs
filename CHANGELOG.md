@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-odf: a narrow table keeps its width in ODT
+
+- A table that is as wide as its columns and names no alignment, as most Word tables, is saved with that width. It was stretched to fill the page.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

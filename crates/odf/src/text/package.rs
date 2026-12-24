@@ -1131,6 +1131,7 @@ fn export_as(doc: &Document, mime: &str) -> Result<Vec<u8>, String> {
     let kept = doc.kept.of("odt");
     let mut w = if kept.is_some() { Writer::with_prefix(KEPT_PREFIX) } else { Writer::default() };
     w.stacking = super::frames::stacking(doc)?;
+    w.table_room = doc.sections().iter().map(|(_, s)| s.text_width()).fold(f32::MAX, f32::min);
     w.note_numbers = Some([false, true].map(|endnote| {
         let o = doc.note_options(&doc.last_section, endnote);
         (o.num_fmt, o.num_start)
@@ -1267,6 +1268,7 @@ fn export_as(doc: &Document, mime: &str) -> Result<Vec<u8>, String> {
     hw.reserved = std::sync::Arc::clone(&w.reserved);
     hw.read_names = std::sync::Arc::clone(&w.read_names);
     hw.stacking = w.stacking;
+    hw.table_room = w.table_room;
     hw.accents = accents;
     hw.variables.clone_from(&w.variables);
     let parts: Vec<PageParts> = pages.iter().map(|(_, sec)| page_parts(doc, sec, &mut hw)).collect();
