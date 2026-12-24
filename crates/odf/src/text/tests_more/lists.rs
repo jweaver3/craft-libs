@@ -74,6 +74,28 @@ fn separate_lists_stay_separate_with_their_formats() {
 }
 
 #[test]
+fn list_items_keep_the_space_between_them() {
+    // The items get the List Paragraph style, which has no space between them.
+    let item = |style: &str| format!(r#"<text:list-item><text:p text:style-name="{style}">x</text:p></text:list-item>"#);
+    let open = |defaults: &str, style: &str| {
+        let styles = format!(
+            r#"<office:document-styles {NS_T}><office:styles><style:default-style style:family="paragraph"><style:paragraph-properties {defaults}/></style:default-style><style:style style:name="Standard" style:family="paragraph"/></office:styles></office:document-styles>"#
+        );
+        let content = format!(
+            r#"<office:document-content {NS_T}><office:automatic-styles><style:style style:name="Own" style:family="paragraph" style:parent-style-name="Standard"><style:paragraph-properties fo:margin-bottom="12pt"/></style:style><style:style style:name="Told" style:family="paragraph" style:parent-style-name="Standard"><style:paragraph-properties fo:margin-bottom="12pt" style:contextual-spacing="true"/></style:style></office:automatic-styles><office:body><office:text><text:list>{0}{0}</text:list></office:text></office:body></office:document-content>"#,
+            item(style)
+        );
+        let d = import(&package(&content, Some(&styles))).unwrap();
+        let p = d.styles.resolve_para(&d.body[0].as_para().unwrap().props);
+        (p.space_after, p.contextual_spacing)
+    };
+    assert_eq!(open("", "Own"), (12.0, false));
+    assert_eq!(open(r#"fo:margin-bottom="8pt""#, "Standard"), (8.0, false));
+    // Without it where the file says so.
+    assert_eq!(open("", "Told"), (12.0, true));
+}
+
+#[test]
 fn a_list_can_continue_another() {
     let body = [
         list("N1", &["One", "Two"], r#"xml:id="first""#),
