@@ -39,6 +39,28 @@ fn a_paragraph_anchored_frame_floats_with_text_around_it() {
     assert!((f.dist - 7.2).abs() < 0.01 && (f.dist_top - 3.6).abs() < 0.01, "{f:?}");
 }
 
+/// ODF aligns a frame with its margins, a document the frame itself: a margin on the side the frame
+/// is aligned to would move it off the edge.
+#[test]
+fn an_aligned_picture_stays_at_the_edge() {
+    let margins = |h: Option<FloatAlign>, v: Option<FloatAlign>| {
+        let mut d = open("", r#"text:anchor-type="paragraph""#);
+        let craft_wordmodel::Block::Para(p) = std::sync::Arc::make_mut(&mut d.body[0]) else { panic!("a paragraph") };
+        let f = p.objects[0].float_mut().unwrap();
+        (f.wrap, f.h_align, f.v_align, f.dist, f.dist_top, f.dist_bottom) = (Wrap::Square, h, v, 9.0, 4.0, 5.0);
+        let saved = crate::text::tests::export_model(&d).unwrap();
+        let back = float(&import(&saved).unwrap());
+        // The text keeps its distance on the sides it can be on.
+        assert_eq!((back.h_align, back.v_align, back.dist), (h, v, 9.0));
+        let content = crate::text::tests::content_of(&saved);
+        ["left", "right", "top", "bottom"].map(|side| !content.contains(&format!("fo:margin-{side}=\"0pt\"")))
+    };
+    let (start, center, end) = (Some(FloatAlign::Start), Some(FloatAlign::Center), Some(FloatAlign::End));
+    assert_eq!(margins(start, end), [false, true, true, false]);
+    assert_eq!(margins(end, start), [true, false, false, true]);
+    assert_eq!(margins(center, None), [true; 4]);
+}
+
 #[test]
 fn wrap_modes_and_offsets() {
     let f = float(&open(
