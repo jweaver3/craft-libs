@@ -444,6 +444,34 @@ fn number_headings(doc: &mut Document, levels: &[super::styles::ListLevel]) {
             p.props.numbering = Some(own.unwrap_or(NumRef { num: 0, level: 0 }));
         }
     });
+    link_levels(doc, aid);
+}
+
+/// Link each level of the headings' list `list` to the style that gives it to the text's
+/// paragraphs: a custom one (`style:default-outline-level`), when no paragraph takes the level
+/// from its heading style. A Word file has room for one style a level, and readers number the
+/// paragraphs of that one.
+fn link_levels(doc: &mut Document, list: u32) {
+    let mut used: [Vec<String>; 9] = Default::default();
+    each_body_para(&mut doc.body, 0, &mut |p| {
+        let Some(id) = p.props.style.as_ref().filter(|_| p.props.numbering.is_none()) else { return };
+        // The style that states the number: the paragraph's own, or one that it is based on.
+        let chain = doc.styles.chain(id);
+        let Some(st) = chain.iter().rev().find(|st| st.para.numbering.is_some()) else { return };
+        if let Some(styles) = st.para.outline_level.and_then(|l| used.get_mut(usize::from(l)))
+            && !styles.contains(&st.id)
+        {
+            styles.push(st.id.clone());
+        }
+    });
+    let Some(list) = Arc::make_mut(&mut doc.numbering).abstracts.iter_mut().find(|a| a.id == list) else { return };
+    for (level, styles) in list.levels.iter_mut().zip(used) {
+        if let Some(first) = styles.first()
+            && !level.style.as_ref().is_some_and(|heading| styles.contains(heading))
+        {
+            level.style = Some(first.clone());
+        }
+    }
 }
 
 /// Each paragraph of `blocks`, those in tables too (to 16 levels deep).
