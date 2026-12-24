@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-timeline: read ALE files with the heading on one line
+
+- `ale::parse` reads a heading whose names and values all stand on one line, as some dailies software writes it. The frame rate was lost before, so `row_range` gave no clip a range.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
