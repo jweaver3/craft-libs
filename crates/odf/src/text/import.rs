@@ -455,11 +455,13 @@ fn link_levels(doc: &mut Document, list: u32) {
     let mut used: [Vec<String>; 9] = Default::default();
     each_body_para(&mut doc.body, 0, &mut |p| {
         let Some(id) = p.props.style.as_ref().filter(|_| p.props.numbering.is_none()) else { return };
-        let level = doc.styles.get(id).and_then(|st| st.para.outline_level.filter(|_| st.para.numbering.is_some()));
-        if let Some(styles) = level.and_then(|l| used.get_mut(usize::from(l)))
-            && !styles.contains(id)
+        // The style that states the number: the paragraph's own, or one that it is based on.
+        let chain = doc.styles.chain(id);
+        let Some(st) = chain.iter().rev().find(|st| st.para.numbering.is_some()) else { return };
+        if let Some(styles) = st.para.outline_level.and_then(|l| used.get_mut(usize::from(l)))
+            && !styles.contains(&st.id)
         {
-            styles.push(id.clone());
+            styles.push(st.id.clone());
         }
     });
     let Some(list) = Arc::make_mut(&mut doc.numbering).abstracts.iter_mut().find(|a| a.id == list) else { return };

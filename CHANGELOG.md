@@ -6,7 +6,7 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ### craft-odf: chapters in a heading style of their own keep their numbers in a DOCX
 
-- When an ODT file's chapters use a custom style with an outline level, the level of the headings' list is linked to that style, not to Heading 1. Without the link, the chapters had no number in the saved DOCX, and sections were counted from the wrong chapter.
+- When an ODT file's chapters use a custom style with an outline level, the level of the headings' list is linked to that style, not to Heading 1. Without the link, the chapters had no number in the saved DOCX, and sections were counted from the wrong chapter. A level whose heading style is used only through styles based on it stays linked to the heading style.
 
 ### craft-pathops: a point inside a thin curved wall
 

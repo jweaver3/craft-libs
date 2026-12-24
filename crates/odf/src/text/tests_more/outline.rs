@@ -259,6 +259,13 @@ fn a_level_is_linked_to_the_style_the_file_gives_it() {
     // Where Heading 1 is used at the level too, the level stays its own.
     let (link, _) = linked(&format!("{chapter}{}", heading(1)));
     assert_eq!(link.as_deref(), Some("Heading1"));
+    // Also when it is used only through a style based on it.
+    let styles = format!(
+        r#"{HEAD}<style:style style:name="Heading_20_1" style:display-name="Heading 1" style:family="paragraph" style:default-outline-level="1"/><style:style style:name="Term" style:family="paragraph" style:parent-style-name="Heading_20_1"/>{NUMBERED}"#
+    );
+    let d = in_custom_style(&styles, &format!(r#"{chapter}<text:h text:style-name="Term" text:outline-level="1">Term</text:h>"#));
+    let number = d.styles.resolve_para(&d.body[1].as_para().unwrap().props).numbering.unwrap();
+    assert_eq!(d.numbering.level(number.num, number.level).unwrap().style.as_deref(), Some("Heading1"));
 }
 
 #[test]
