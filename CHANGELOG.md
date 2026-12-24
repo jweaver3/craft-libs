@@ -4,6 +4,11 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-odf, craft-flow: text in the middle or at the bottom of a shape stays there in ODT files
+
+- Word's Align Text of a text box or shape (Top, Middle, Bottom) is written to ODT files and read from them (`draw:textarea-vertical-align`). Before, the text moved to the top.
+- craft-flow: `BoxLook::anchor`.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

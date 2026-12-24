@@ -2,6 +2,7 @@
 //! each is anchored and placed, how it looks, and its content.
 
 use super::{FBlock, Inline, Rgb, Writer, mime_of, model, pt, x};
+use craft_wordmodel::props::VAlign;
 
 /// A text box frame's graphic properties for `look`: its line (§20.183 `fo:border`), padding
 /// (§20.210 `fo:padding-*`) and fill, both ways (LibreOffice reads `draw:fill`, and fills a
@@ -29,7 +30,18 @@ pub(in crate::text) fn box_look_attrs(look: &model::BoxLook, defs: &mut crate::t
         craft_wordmodel::props::TextVert::VertLeftToRight => " style:writing-mode=\"tb-lr\"",
         _ => "",
     });
+    a.push_str(text_valign_attr(look));
     a
+}
+
+/// Where the text of a box or shape sits between its top and bottom
+/// (`draw:textarea-vertical-align`); the top is where it is without the attribute.
+fn text_valign_attr(look: &model::BoxLook) -> &'static str {
+    match look.anchor {
+        VAlign::Top => "",
+        VAlign::Center => " draw:textarea-vertical-align=\"middle\"",
+        VAlign::Bottom => " draw:textarea-vertical-align=\"bottom\"",
+    }
 }
 
 /// The graphic properties of fill `fill` (§20.118 `draw:fill`, §20.119 `draw:fill-color`,
@@ -178,6 +190,7 @@ pub(in crate::text) fn shape_look_attrs(look: &model::BoxLook, defs: &mut crate:
     // Its size is its own unless it resizes to fit its text (LibreOffice otherwise grows and
     // shrinks a shape with text to it).
     a.push_str(&format!(" draw:auto-grow-height=\"{}\" draw:auto-grow-width=\"false\"", look.auto_fit));
+    a.push_str(text_valign_attr(look));
     if let Some(inset) = look.inset {
         let [l, t, r, b] = inset.map(|v| if v.is_finite() { v.clamp(0.0, 1584.0) } else { 0.0 });
         a.push_str(&format!(

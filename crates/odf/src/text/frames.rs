@@ -12,7 +12,7 @@ use craft_wordmodel::fill::Fill;
 use craft_wordmodel::line_dash::LineDash;
 use craft_wordmodel::para::{Anchor, Float, FloatAlign, ShapeKind, Wrap, WrapText};
 use craft_wordmodel::props::BorderStyle;
-use craft_wordmodel::props::Rgb;
+use craft_wordmodel::props::{Rgb, VAlign};
 
 /// Largest offset or distance read, points (22 inches).
 const MAX_LEN: f32 = 1584.0;
@@ -74,6 +74,9 @@ pub(super) struct Graphic {
     /// Which way a text box's text runs (§20.404 `style:writing-mode`; LibreOffice's upward
     /// `bt-lr` is its own `loext:writing-mode`).
     vert: Option<craft_wordmodel::props::TextVert>,
+    /// Where the text of a box or shape sits between its top and bottom
+    /// (`draw:textarea-vertical-align`).
+    text_valign: Option<VAlign>,
     /// The anchor and position a style gives frames that state none (§20.299 `text:anchor-type`,
     /// `svg:x`, `svg:y` in `style:graphic-properties`: LibreOffice's label and Graphics styles).
     anchor: Option<String>,
@@ -175,6 +178,12 @@ impl Graphic {
                     TextDirection::Horizontal => TextVert::Horz,
                 }
             }),
+            // `justify` and `auto` start at the top.
+            text_valign: get(a, "draw:textarea-vertical-align").map(|v| match v.trim() {
+                "middle" => VAlign::Center,
+                "bottom" => VAlign::Bottom,
+                _ => VAlign::Top,
+            }),
             contour_mode: s("style:wrap-contour-mode"),
             anchor: s("text:anchor-type"),
             x: s("svg:x"),
@@ -217,6 +226,7 @@ impl Graphic {
         self.clip = self.clip.or(parent.clip);
         self.wrap_contour = self.wrap_contour.or(parent.wrap_contour);
         self.vert = self.vert.or(parent.vert);
+        self.text_valign = self.text_valign.or(parent.text_valign);
         fill(&mut self.contour_mode, &parent.contour_mode);
         fill(&mut self.anchor, &parent.anchor);
         fill(&mut self.x, &parent.x);
@@ -283,6 +293,7 @@ impl Graphic {
             conn: None,
             chain: None,
             vert: Default::default(),
+            anchor: self.text_valign.unwrap_or_default(),
             geometry: None,
         }
     }
@@ -311,6 +322,7 @@ impl Graphic {
             conn: None,
             chain: None,
             vert: self.vert.unwrap_or_default(),
+            anchor: self.text_valign.unwrap_or_default(),
             geometry: None,
         }
     }
