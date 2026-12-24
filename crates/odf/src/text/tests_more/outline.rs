@@ -417,6 +417,34 @@ fn a_heading_past_level_six_numbered_by_its_style_keeps_its_list() {
     }
 }
 
+/// LibreOffice gives the outline's numbers to one style a level: a style based on a numbered
+/// heading shows its number only when it names the outline as its list.
+#[test]
+fn a_style_based_on_a_numbered_heading_names_the_outline() {
+    use craft_wordmodel::props::{NumRef, ParaProps};
+    use craft_wordmodel::styles::Style;
+    use std::sync::Arc;
+    let mut d = Document::from_text("Inherits all\nHas a level too\nHas no number");
+    let num = Arc::make_mut(&mut d.numbering).add_list(craft_wordmodel::numbering::ListKind::Numbered);
+    let sheet = Arc::make_mut(&mut d.styles);
+    sheet.get_mut("Heading2").unwrap().para.numbering = Some(NumRef { num, level: 1 });
+    let own = |outline_level, numbering| ParaProps { outline_level, numbering, ..Default::default() };
+    let styles = [("Same", own(None, None)), ("Level", own(Some(1), None)), ("Bare", own(None, Some(NumRef { num: 0, level: 0 })))];
+    for (i, (id, para)) in styles.into_iter().enumerate() {
+        let kind = craft_wordmodel::styles::StyleKind::Paragraph;
+        sheet.styles.push(Style { id: id.into(), name: id.into(), kind, based_on: Some("Heading2".into()), para, ..Default::default() });
+        let craft_wordmodel::Block::Para(p) = Arc::make_mut(&mut d.body[i]) else { panic!("a paragraph") };
+        p.props.style = Some(id.into());
+    }
+    let xml = crate::text::tests::styles_of(&crate::text::tests::export_model(&d).unwrap());
+    let names_the_outline = |name: &str| {
+        let start = format!("<style:style style:name=\"{name}\"");
+        xml.split(&start).nth(1).and_then(|s| s.split('>').next()).is_some_and(|s| s.contains("style:list-style-name=\"Outline\""))
+    };
+    assert!(names_the_outline("Same") && names_the_outline("Level"), "{xml}");
+    assert!(!names_the_outline("Bare") && !names_the_outline("Heading_20_2"), "{xml}");
+}
+
 /// A style at an unnumbered level with a heading numbered by its own level stays on the outline,
 /// or LibreOffice shows that heading no number; with none, it comes off, for the level's indent.
 #[test]

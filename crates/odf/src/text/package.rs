@@ -113,6 +113,22 @@ fn outline_attrs(doc: &Document, n: u8, pp: &craft_wordmodel::props::ParaProps, 
     format!(" style:default-outline-level=\"{n}\"{detach}")
 }
 
+/// Whether custom style `id` has the outline level and the number of the heading style it is based
+/// on. LibreOffice gives the outline's numbers to one style a level, and to others only when they
+/// name the outline as their list (observed).
+fn numbered_as_heading(doc: &Document, id: &str) -> bool {
+    let look = |id: &str| doc.styles.para_style_props(id).0;
+    let own = look(id);
+    let number = own.numbering.filter(|r| {
+        use craft_wordmodel::section::NumFormat::{Bullet, None};
+        doc.numbering.level(r.num, r.level).is_some_and(|l| !matches!(l.format, None | Bullet))
+    });
+    own.outline_level.filter(|l| *l < 6).is_some_and(|l| {
+        let heading = format!("Heading{}", l + 1);
+        number.is_some() && number == look(&heading).numbering && doc.styles.chain(id).iter().any(|s| s.id == heading)
+    })
+}
+
 /// The ODF parent of document style `id`: Standard for Normal, the kinds' styles for theirs, a
 /// custom style by its id.
 fn odf_parent(doc: &Document, id: Option<&str>) -> String {
@@ -185,7 +201,13 @@ fn custom_styles(doc: &Document, named: &std::collections::BTreeSet<String>, on_
             })
             .unwrap_or_default();
         let parent = odf_parent(doc, st.based_on.as_deref());
-        let outline = pp.outline_level.filter(|l| *l < 9).map(|l| outline_attrs(doc, l + 1, pp, on_outline.contains(&id))).unwrap_or_default();
+        let level = pp.outline_level.filter(|l| *l < 9).map(|l| l + 1);
+        let outline = if numbered_as_heading(doc, &id) {
+            let level = level.map(|l| format!(" style:default-outline-level=\"{l}\"")).unwrap_or_default();
+            format!("{level} style:list-style-name=\"Outline\"")
+        } else {
+            level.map(|l| outline_attrs(doc, l, pp, on_outline.contains(&id))).unwrap_or_default()
+        };
         s.push_str(&format!(
             "<style:style style:name=\"{}\" style:display-name=\"{}\" style:family=\"paragraph\" style:parent-style-name=\"{parent}\"{outline}><style:paragraph-properties{attrs}>{tabs}</style:paragraph-properties><style:text-properties{}/></style:style>",
             super::writer::odf_name(&id),

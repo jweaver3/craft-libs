@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-odf: styles based on a numbered heading keep their number in ODT files
+
+- A paragraph style based on a numbered heading, without a list of its own, shows its number in LibreOffice again. It had none, and the headings after it were numbered too low.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
