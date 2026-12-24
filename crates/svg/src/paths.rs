@@ -817,7 +817,10 @@ fn import_element<'a, 'input, K: Kind>(
             }
             let target =
                 context.id_index.get(id).copied().ok_or_else(|| svg_error(context.path_name, &format!("<use> references missing id #{id}")))?;
-            if !matches!(target.tag_name().name(), "g" | "symbol" | "path" | "rect" | "circle" | "ellipse" | "line" | "polyline" | "polygon") {
+            if !matches!(
+                target.tag_name().name(),
+                "g" | "a" | "use" | "symbol" | "path" | "rect" | "circle" | "ellipse" | "line" | "polyline" | "polygon"
+            ) {
                 return Err(svg_error(context.path_name, &format!("<use> reference #{id} targets unsupported <{}>", target.tag_name().name())));
             }
             let x = use_viewport_length(node, "x", 0.0, context.path_name)?;
@@ -2771,6 +2774,23 @@ mod tests {
         fails(r#"<svg><path d="M1e308 0 l1e308 0"/></svg>"#, "");
         fails(r#"<svg><g transform="scale(1e308)"><path d="M1e10 0 L2e10 0"/></g></svg>"#, "");
         fails(r#"<svg><circle r="1e308" transform="matrix(2 0 0 2 0 0)"/></svg>"#, "");
+    }
+
+    #[test]
+    fn a_use_can_name_another_use_and_still_has_limits() {
+        let got = read(
+            r##"<svg xmlns="http://www.w3.org/2000/svg">
+                 <defs><path id="star" d="M0 0L1 1"/><use id="moved" href="#star" x="10"/><a id="link"><use href="#moved" y="5"/></a></defs>
+                 <use href="#moved" x="1"/><use href="#link" transform="scale(2)"/></svg>"##,
+        );
+        let starts: Vec<(f64, f64)> = (0..got.shapes.len()).map(|i| (bounds(&got, i).x0, bounds(&got, i).y0)).collect();
+        assert_eq!(starts, [(11.0, 0.0), (20.0, 10.0)]);
+        fails(r##"<svg><use id="a" href="#b"/><use id="b" href="#a"/></svg>"##, "cyclic");
+        fails(r##"<svg><use id="a" href="#a"/></svg>"##, "cyclic");
+        // Each level doubles the copies of the one before.
+        let doubled: String =
+            (1..=20).map(|i| format!(r##"<g id="n{i}"><use href="#n{p}"/><use id="u{i}" href="#n{p}"/></g>"##, p = i - 1)).collect();
+        fails(&format!(r##"<svg><defs><path id="n0" d="M0 0L1 1"/>{doubled}</defs><use href="#u20"/></svg>"##), "use-instance limit");
     }
 
     /// One selector, 4,000 flat siblings: each `a ~ path` walks every sibling before it, some 8,000,000
