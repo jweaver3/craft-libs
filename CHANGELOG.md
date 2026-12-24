@@ -4,6 +4,11 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-doc-binary: a list counts from 0 and restarts where the .doc file says
+
+- A numbered list that starts at 0 in a `.doc` file starts at 0, not at 1.
+- A list level that restarts only after a given higher level does so, instead of never restarting, and keeps that when saved as `.doc`.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

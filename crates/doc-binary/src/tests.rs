@@ -1697,6 +1697,34 @@ fn list_numbering_parsed() {
 }
 
 #[test]
+fn a_list_counts_from_zero_and_restarts_where_the_file_says() {
+    // Third level: Word's bytes for `w:lvlRestart` 1 (fNoRestart, ilvlRestartLim 1), 0 and none.
+    let labels = |flags: u8, lim: u8| {
+        let mut levels = vec![lvl(0, 0x00, &[0x0000], true), lvl(1, 0x00, &[0x0001], true), lvl(1, 0x00, &[0x0002], true)];
+        levels.resize_with(9, || lvl(1, 0x00, &[0x0000], true));
+        levels[2][5] = flags;
+        levels[2][26] = lim;
+        let spec = StructSpec { plf_lst: plf_lst(0x1000, false, &levels), plf_lfo: plf_lfo(0x1000), ..one_section("a\r", Vec::new(), Vec::new()) };
+        let read_back = read(&struct_doc(&spec)).expect("opens");
+        let saved = read(&crate::write(&read_back).expect("saves")).expect("opens again");
+        [read_back, saved].map(|doc| {
+            let mut c = craft_wordmodel::numbering::Counters::default();
+            [0, 1, 2, 1, 2, 0, 1, 2].map(|l| c.next_label(&doc.numbering, 1, l).expect("numbered").0).concat()
+        })
+    };
+    for [read_back, saved] in [labels(0, 2), labels(0x08, 2)] {
+        assert_eq!(read_back, "01121111", "after any higher level");
+        assert_eq!(saved, read_back);
+    }
+    let [read_back, saved] = labels(0x08, 1);
+    assert_eq!(read_back, "01122111", "after the first level only");
+    assert_eq!(saved, read_back);
+    let [read_back, saved] = labels(0x08, 0);
+    assert_eq!(read_back, "01122113", "never");
+    assert_eq!(saved, read_back);
+}
+
+#[test]
 fn more_than_the_list_cap_keeps_the_first_lists() {
     // 2001 simple lists: the 2001st is dropped, the numbering of the others stays.
     let n = 2001usize;

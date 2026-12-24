@@ -27,6 +27,7 @@ struct RawLvl {
     nfc: u8,
     jc: u8,
     flags: u8,
+    restart_lim: u8,
     ixch_follow: u8,
     rgbxch_nums: [u8; 9],
     papx: Vec<u8>,
@@ -150,6 +151,7 @@ fn parse_lvl(table: &[u8], at: usize) -> Option<(RawLvl, usize)> {
     let ixch_follow = lvlf[15];
     let cb_chpx = lvlf[24] as usize;
     let cb_papx = lvlf[25] as usize;
+    let restart_lim = lvlf[26];
     let mut at = at.saturating_add(28);
     // Field order in an LVL: lvlf, grpprlPapx, grpprlChpx, then the Xst.
     let papx = table.get(at..at.saturating_add(cb_papx)).unwrap_or(&[]).to_vec();
@@ -161,7 +163,7 @@ fn parse_lvl(table: &[u8], at: usize) -> Option<(RawLvl, usize)> {
     let chars = table.get(at.saturating_add(2)..at.saturating_add(2).saturating_add(cch * 2))?;
     let xst: Vec<u16> = chars.as_chunks::<2>().0.iter().map(|b| u16::from_le_bytes([b[0], b[1]])).collect();
     let len = 28 + cb_chpx + cb_papx + 2 + cch * 2;
-    Some((RawLvl { start: start.min(0x7FFF), nfc, jc: jc_flags & 3, flags: jc_flags, ixch_follow, rgbxch_nums, papx, chpx, xst }, len))
+    Some((RawLvl { start: start.min(0x7FFF), nfc, jc: jc_flags & 3, flags: jc_flags, restart_lim, ixch_follow, rgbxch_nums, papx, chpx, xst }, len))
 }
 
 /// `PlfLfo`: lfoMac u32, then lfoMac × LFO (16 bytes), then lfoMac × LFOData in parallel.
@@ -252,6 +254,17 @@ fn skip_lfodatas(table: &[u8], mut off: usize, n: u8) -> usize {
     off
 }
 
+/// Whether a level's count restarts, and after which level only (1-based, as the model has it).
+/// With `fNoRestart` set, `ilvlRestartLim` is the first level it does not restart after: 0 is
+/// never, its own index after any higher level, which is what a level without the flag does.
+fn restarts(l: &RawLvl, lvl_index: usize) -> (bool, Option<u8>) {
+    match l.restart_lim {
+        _ if l.flags & 0x08 == 0 => (true, None),
+        0 => (false, None),
+        lim => (true, (usize::from(lim) < lvl_index).then_some(lim)),
+    }
+}
+
 /// Turn a stored LVL into a model level.
 fn level_of(l: &RawLvl, lvl_index: usize, fonts: &[String]) -> Level {
     // Number text: characters listed in rgbxchNums are level placeholders (their value is
@@ -284,8 +297,9 @@ fn level_of(l: &RawLvl, lvl_index: usize, fonts: &[String]) -> Level {
             fmt::apply_char(&mut chr, &prl, &base, fonts);
         }
     }
+    let (restart, restart_after) = restarts(l, lvl_index);
     Level {
-        start: l.start.max(1),
+        start: l.start,
         format: num_format(l.nfc),
         text,
         align: match l.jc {
@@ -301,7 +315,8 @@ fn level_of(l: &RawLvl, lvl_index: usize, fonts: &[String]) -> Level {
             _ => LevelSuffix::Tab,
         },
         chr,
-        restart: l.flags & 0x08 == 0,
+        restart,
+        restart_after,
         legal: l.flags & 0x04 != 0,
         style: None,
         ..Level::default()
