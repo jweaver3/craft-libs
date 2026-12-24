@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-flow, craft-odf: headings with a list of their own keep it in ODT files
+
+- Headings whose style numbers them by another list than Heading 1 to 6, such as the "Annex A" of a standard, keep that number in ODT files. They had the chapters' next number, or none.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
