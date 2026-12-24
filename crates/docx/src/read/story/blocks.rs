@@ -423,6 +423,10 @@ impl Reader<'_> {
         if table.grid.is_empty() {
             // A file with an empty `w:tblGrid` keeps the inch per column it always had.
             table.grid = if t.child("w:tblGrid").is_none() { grid_from_cells(&table) } else { vec![72.0; table.cols().clamp(1, MAX_COLS)] };
+        } else if table.grid.len() < table.cols().min(MAX_COLS) {
+            // A grid with too few columns (LibreOffice 3.5 wrote that of the first row's cells) is
+            // not the one the rows are laid out on.
+            table.grid = grid_from_cells(&table);
         }
         // The cells' paragraphs, with the run formatting the table style gives each cell (a
         // table inside has marked its own).
@@ -472,8 +476,9 @@ const MIN_GRID_COL: f32 = 1.3;
 /// The column grid of a table without `w:tblGrid` (a file written by a template library), the
 /// way Word rebuilds it on opening: each column as wide as the widest preferred width
 /// (`w:tcW` in twips) among the cells that occupy it alone, a spanning cell's width shared out
-/// among its columns that no cell sets, what it still lacks going to its last column, and an inch
-/// for a column no cell sizes at all; never narrower than [`MIN_GRID_COL`]. Spanning cells are
+/// among its columns that no cell sets, what it still lacks going to its last column, and for a
+/// column no cell sizes at all what the table's own too short grid gives it, else an inch; never
+/// narrower than [`MIN_GRID_COL`]. Spanning cells are
 /// taken from the left, whatever row they are in (measured: Word gives the same grid in any row
 /// order, and never narrows a column for a spanning cell).
 fn grid_from_cells(table: &Table) -> Vec<f32> {
@@ -523,5 +528,7 @@ fn grid_from_cells(table: &Table) -> Vec<f32> {
             *last += lacking;
         }
     }
-    grid.into_iter().map(|w| w.unwrap_or(72.0).clamp(MIN_GRID_COL, crate::units::MAX_LEN_PT)).collect()
+    // A column no cell sizes: as the file's grid has it, if that has one.
+    let stated = |i: usize| table.grid.get(i).copied().unwrap_or(72.0);
+    grid.into_iter().enumerate().map(|(i, w)| w.unwrap_or_else(|| stated(i)).clamp(MIN_GRID_COL, crate::units::MAX_LEN_PT)).collect()
 }
