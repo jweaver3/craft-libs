@@ -1,4 +1,5 @@
-//! Content transfer encodings (RFC 2045): base64 and quoted-printable.
+//! Content transfer encodings (RFC 2045): base64 and quoted-printable, and uuencode (POSIX), which
+//! older mail programs name `x-uuencode`.
 
 /// Longest encoded line, without its line break.
 const LINE: usize = 76;
@@ -164,15 +165,60 @@ pub fn qp_encode(input: &[u8]) -> Vec<u8> {
     out
 }
 
+/// How many times larger than its text a uuencoded file may be. Encoded, it is a third larger than
+/// the file; only lines whose spaces were stripped can say that they hold more than they do.
+const MAX_UU_GROWTH: usize = 4;
+
+/// Decode the first file uuencoded in `input`, as the POSIX `uuencode` utility writes it: a
+/// `begin <mode> <name>` line, lines that start with the count of their bytes, and `end`. Text
+/// before the `begin` line is skipped, the trailing spaces that mail programs strip are put back,
+/// and a file cut short gives what there is. `None` without a `begin` line, or when lines of
+/// stripped spaces make the file many times larger than `input`.
+pub fn uu_decode(input: &[u8]) -> Option<Vec<u8>> {
+    // A space is 0, and so is a grave accent, which many programs write in its place.
+    let six = |c: u8| u32::from(c.wrapping_sub(b' ') & 63);
+    let mut lines = input.split(|b| *b == b'\n').map(|line| line.strip_suffix(b"\r").unwrap_or(line));
+    lines.find(|line| is_uu_begin(line))?;
+    let mut out = Vec::with_capacity(input.len() / 4 * 3);
+    // `end`, like any other line with a letter in lower case, is not data.
+    for line in lines.take_while(|line| line.iter().all(|c| (b' '..=b'`').contains(c))) {
+        let Some((&count, data)) = line.split_first() else { continue };
+        let count = six(count) as usize;
+        if count == 0 {
+            break;
+        }
+        let symbol = |i: usize| data.get(i).map_or(0, |c| six(*c));
+        let bytes = (0..count.div_ceil(3)).flat_map(|group| {
+            let n = (0..4).fold(0, |n, i| (n << 6) | symbol(group * 4 + i));
+            [(n >> 16) as u8, (n >> 8) as u8, n as u8]
+        });
+        out.extend(bytes.take(count));
+        if out.len() > input.len().saturating_mul(MAX_UU_GROWTH) {
+            return None;
+        }
+    }
+    Some(out)
+}
+
+/// Whether a line is `begin <mode> <name>`, the mode in octal.
+fn is_uu_begin(line: &[u8]) -> bool {
+    let mut words = line.splitn(3, |b| *b == b' ');
+    words.next() == Some(b"begin")
+        && words.next().is_some_and(|mode| (3..=4).contains(&mode.len()) && mode.iter().all(|c| (b'0'..=b'7').contains(c)))
+        && words.next().is_some()
+}
+
 /// Undo a content transfer encoding named as `Content-Transfer-Encoding` names it (any letter
-/// case): `base64` and `quoted-printable`; `7bit`, `8bit`, `binary` and anything unknown are the
-/// bytes themselves.
+/// case): `base64`, `quoted-printable` and `x-uuencode` (also `uuencode`, `x-uue` and `uue`);
+/// `7bit`, `8bit`, `binary` and anything unknown are the bytes themselves.
 pub fn decode(body: &[u8], encoding: &str) -> Vec<u8> {
     let encoding = encoding.trim();
     if encoding.eq_ignore_ascii_case("base64") {
         base64_decode(body)
     } else if encoding.eq_ignore_ascii_case("quoted-printable") {
         qp_decode(body)
+    } else if ["x-uuencode", "uuencode", "x-uue", "uue"].iter().any(|name| encoding.eq_ignore_ascii_case(name)) {
+        uu_decode(body).unwrap_or_else(|| body.to_vec())
     } else {
         body.to_vec()
     }
@@ -229,6 +275,23 @@ mod tests {
         assert_eq!(qp_encode(b".\n.x\n."), b"=2E\r\n.x\r\n=2E");
         assert_eq!(qp_encode(b"a\rb\x00"), b"a=0Db=00");
         assert_eq!(qp_encode(b""), b"");
+    }
+
+    #[test]
+    fn uuencode_decodes() {
+        let file = b"begin 644 cat.txt\n#0V%T\n`\nend\n";
+        assert_eq!(decode(file, "X-UUencode"), b"Cat");
+        // With CRLF, text around it, two lines, and a zero written as a space.
+        let more = b"See below.\r\n\r\nbegin 0644 two words.bin\r\n#   !\r\n\"0V$ \r\n \r\nend\r\nBye\r\n";
+        assert_eq!(uu_decode(more).as_deref(), Some(&b"\0\0\x01Ca"[..]));
+        // Stripped of the spaces that end its lines, and cut short: what is there.
+        assert_eq!(uu_decode(b"begin 644 a\n#\n\"0V$").as_deref(), Some(&b"\0\0\0Ca"[..]));
+        // Empty lines that each say 63 bytes don't blow up.
+        assert_eq!(uu_decode(format!("begin 644 a\n{}", "_\n".repeat(1000)).as_bytes()), None);
+        // Not a file: left as it is.
+        for text in ["begin with this\n#0V%T\nend", "no file"] {
+            assert_eq!(decode(text.as_bytes(), "uuencode"), text.as_bytes());
+        }
     }
 
     #[test]
