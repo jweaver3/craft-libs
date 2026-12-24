@@ -202,6 +202,33 @@ fn custom_note_mark_is_written_once() {
     assert_eq!(ns[0].2, "Custom body");
 }
 
+/// Word's notes have the space after their number in their text, and a Word document's ODT says
+/// LibreOffice is to add no gap of its own: the space has to be there, once.
+#[test]
+fn a_word_documents_note_keeps_the_space_after_its_number() {
+    let note = |text: &str, custom: &str| {
+        let mut d = Document::new();
+        let id = d.add_part(PartKind::Footnote, vec![std::sync::Arc::new(Block::Para(Paragraph::with_text(text, CharProps::default())))]);
+        let mut p = Paragraph::with_text("ref", CharProps::default());
+        let reference = InlineObject::NoteRef { kind: NoteKind::Footnote, id, custom: custom.into() };
+        p.insert_object(p.text.len(), reference, &CharProps::default()).unwrap();
+        d.body = vec![std::sync::Arc::new(Block::Para(p))];
+        d
+    };
+    let spaces = |d: &Document| {
+        let c = crate::text::tests::content_of(&crate::text::tests::export_model(d).unwrap());
+        let body = c.split("<text:note-body>").nth(1).and_then(|b| b.split("</text:note-body>").next()).unwrap().to_string();
+        (body.matches("<text:s text:c=\"1\"/>").count(), body.contains("<text:tab/>"))
+    };
+    let d = note(" A note", "");
+    assert_eq!(spaces(&d), (1, false));
+    assert_eq!(spaces(&note("\tA note", "")), (0, true), "a tab of its own instead");
+    // Read again and written again, the same.
+    assert_eq!(spaces(&import(&export(&d).unwrap()).unwrap()), (1, false));
+    // LibreOffice's own documents have the gap from their settings.
+    assert_eq!(spaces(&import(&body(NOTES)).unwrap()), (0, false));
+}
+
 #[test]
 fn citations_are_numbered_as_the_document_numbers_its_notes() {
     // §6.3.3: the citation is the text shown. Footnotes in A, B, C from the third (ODF counts the

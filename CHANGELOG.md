@@ -4,6 +4,12 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-odf: a footnote's text keeps its space from the number in a Word document's ODT
+
+- Word has the space after a footnote's or endnote's number in the note's text. It was left out of
+  the ODT, whose settings also tell LibreOffice to add no gap (`NoGapAfterNoteNumber`), so the text
+  touched the number. Documents opened from an ODT with a gap of its own are written as before.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
