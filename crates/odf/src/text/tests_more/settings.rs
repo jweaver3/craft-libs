@@ -27,6 +27,21 @@ fn a_new_document_gets_word_compatible_layout() {
 }
 
 #[test]
+fn a_document_of_an_older_word_gets_that_words_layout() {
+    let mut d = Document::new();
+    let settings = |d: &Document| {
+        let s = settings_of(&export(d).unwrap());
+        ["MsWordCompMinLineHeightByFly", "TabOverMargin", "AddFrameOffsets", "JustifyLinesWithShrinking"].map(|n| item(&s, n).unwrap())
+    };
+    let new = settings(&d);
+    // Word 2010's mode, and a file that states none (Word 2007's).
+    for mode in [Some(14), None] {
+        d.settings.compat_mode = mode;
+        assert!(settings(&d).iter().zip(&new).all(|(old, new)| old != new), "{mode:?}");
+    }
+}
+
+#[test]
 fn a_files_own_settings_survive_a_save() {
     let settings = r#"<?xml version="1.0" encoding="UTF-8"?><office:document-settings xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:config="urn:oasis:names:tc:opendocument:xmlns:config:1.0"><office:settings><config:config-item-set config:name="ooo:configuration-settings"><config:config-item config:name="AddParaTableSpacing" config:type="boolean">true</config:config-item><config:config-item config:name="TabsRelativeToIndent" config:type="boolean">true</config:config-item></config:config-item-set></office:settings></office:document-settings>"#;
     let content = format!(
