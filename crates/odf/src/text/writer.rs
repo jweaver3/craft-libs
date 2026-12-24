@@ -636,22 +636,14 @@ impl Writer {
                 // A control read from a placeholder (§7.7.2), in the body or anywhere else: a
                 // placeholder while it shows it, else what was typed in its place.
                 Inline::Control { control, text, fmt } if super::forms::is_placeholder(control) => {
-                    if control.showing_placeholder && control.kind == (ControlKind::Text { multi_line: false }) {
-                        // Its description: the control's title.
-                        let start = match control.form_xml.strip_suffix('>') {
-                            Some(head) if !control.title.is_empty() => format!("{head} text:description=\"{}\">", x(&control.title)),
-                            _ => control.form_xml.clone(),
-                        };
-                        let el = format!("{start}{}</text:placeholder>", x(control.placeholder_shown()));
-                        match self.text_style(&Fmt { link: None, ..fmt.clone() }) {
-                            Some(n) => out.push_str(&format!("<text:span text:style-name=\"{n}\">{el}</text:span>")),
-                            None => out.push_str(&el),
-                        }
-                        prev_space = false;
-                    } else {
-                        self.plain_inlines(&[Inline::Text(text.clone(), fmt.clone())], out);
-                        prev_space = text.ends_with(' ');
-                    }
+                    prev_space = self.placeholder(control, text, fmt, out);
+                }
+                // Another content control: its text, in LibreOffice's element for one.
+                Inline::Control { control, text, fmt } if super::content_controls::start_xml(control).is_some() => {
+                    out.push_str(&super::content_controls::start_xml(control).unwrap_or_default());
+                    self.plain_inlines(&[Inline::Text(text.clone(), fmt.clone())], out);
+                    out.push_str(&format!("</{}>", super::content_controls::ELEMENT));
+                    prev_space = text.ends_with(' ');
                 }
                 Inline::Control { control, text, fmt } => {
                     let id = format!("control{}", self.forms.len() + 1);
@@ -685,6 +677,26 @@ impl Writer {
                 }
             }
         }
+    }
+
+    /// A control read from a placeholder, holding `text`: a placeholder while it shows it. Whether
+    /// it ends with a space.
+    fn placeholder(&mut self, control: &craft_wordmodel::control::ContentControl, text: &str, fmt: &Fmt, out: &mut String) -> bool {
+        if !control.showing_placeholder || control.kind != (ControlKind::Text { multi_line: false }) {
+            self.plain_inlines(&[Inline::Text(text.to_string(), fmt.clone())], out);
+            return text.ends_with(' ');
+        }
+        // Its description: the control's title.
+        let start = match control.form_xml.strip_suffix('>') {
+            Some(head) if !control.title.is_empty() => format!("{head} text:description=\"{}\">", x(&control.title)),
+            _ => control.form_xml.clone(),
+        };
+        let el = format!("{start}{}</text:placeholder>", x(control.placeholder_shown()));
+        match self.text_style(&Fmt { link: None, ..fmt.clone() }) {
+            Some(n) => out.push_str(&format!("<text:span text:style-name=\"{n}\">{el}</text:span>")),
+            None => out.push_str(&el),
+        }
+        false
     }
 
     /// Paragraph `p`, or with `chain` the paragraphs joined at deleted paragraph marks (`p`

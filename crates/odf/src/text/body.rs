@@ -278,6 +278,8 @@ pub(super) struct Body<'a> {
     ruby: Option<(String, String, Option<bool>, Fmt)>,
     /// A placeholder being read (§7.7.2 `text:placeholder`): its text, its run's formatting.
     placeholder: Option<(String, Fmt, &'static str, String)>,
+    /// A content control being read.
+    content_control: super::content_controls::Reader,
     /// The form controls of `office:forms`, placed where a `draw:control` names them.
     forms: super::forms::FormsReader,
     /// A watermark found (in a header): see [`Self::start_shape`].
@@ -472,6 +474,7 @@ impl<'a> Body<'a> {
             sources: Vec::new(),
             ruby: None,
             placeholder: None,
+            content_control: Default::default(),
             index_marks: Vec::new(),
             conn_ids: HashMap::new(),
             shape_places: HashMap::new(),
@@ -917,6 +920,7 @@ impl<'a> Body<'a> {
             Ev::End(q) if self.forms.end(&q) => {}
             Ev::Start(q, a) if q == "draw:control" => self.place_control(&a),
             Ev::End(q) if q == "draw:control" => {}
+            ev if self.content_control_part(&ev) => {}
             // Ruby (ODF 1.3 §6.4): its base and ruby text, read on their own.
             Ev::Start(q, _) if q == "text:ruby" && self.para.is_some() && self.field.is_none() => {
                 self.ruby = Some((String::new(), String::new(), None, self.cur_fmt()));
@@ -1243,6 +1247,7 @@ impl Body<'_> {
         // An index entry is marked within one paragraph.
         self.index_marks.clear();
         let Some(mut p) = self.para.take() else { return };
+        self.content_control.drop_open(&mut p);
         self.glue_connectors(&mut p);
         self.para_size = self.para_sizes.pop().and_then(|(size, stated)| size.filter(|_| stated));
         // A paragraph without text has its own text formatting as its mark's: its size is its
@@ -1742,9 +1747,44 @@ impl Body<'_> {
                 let g = self.styles.shape_graphic(get(a, "draw:style-name"));
                 let raise = super::frames::place(a, w, h, &g, self.text_size()).y;
                 control.form_raise = (raise.is_finite() && raise != 0.0).then_some(raise);
+            } else {
+                // One of no size has the size it is saved at: a control with a size is saved as a
+                // form control again.
+                control.form_size = super::forms::form_xml(&control, &text, "", 1).map(|(_, w, h)| [w, h]);
             }
             let fmt = self.cur_fmt();
             self.push_inline(Inline::Control { control: Box::new(control), text, fmt });
+        }
+    }
+
+    /// Whether `ev` is a content control's start or end or an entry of its list, which is read
+    /// here. Inside a field it is the field's text.
+    fn content_control_part(&mut self, ev: &Ev) -> bool {
+        use super::content_controls::{ELEMENT, ENTRY};
+        let (Ev::Start(q, _) | Ev::End(q)) = ev else { return false };
+        if q != ELEMENT && q != ENTRY {
+            return false;
+        }
+        let fmt = self.cur_fmt();
+        let Some(p) = self.para.as_mut().filter(|_| self.field.is_none() && self.in_text && self.skip == 0) else { return true };
+        match ev {
+            Ev::Start(_, a) if q == ENTRY => self.content_control.entry(a, p),
+            Ev::Start(_, a) => self.content_control.start(a, p, fmt),
+            _ if q == ELEMENT && self.content_control.end() => self.end_content_control(),
+            _ => {}
+        }
+        true
+    }
+
+    fn end_content_control(&mut self) {
+        let Some(p) = &mut self.para else { return };
+        if self.index_marks.is_empty() {
+            self.content_control.close(p);
+        } else if let Some(at) = self.content_control.drop_open(p) {
+            // An index entry that starts in the control and ends after it holds on to its place.
+            for (.., (from, _)) in &mut self.index_marks {
+                *from -= usize::from(*from > at);
+            }
         }
     }
 
