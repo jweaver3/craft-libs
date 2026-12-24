@@ -135,6 +135,47 @@ fn citations_number_footnotes_and_endnotes_apart() {
     assert_eq!(citations, ["1", "i", "*"]);
 }
 
+/// The size, space after and line spacing that text in style `id` of `d` has.
+fn style_look(d: &Document, id: &str) -> (f32, f32, craft_wordmodel::props::LineSpacing) {
+    let p = d.styles.resolve_para(&craft_wordmodel::ParaProps { style: Some(id.into()), ..Default::default() });
+    (d.styles.resolve_char(Some(id), &Default::default()).size, p.space_after, p.line_spacing)
+}
+
+#[test]
+fn note_text_keeps_the_look_of_its_style() {
+    use craft_wordmodel::styles::{Style, StyleKind};
+    let mut d = import(&body(NOTES)).unwrap();
+    let sheet = std::sync::Arc::make_mut(&mut d.styles);
+    // Footnotes as the text itself, endnotes larger and apart, as a Word file can have them.
+    let footnote = sheet.get_mut("FootnoteText").unwrap();
+    (footnote.chr.size, footnote.para.space_after, footnote.para.line_spacing) = (None, None, None);
+    let endnote = sheet.get_mut("EndnoteText").unwrap();
+    (endnote.chr.size, endnote.para.space_after) = (Some(15.0), Some(7.0));
+    // A style of the document's own based on one of them.
+    let based_on = Some("EndnoteText".to_string());
+    sheet.styles.push(Style { id: "Source".into(), name: "Source".into(), kind: StyleKind::Paragraph, based_on, ..Default::default() });
+    let mut source = Paragraph::with_text("source", Default::default());
+    source.props.style = Some("Source".into());
+    d.body.push(craft_wordmodel::para_block(source));
+    assert_eq!(style_look(&d, "FootnoteText"), style_look(&d, "Normal"));
+
+    let back = import(&crate::text::tests::export_model(&d).unwrap()).unwrap();
+    for id in ["FootnoteText", "EndnoteText", "Source"] {
+        assert_eq!(style_look(&back, id), style_look(&d, id), "{id}");
+    }
+}
+
+#[test]
+fn a_note_style_that_says_nothing_looks_as_the_text() {
+    let styles = format!(
+        r#"<office:document-styles {NS_T}><office:styles><style:style style:name="Standard" style:family="paragraph"/><style:style style:name="Footnote" style:family="paragraph" style:parent-style-name="Standard"/></office:styles></office:document-styles>"#
+    );
+    let content =
+        format!(r#"<office:document-content {NS_T}><office:body><office:text>{NOTES}</office:text></office:body></office:document-content>"#);
+    let d = import(&package(&content, Some(&styles))).unwrap();
+    assert_eq!(style_look(&d, "FootnoteText"), style_look(&d, "Normal"));
+}
+
 #[test]
 fn a_note_cut_off_by_the_end_of_the_file_keeps_its_paragraph() {
     // Truncated XML: no end for the note, its paragraph or the body.
