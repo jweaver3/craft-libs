@@ -158,3 +158,43 @@ fn index_marks_are_xe_fields_and_written_back() {
     assert!(c.contains(r#"<text:alphabetical-index-mark text:string-value="apple" text:key1="Fruit"/>"#), "{c}");
     assert!(c.contains(r#"<text:alphabetical-index-mark text:string-value="bananas"/>"#), "{c}");
 }
+
+#[test]
+fn an_index_in_columns_holds_its_entries() {
+    use craft_wordmodel::section::{SectionProps, SectionStart};
+    // As Word makes it: the field in the paragraph that ends the section before, its entries in a
+    // continuous section of two columns, then the rest of the text.
+    let para = |text: &str, style: Option<&str>| {
+        let mut p = Paragraph::with_text(text, Default::default());
+        p.props.style = style.map(String::from);
+        p
+    };
+    let mut field = para("", None);
+    let index =
+        InlineObject::Field { instr: r#"INDEX \c "2""#.into(), result: String::new(), locked: false, dirty: false, code: false, form: String::new() };
+    field.insert_object(0, index, &Default::default()).unwrap();
+    field.section = Some(Box::default());
+    let mut end = para("pear, 2", Some("Index1"));
+    let mut two = SectionProps { start: SectionStart::Continuous, ..Default::default() };
+    two.columns.count = 2;
+    end.section = Some(Box::new(two));
+    let mut d = Document::new();
+    d.last_section.start = SectionStart::Continuous;
+    let entry = craft_wordmodel::styles::Style { id: "Index1".into(), name: "index 1".into(), ..Default::default() };
+    std::sync::Arc::make_mut(&mut d.styles).upsert(entry);
+    d.body = [para("Index:", None), field, para("apple, 1", Some("Index1")), end, para("After.", None)].map(para_block).into_iter().collect();
+
+    let bytes = export(&d).unwrap();
+    let c = content_of(&bytes);
+    let (_, index) = c.split_once("<text:alphabetical-index ").unwrap();
+    let (index, after) = index.split_once("</text:alphabetical-index>").unwrap();
+    assert!(index.contains("apple, 1") && index.contains("pear, 2") && !after.contains("pear"), "{c}");
+    // Read back, the field is around its entries, in their two columns.
+    let d = import(&bytes).unwrap();
+    let texts: Vec<_> = paras(&d).into_iter().map(|(t, _, f)| (t, f)).collect();
+    let none = Vec::<String>::new;
+    let want = [("Index:", none()), ("apple, 1", vec!["[INDEX".to_string()]), ("pear, 2", vec!["]".to_string()]), ("After.", none())];
+    assert_eq!(texts, want.map(|(t, f)| (t.to_string(), f)));
+    let columns: Vec<_> = d.body.iter().filter_map(|b| b.as_para()?.section.as_ref()).map(|s| s.columns.count).collect();
+    assert_eq!(columns, [1, 2]);
+}
