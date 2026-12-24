@@ -409,7 +409,11 @@ impl<'d> Text<'d> {
 
     fn object(&mut self, o: &InlineObject, props: &CharProps, chpx: usize) {
         match o {
-            InlineObject::Field { instr, result, locked, dirty, .. } => self.field(instr, Some(result), *locked, *dirty, chpx),
+            InlineObject::Field { instr, result, locked, dirty, .. } => {
+                // A button field's text is in its code: Word writes no result for it.
+                let button = craft_wordmodel::fields::button_text(instr).is_some_and(|t| t == result || result.is_empty());
+                self.field(instr, (!button).then_some(result.as_str()), *locked, *dirty, chpx)
+            }
             InlineObject::FieldStart { instr, locked, dirty, .. } => {
                 if self.open_fields >= MAX_FIELD_DEPTH {
                     self.open_fields += 1;
