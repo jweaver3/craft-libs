@@ -56,6 +56,25 @@ fn headers_and_footers_are_written_and_read_back() {
 }
 
 #[test]
+fn a_header_keeps_its_own_styles_when_the_body_has_styles_of_the_same_names() {
+    use crate::text::tests::{NS_T, package};
+    let styles = format!(
+        r#"<office:document-styles {NS_T}><office:styles><style:style style:name="Standard" style:family="paragraph"/><style:style style:name="Header" style:family="paragraph" style:parent-style-name="Standard"/><style:style style:name="Heading_20_1" style:display-name="Heading 1" style:family="paragraph" style:default-outline-level="1"/></office:styles><office:automatic-styles><style:page-layout style:name="pm"><style:page-layout-properties fo:page-width="21cm" fo:page-height="29.7cm"/></style:page-layout><style:style style:name="P1" style:family="paragraph" style:parent-style-name="Header"/><style:style style:name="T1" style:family="text"><style:text-properties fo:font-style="italic"/></style:style></office:automatic-styles><office:master-styles><style:master-page style:name="Standard" style:page-layout-name="pm"><style:header><text:p text:style-name="P1"><text:span text:style-name="T1">Running words</text:span></text:p></style:header></style:master-page></office:master-styles></office:document-styles>"#
+    );
+    let content = format!(
+        r#"<office:document-content {NS_T}><office:automatic-styles><style:style style:name="P1" style:family="paragraph" style:parent-style-name="Heading_20_1"/><style:style style:name="T1" style:family="text"><style:text-properties fo:font-weight="bold"/></style:style></office:automatic-styles><office:body><office:text><text:h text:style-name="P1" text:outline-level="1"><text:span text:style-name="T1">Chapter</text:span></text:h></office:text></office:body></office:document-content>"#
+    );
+    let d = import(&package(&content, Some(&styles))).unwrap();
+    let look = |p: &Paragraph| {
+        let props = &p.runs[0].props;
+        (p.props.style.clone().unwrap_or_default(), props.bold, props.italic)
+    };
+    let header = &d.parts[&d.last_section.headers.default.unwrap()];
+    assert_eq!(look(header.blocks[0].as_para().unwrap()), ("Header".to_string(), None, Some(true)));
+    assert_eq!(look(d.body[0].as_para().unwrap()), ("Heading1".to_string(), Some(true), None));
+}
+
+#[test]
 fn even_page_headers_are_left_page_headers() {
     let mut d = Document::new();
     d.body = vec![text_para("Body", Default::default())];
