@@ -168,24 +168,6 @@ fn list_level_positions_are_read_and_written() {
 }
 
 #[test]
-fn a_list_level_the_style_does_not_define_takes_the_label_of_the_one_above() {
-    // As Pandoc writes a numbered list in a bulleted one: a style of its own with one level.
-    let styles = r#"<text:list-style style:name="B"><text:list-level-style-bullet text:level="1" text:bullet-char="•"/></text:list-style><text:list-style style:name="N"><text:list-level-style-number text:level="1" style:num-format="a" style:num-suffix=")"><style:list-level-properties text:list-level-position-and-space-mode="label-alignment"><style:list-level-label-alignment fo:text-indent="-0.25in" fo:margin-left="0.3in"/></style:list-level-properties></text:list-level-style-number></text:list-style>"#;
-    let body = r#"<text:list text:style-name="B"><text:list-item><text:p>dot</text:p><text:list text:style-name="N"><text:list-item><text:p>first</text:p></text:list-item><text:list-item><text:p>second</text:p></text:list-item></text:list></text:list-item></text:list>"#;
-    let d = doc(styles, body);
-    let level = |i: usize| {
-        let n = d.body[i].as_para().unwrap().props.numbering.unwrap();
-        d.numbering.level(n.num, n.level).unwrap()
-    };
-    use craft_wordmodel::section::NumFormat;
-    assert_eq!(level(0).format, NumFormat::Bullet);
-    for i in [1, 2] {
-        assert_eq!((level(i).format, level(i).text.as_str()), (NumFormat::LowerLetter, "%2)"));
-        assert!(level(i).indent > level(0).indent, "deeper than the item it is in");
-    }
-}
-
-#[test]
 fn a_list_items_further_paragraphs_are_paragraphs_with_no_number() {
     // LibreOffice writes an unnumbered entry as an item's second paragraph. It was joined to the
     // first by a line break, losing its paragraph, and so the first's markup too.
@@ -495,5 +477,23 @@ fn a_sublists_header_written_from_the_model_stays_in_its_parent_item() {
             paras.map(|p| (p.text.clone(), p.props.numbering.map(|n| n.level), p.props.list_item)).collect::<Vec<_>>()
         };
         assert_eq!(rows(&import(&out).unwrap()), rows(&d));
+    }
+}
+
+#[test]
+fn a_list_level_the_style_does_not_define_takes_the_label_of_the_one_above() {
+    // As Pandoc writes a numbered list in a bulleted one: a style of its own with one level.
+    let styles = r#"<text:list-style style:name="B"><text:list-level-style-bullet text:level="1" text:bullet-char="•"/></text:list-style><text:list-style style:name="N"><text:list-level-style-number text:level="1" style:num-format="a" style:num-suffix=")"><style:list-level-properties text:list-level-position-and-space-mode="label-alignment"><style:list-level-label-alignment fo:text-indent="-0.25in" fo:margin-left="0.3in"/></style:list-level-properties></text:list-level-style-number></text:list-style>"#;
+    let body = r#"<text:list text:style-name="B"><text:list-item><text:p>dot</text:p><text:list text:style-name="N"><text:list-item><text:p>first</text:p></text:list-item><text:list-item><text:p>second</text:p></text:list-item></text:list></text:list-item></text:list>"#;
+    let d = doc(styles, body);
+    let level = |i: usize| {
+        let n = d.body[i].as_para().unwrap().props.numbering.unwrap();
+        d.numbering.level(n.num, n.level).unwrap()
+    };
+    use craft_wordmodel::section::NumFormat;
+    assert_eq!(level(0).format, NumFormat::Bullet);
+    for i in [1, 2] {
+        assert_eq!((level(i).format, level(i).text.as_str()), (NumFormat::LowerLetter, "%2)"));
+        assert!(level(i).indent > level(0).indent, "deeper than the item it is in");
     }
 }
