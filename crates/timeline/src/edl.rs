@@ -4,7 +4,8 @@
 //! wipe (`Wnnn nnn`) / key (`K B`, `K`, `K O`) events, audio channels (`V`, `A`, `A2`, `AA`, `B`,
 //! `AA/V`, `A2/V`, `A3`, `A4`, `AUD 3 4` lines), `M2` motion (speed, reverse, freeze) lines, reel
 //! names of any length, and the comment extensions `* FROM CLIP NAME:`, `* TO CLIP NAME:`,
-//! `* SOURCE FILE:`, `* EFFECT NAME:` and `* LOC:` markers.
+//! `* SOURCE FILE:`, `* EFFECT NAME:` and `* LOC:` markers. The path of a clip's media is also read from Avid's
+//! `* FROM CLIP:` and `* TO CLIP:` and from Nucoda's `* FROM FILE:` and `* TO FILE:`.
 //!
 //! [`parse`] gives the list as written ([`Edl`]: events of lines with their timecode fields); what
 //! an event means on a timeline (which media a reel is, how a dissolve overlaps) is the caller's
@@ -192,8 +193,8 @@ pub fn parse_with_report_limit(text: &str, report: &mut Report, report_limit: Op
                 ev.from_clip = Some(value("FROM CLIP NAME:"));
             } else if cu.starts_with("TO CLIP NAME:") {
                 ev.to_clip = Some(value("TO CLIP NAME:"));
-            } else if cu.starts_with("SOURCE FILE:") {
-                ev.files.push(value("SOURCE FILE:"));
+            } else if let Some(file) = media_file(c, &cu) {
+                ev.files.push(file.to_string());
             } else if cu.starts_with("EFFECT NAME:") {
                 ev.effect = Some(value("EFFECT NAME:"));
             } else if cu.starts_with("LOC:") {
@@ -265,6 +266,14 @@ pub fn parse_with_report_limit(text: &str, report: &mut Report, report_limit: Op
         report.warn_limited(report_limit, format!("unrecognised EDL line ignored: {}", l.chars().take(60).collect::<String>()));
     }
     p
+}
+
+/// The media file that the comment `c` (`upper` in capitals) names.
+fn media_file<'a>(c: &'a str, upper: &str) -> Option<&'a str> {
+    let file = |labels: &[&str]| labels.iter().find(|label| upper.starts_with(**label)).and_then(|label| c.get(label.len()..)).map(str::trim);
+    // These two can also hold a name, which is no file to look for.
+    let path = || file(&["FROM CLIP:", "TO CLIP:"]).filter(|value| value.contains(['/', '\\']));
+    file(&["SOURCE FILE:", "FROM FILE:", "TO FILE:"]).or_else(path)
 }
 
 /// The frame rate a list most likely runs at (a list does not say): 29.97 or 59.94 for drop-frame
@@ -467,6 +476,25 @@ AUD 2\n\
             assert_eq!(first.lines[0].chans, [Channel::V]);
             assert_eq!(parsed.events[1].from_clip.as_deref(), Some("Third"));
         }
+    }
+
+    /// Avid and Nucoda name a clip's media in comments of their own, with its path.
+    #[trial]
+    fn media_paths_of_avid_and_nucoda_lists_are_read() {
+        let files = |from: &str, to: &str| {
+            let text = format!(
+                "001 A V C 00:00:00:00 00:00:00:00 01:00:00:00 01:00:00:00\n\
+001 B V D 010 00:00:00:00 00:00:01:00 01:00:00:00 01:00:01:00\n\
+* FROM CLIP NAME: take 1\n* {from}\n* TO CLIP NAME: take 2\n* {to}\n"
+            );
+            let mut events = parse(&text, &mut Report::default()).events;
+            let event = events.remove(0);
+            assert_eq!((event.from_clip.as_deref(), event.to_clip.as_deref()), (Some("take 1"), Some("take 2")));
+            event.files
+        };
+        assert_eq!(files(r"FROM CLIP: S:\shots\one.0001.exr", "TO CLIP: /shots/two.mov"), [r"S:\shots\one.0001.exr", "/shots/two.mov"]);
+        assert_eq!(files(r"FROM FILE: S:\shots\one.0001.exr", "TO FILE: two.mov"), [r"S:\shots\one.0001.exr", "two.mov"]);
+        assert!(files("FROM CLIP: one", "TO CLIP: two").is_empty(), "a name is no file");
     }
 
     #[trial]
