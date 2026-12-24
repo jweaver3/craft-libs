@@ -144,7 +144,9 @@ impl CjkParagraphValues {
         push_number(&mut attrs, "AutoTcy", self.auto_tcy);
         push_number(&mut attrs, "GridGyoudori", self.grid_gyoudori);
         if let Some(value) = &self.kinsoku_set {
-            properties.push(property("KinsokuSet", if value == "Nothing" { "enumeration" } else { "object" }, value.clone()));
+            // `Nothing` and InDesign's own sets, such as `HardKinsoku`, are enumerated.
+            let kind = if value.starts_with("KinsokuTable/") { "object" } else { "enumeration" };
+            properties.push(property("KinsokuSet", kind, value.clone()));
         }
         (attrs, properties)
     }
@@ -867,7 +869,9 @@ impl ParagraphListValues {
             properties.push(property("BulletsFont", "string", if font.is_empty() { "$ID/".into() } else { font.clone() }));
         }
         if let Some(style) = self.bullet_font_style.as_ref().filter(|style| !style.is_empty()) {
-            properties.push(property("BulletsFontStyle", "string", style.clone()));
+            // `Nothing` (the style of the text) is enumerated; as a string it would name a style.
+            let kind = if style == "Nothing" { "enumeration" } else { "string" };
+            properties.push(property("BulletsFontStyle", kind, style.clone()));
         }
         properties
     }
