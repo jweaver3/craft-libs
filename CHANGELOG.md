@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-ical, craft-vcard: read folded values in files with doubled line breaks
+
+- A value folded over several lines is read whole when every line break was doubled, as Windows text output and some transfers do. It was cut at the first fold.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

@@ -21,7 +21,8 @@ pub fn prefix(s: &str, max: usize) -> &str {
 }
 
 /// The logical (unfolded) lines of a text. Lines end at CRLF, LF or CR; a line that starts with a
-/// space or a tab continues the one before.
+/// space or a tab continues the one before, also past blank lines: a file whose line breaks were
+/// doubled on the way has one ahead of every such line.
 pub struct Lines<'a> {
     rest: &'a str,
 }
@@ -54,8 +55,15 @@ impl Iterator for Lines<'_> {
 
     fn next(&mut self) -> Option<String> {
         let mut line = String::new();
-        push_capped(&mut line, self.physical()?);
-        while self.rest.starts_with([' ', '\t']) {
+        let first = self.physical()?;
+        push_capped(&mut line, first);
+        loop {
+            // Not looked for from a blank line itself, so a run of them is read once.
+            let next = if first.is_empty() { self.rest } else { self.rest.trim_start_matches(['\r', '\n']) };
+            if !next.starts_with([' ', '\t']) {
+                break;
+            }
+            self.rest = next;
             let Some(more) = self.physical() else { break };
             push_capped(&mut line, more.get(1..).unwrap_or(""));
         }
@@ -216,6 +224,15 @@ mod tests {
         assert_eq!(lines("X:a\r\n  b"), ["X:a b"]);
         assert_eq!(lines("X:a \r\nY:b"), ["X:a ", "Y:b"]);
         assert!(lines("").is_empty());
+    }
+
+    #[test]
+    fn unfolds_doubled_line_breaks() {
+        for newline in ["\r\r\n", "\n\n", "\r\n\r\n"] {
+            let text = ["SUMMARY:Lun", " ch with", "  Ada", "UID:1", ""].join(newline);
+            let read: Vec<String> = lines(&text).into_iter().filter(|l| !l.is_empty()).collect();
+            assert_eq!(read, ["SUMMARY:Lunch with Ada", "UID:1"], "{newline:?}");
+        }
     }
 
     #[test]

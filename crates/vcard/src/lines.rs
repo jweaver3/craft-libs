@@ -148,6 +148,14 @@ impl<'a> Lines<'a> {
                 quoted_printable = says_quoted_printable(&line);
             }
             let mut ahead = *self;
+            // Blank lines ahead of a folded one come from line breaks doubled on the way. Not looked
+            // for from a blank line itself, so a run of them is read once.
+            if !last.is_empty() {
+                let folded = self.rest.trim_start_matches(['\r', '\n']);
+                if folded.starts_with([' ', '\t']) {
+                    ahead.rest = folded;
+                }
+            }
             let Some(next) = ahead.physical() else { break };
             if quoted_printable == Some(true) && last.trim_end().ends_with('=') && !starts_or_ends_a_card(next) {
                 if whole {
@@ -323,6 +331,15 @@ mod tests {
         assert_eq!(lines("NOTE:Lun\n\tch\n  twice\n", false), ["NOTE:Lunch twice"]);
         assert_eq!(lines("\u{feff}BEGIN:VCARD\r\n\r\nEND:VCARD", false), ["BEGIN:VCARD", "", "END:VCARD"]);
         assert!(lines("", false).is_empty());
+    }
+
+    #[test]
+    fn unfolds_doubled_line_breaks() {
+        for newline in ["\r\r\n", "\n\n", "\r\n\r\n"] {
+            let text = ["NOTE:Lun", " ch with", "  Ada", "FN:x", ""].join(newline);
+            let read: Vec<String> = lines(&text, false).into_iter().filter(|l| !l.is_empty()).collect();
+            assert_eq!(read, ["NOTE:Lunch with Ada", "FN:x"], "{newline:?}");
+        }
     }
 
     #[test]
