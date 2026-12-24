@@ -173,6 +173,12 @@ fn para_props(p: &Para, list_num: Option<u32>) -> ParaProps {
     out.indent_left = sp.left;
     out.indent_right = sp.right;
     out.indent_first = sp.first;
+    // The space an item in no style of its own states is there between items too: List Paragraph
+    // would leave it out.
+    let unstyled = p.extra.as_ref().is_none_or(|x| x.style.is_none());
+    if unstyled && out.style.as_deref() == Some("ListParagraph") && [sp.before, sp.after].iter().any(|v| v.is_some_and(|v| v > 0.0)) {
+        out.contextual_spacing = Some(false);
+    }
     if sp.before_auto {
         out.space_before_auto = Some(true);
     }
