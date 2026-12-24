@@ -1002,6 +1002,36 @@ fn a_source_span_over_the_whole_transition_is_no_change_of_speed() {
     assert_eq!((c.end().0 / one, c.source_in.0 / one, c.speed, c.reverse), (96, 1006, 1.0, true));
 }
 
+/// Two stereo clips joined by a crossfade, as Premiere writes them: on one track of each pair the frame counts run on
+/// into the crossfade, and only the ticks give the cut. Both channels must play the same source at the same time.
+#[trial]
+fn stereo_clips_joined_by_a_crossfade_stay_in_step_at_normal_speed() {
+    let clip = |id: u32, channel: u8, at: (i64, i64), frames: (i64, i64), played: (i64, i64)| {
+        let tick = |frame: i64| frame * 8_467_200_000;
+        let file = if (id, channel) == (1, 1) { TAKES_FILE } else { TAKES_REF };
+        format!(
+            r#"<clipitem id="clipitem-{id}-{channel}"><name>take {id}</name><rate><timebase>30</timebase><ntsc>FALSE</ntsc></rate><start>{}</start><end>{}</end><in>{}</in><out>{}</out><pproTicksIn>{}</pproTicksIn><pproTicksOut>{}</pproTicksOut>{file}<sourcetrack><mediatype>audio</mediatype><trackindex>{channel}</trackindex></sourcetrack></clipitem>"#,
+            at.0,
+            at.1,
+            frames.0,
+            frames.1,
+            tick(played.0),
+            tick(played.1)
+        )
+    };
+    let left = [clip(1, 1, (956, 1177), (34, 255), (34, 242)), clip(2, 1, (1164, 1258), (6, 100), (18, 100))].concat();
+    let right = [clip(1, 2, (956, 1164), (34, 242), (34, 242)), clip(2, 2, (1164, 1246), (18, 100), (18, 100))].concat();
+    let doc = takes_doc("").replace("</video>", &format!("</video><audio><track>{left}</track><track>{right}</track></audio>"));
+    let (imp, rep) = fcp7_import(&doc, None);
+    assert!(!rep.has_warnings(), "{rep}");
+    let s = imp.project.sequence(only_seq(&imp)).unwrap();
+    let played: Vec<Vec<_>> = s.audio_tracks.iter().map(|t| t.items.iter().map(|c| (c.start, c.duration, c.source_in, c.speed)).collect()).collect();
+    let [left, right] = &played[..] else { panic!("one track per channel: {played:?}") };
+    assert_eq!(left, right);
+    assert_eq!(left.len(), 2);
+    assert!(left.iter().all(|c| c.3 == 1.0), "{left:?}");
+}
+
 /// A clip skipped because its overlap has no track left to move to was never imported, so a partner
 /// that links to it must not end up in a one-member link group.
 #[trial]
