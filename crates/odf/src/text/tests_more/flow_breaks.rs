@@ -39,6 +39,34 @@ fn a_page_break_after_starts_the_next_paragraph_on_a_page() {
     assert_eq!(c.matches(r#"fo:break-before="page""#).count(), 1, "{c}");
 }
 
+/// The paragraphs of `texts`, laid out in Word's compatibility mode `mode`, written as ODT and
+/// read back: each one's text and whether it starts a page.
+fn reopened(mode: u32, texts: &[&str]) -> Vec<(String, bool)> {
+    let mut d = craft_wordmodel::Document::new();
+    d.settings.compat_mode = Some(mode);
+    d.body = texts
+        .iter()
+        .map(|t| std::sync::Arc::new(craft_wordmodel::Block::Para(craft_wordmodel::Paragraph::with_text(t, craft_wordmodel::CharProps::default()))))
+        .collect();
+    let d = import(&export(&d).unwrap()).unwrap();
+    d.body.iter().filter_map(|b| b.as_para()).map(|p| (p.text.to_string(), p.props.page_break_before == Some(true))).collect()
+}
+
+#[test]
+fn no_blank_line_follows_a_page_break() {
+    let was = |t: &str, pb: bool| (t.to_string(), pb);
+    // A break in a paragraph of its own, as Ctrl+Enter makes it, and one ending a text: the next
+    // paragraph is the first of its page.
+    assert_eq!(reopened(15, &["One.", "\u{C}", "Two."]), [was("One.", false), was("", false), was("Two.", true)]);
+    assert_eq!(reopened(15, &["One.\u{C}", "Two."]), [was("One.", false), was("Two.", true)]);
+    // Text after the break starts the page itself.
+    assert_eq!(reopened(15, &["One.\u{C}More.", "Two."]), [was("One.", false), was("More.", true), was("Two.", false)]);
+    // A Word 2003 document has the blank line.
+    assert_eq!(reopened(11, &["One.\u{C}", "Two."]), [was("One.", false), was("", true), was("Two.", false)]);
+    // The page of a break that ends the document stays.
+    assert_eq!(reopened(15, &["One.", "\u{C}"]), [was("One.", false), was("", true)]);
+}
+
 #[test]
 fn kept_lines_and_widow_control_are_read_and_written() {
     let styles = format!(

@@ -1106,6 +1106,9 @@ pub fn export_template(doc: &Document) -> Result<Vec<u8>, String> {
     export_as(doc, TEMPLATE_MIME)
 }
 
+/// The compatibility mode of Word 2003's documents, `.doc` among them.
+const WORD_2003: u32 = 11;
+
 fn export_as(doc: &Document, mime: &str) -> Result<Vec<u8>, String> {
     let flow = model::from_doc_with(
         doc,
@@ -1123,6 +1126,8 @@ fn export_as(doc: &Document, mime: &str) -> Result<Vec<u8>, String> {
             boxes: true,
             numbering: false,
             numbered_headings: false,
+            // Word 2003 and before moved the paragraph's mark to the new page, as an empty line.
+            break_after: doc.settings.effective_compat_mode() > WORD_2003,
             ..Default::default()
         },
     );

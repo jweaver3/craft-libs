@@ -718,6 +718,7 @@ fn flow_paras_in(doc: &Document, p: &Paragraph, opts: FlowOpts, links: &mut Draw
         // Direction can come from the paragraph's style (`w:bidi` in the style's pPr).
         rtl: doc.styles.resolve_para(&p.props).bidi,
         page_break: p.props.page_break_before.unwrap_or(false),
+        break_after: false,
         keep_next: p.props.keep_next.unwrap_or(false),
         inlines: Vec::new(),
         spacing: direct_spacing(&p.props),
@@ -738,6 +739,7 @@ fn flow_paras_in(doc: &Document, p: &Paragraph, opts: FlowOpts, links: &mut Draw
     let in_code = kind == Kind::Code;
     let mut k = 0usize;
     let mut control = OpenControl::default();
+    let break_after = opts.break_after && ends_in_break(doc, p);
     for (range, props) in p.run_ranges() {
         let Some(text) = p.text.get(range.clone()) else { continue };
         // Deleted objects and page breaks stay out even when tracking: the flow has no marks for them.
@@ -766,9 +768,11 @@ fn flow_paras_in(doc: &Document, p: &Paragraph, opts: FlowOpts, links: &mut Draw
             });
         }
         let mut buf = String::new();
-        for c in text.chars() {
+        for (at, c) in text.char_indices() {
             if c == PAGE_BREAK {
-                if !hidden {
+                if !hidden && break_after && !out.page_break && range.start + at + c.len_utf8() == p.text.len() {
+                    out.break_after = true;
+                } else if !hidden {
                     out.push_text(&std::mem::take(&mut buf), &f);
                     let extra = out.extra.as_ref().and_then(|x| {
                         let mut x = (**x).clone();
@@ -782,6 +786,7 @@ fn flow_paras_in(doc: &Document, p: &Paragraph, opts: FlowOpts, links: &mut Draw
                         align: p.props.align,
                         rtl: out.rtl,
                         page_break: true,
+                        break_after: false,
                         keep_next: p.props.keep_next.unwrap_or(false),
                         inlines: Vec::new(),
                         spacing: direct_spacing(&p.props),
@@ -1181,6 +1186,16 @@ fn kept_index(doc: &Document, bl: &Blocks, i: usize) -> Option<(usize, std::sync
     (paras.len() == *n && craft_wordmodel::kept::run_fingerprint(paras.into_iter()) == *run).then(|| (*n, xml.clone()))
 }
 
+/// Whether `p` ends in a page break it can carry itself. Its mark stays before the break, as in
+/// Word: the next paragraph is the first of the new page. Not a paragraph that also starts a page
+/// or a column, since no format's paragraph has both breaks, nor one in a text frame.
+fn ends_in_break(doc: &Document, p: &Paragraph) -> bool {
+    p.text.ends_with(PAGE_BREAK) && !p.text.starts_with(craft_wordmodel::para::COLUMN_BREAK) && {
+        let rp = doc.styles.resolve_para(&p.props);
+        !rp.page_break_before && rp.frame.is_none()
+    }
+}
+
 /// Where the text of each level's last numbered paragraph starts, points.
 type ItemText = [Option<f32>; 9];
 
@@ -1250,7 +1265,12 @@ fn flow_blocks(doc: &Document, bl: &Blocks, depth: usize, tracked: FlowOpts, lin
             continue;
         }
         match &**b {
-            Block::Para(p) => out.extend(flow_paras_at(doc, p, tracked, &mut at, links).into_iter().map(FBlock::Para)),
+            Block::Para(p) => {
+                // Only the text's own paragraphs break pages, and a break with nothing after it is
+                // the empty page it leaves.
+                let opts = FlowOpts { break_after: tracked.break_after && depth == 0 && i + 1 < bl.len(), ..tracked };
+                out.extend(flow_paras_at(doc, p, opts, &mut at, links).into_iter().map(FBlock::Para));
+            }
             Block::Table(t) if depth < MAX_DEPTH => out.push(FBlock::Table(flow_table(doc, t, depth, tracked, links))),
             Block::Table(t) => {
                 for r in &t.rows {
