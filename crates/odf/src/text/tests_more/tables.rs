@@ -250,6 +250,23 @@ fn a_shared_edge_keeps_the_line_with_a_width_over_a_width_0_one() {
     assert!(out.contains(r#"fo:border-bottom="1.5pt solid #00ff00""#), "the lower cell's top line: {out}");
 }
 
+/// Word's files give the bottom line of a cell merged across rows in the last of them; ODF's merged
+/// cell is written once, in the first.
+#[test]
+fn a_cell_merged_across_rows_has_its_last_rows_bottom_line() {
+    use craft_wordmodel::props::VMerge;
+    let red = Border { style: BorderStyle::Single, width: 2.0, color: Some(Rgb(255, 0, 0)), space: 0.0 };
+    let mut d = Document::new();
+    let mut t = craft_wordmodel::Table::new(4, 2, 288.0);
+    for (r, merge) in [VMerge::Restart, VMerge::Continue, VMerge::Continue].into_iter().enumerate() {
+        t.rows[r].cells[0].props.vmerge = merge;
+        t.rows[r].cells[0].props.borders = Some(Borders { bottom: (r == 2).then_some(red), ..Borders::default() });
+    }
+    d.body = vec![std::sync::Arc::new(Block::Table(t)), craft_wordmodel::para_block(craft_wordmodel::Paragraph::default())];
+    let back = import(&export(&d).unwrap()).unwrap();
+    assert_eq!(side(cells(&back)[0].borders, |b| b.bottom), Some((BorderStyle::Single, 2.0)));
+}
+
 /// A one-cell table with style `T` (and `auto` automatic styles), its cell `C`.
 fn one_cell_table(auto: &str, styles: Option<&str>) -> Document {
     let content = format!(

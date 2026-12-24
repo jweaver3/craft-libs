@@ -4,6 +4,12 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-odf: a cell merged across rows keeps its bottom border in ODT
+
+- Word gives the bottom border of a cell merged across rows in the last of them. The ODT writer
+  looked in the first, so the merged cell lost it. The line of the cell below the merged one counts
+  too, as it does for other cells.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

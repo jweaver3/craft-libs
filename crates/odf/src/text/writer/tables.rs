@@ -56,9 +56,12 @@ pub(in crate::text) fn cell_props(t: &FTable, ri: usize, g0: usize, c: &model::C
             hit
         })
     });
-    let below = t.rows.get(ri + 1).and_then(|r| cell_starting_at(r, g0));
+    // A cell merged across rows ends in the last of them, where Word's files give its bottom line.
+    let end = ri + c.rowspan.clamp(1, 1000) as usize - 1;
+    let last = t.rows.get(end).filter(|_| end > ri).and_then(|r| cell_starting_at(r, g0)).filter(|l| l.covered && l.borders.is_some()).unwrap_or(c);
+    let below = t.rows.get(end + 1).and_then(|r| cell_starting_at(r, g0));
     let left = shared(line(c, |b| b.left), left_cell.and_then(|l| line(l, |b| b.right)));
-    let bottom = shared(line(c, |b| b.bottom), below.and_then(|b| line(b, |x| x.top)));
+    let bottom = shared(line(last, |b| b.bottom), below.and_then(|b| line(b, |x| x.top)));
     let top = if ri == 0 { line(c, |b| b.top) } else { None };
     let right = if g0 + c.colspan.clamp(1, 63) as usize >= cols { line(c, |b| b.right) } else { None };
     let mut m = c.margins.filter(|m| m.iter().all(|v| v.is_finite())).unwrap_or(WORD_CELL_MARGINS);
