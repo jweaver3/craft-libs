@@ -169,7 +169,7 @@ fn list_level_positions_are_read_and_written() {
 
 #[test]
 fn list_level_positions_given_by_the_labels_width_are_read() {
-    // The first way ODF had (§19.861 `label-width-and-position`, the default mode): the label's
+    // The first way ODF had (`label-width-and-position`, the default mode): the label's
     // place and width, the text after it.
     let level = |properties: &str| {
         let styles = format!(
