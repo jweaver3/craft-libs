@@ -323,7 +323,7 @@ fn page_parts(doc: &Document, sec: &SectionProps, w: &mut Writer) -> PageParts {
                     doc,
                     &part.blocks,
                     // Pictures, shapes, text boxes, charts and objects too, as in the body.
-                    model::FlowOpts { fields: true, lists: true, chars: true, paras: true, boxes: true, ..Default::default() },
+                    model::FlowOpts { fields: true, lists: true, chars: true, paras: true, boxes: true, frames: true, ..Default::default() },
                 );
                 w.blocks(&blocks, &mut body, 0);
             }
@@ -1121,6 +1121,7 @@ fn export_as(doc: &Document, mime: &str) -> Result<Vec<u8>, String> {
             chars: true,
             paras: true,
             boxes: true,
+            frames: true,
             numbering: false,
             numbered_headings: false,
             ..Default::default()

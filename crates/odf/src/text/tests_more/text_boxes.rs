@@ -34,6 +34,49 @@ fn boxes(d: &Document) -> Vec<((f32, f32), bool, String)> {
 }
 
 #[test]
+fn paragraphs_in_a_text_frame_are_in_a_text_box() {
+    use craft_wordmodel::para::{Anchor, FloatAlign};
+    use craft_wordmodel::props::TextFrame;
+    let right =
+        |v_anchor: &str| TextFrame { x_align: Some("right".into()), h_anchor: "margin".into(), v_anchor: v_anchor.into(), ..Default::default() };
+    let para = |text: &str, frame: Option<TextFrame>| {
+        let mut p = craft_wordmodel::Paragraph::with_text(text, Default::default());
+        p.props.frame = frame;
+        craft_wordmodel::para_block(p)
+    };
+    let mut d = Document::new();
+    // A frame placed nowhere; two paragraphs in one frame and one in another, before the paragraph
+    // they are placed by; a last one, level with its text whatever its anchor, with nothing after.
+    let unplaced = TextFrame { h_anchor: "page".into(), v_anchor: "page".into(), ..Default::default() };
+    let top = TextFrame { y: 36.0, ..right("page") };
+    let framed = [("Unplaced", unplaced), ("One", right("text")), ("Two", right("text")), ("Top", top)];
+    d.body = framed.into_iter().map(|(text, f)| para(text, Some(f))).chain([para("Text", None), para("End", Some(right("page")))]).collect();
+    let bytes = export(&d).unwrap();
+    let c = crate::text::tests::content_of(&bytes);
+    // They fit their text: no width of their own.
+    assert!(c.matches("<draw:frame ").count() == 3 && !c.contains("svg:width"), "{c}");
+
+    let d = import(&bytes).unwrap();
+    let box_text = |id: u32| d.parts[&id].blocks.iter().filter_map(|b| b.as_para()).map(|p| p.text.clone()).collect::<Vec<_>>().join("|");
+    let read: Vec<(String, Vec<(String, Anchor)>)> = d
+        .body
+        .iter()
+        .filter_map(|b| b.as_para())
+        .map(|p| {
+            let boxes = p.objects.iter().map(|o| {
+                let (_, _, float) = o.frame().unwrap();
+                assert_eq!((float.h_rel, float.h_align), (Anchor::Margin, Some(FloatAlign::End)));
+                (box_text(o.text_box().unwrap()), float.v_rel)
+            });
+            (p.text.replace(OBJ, ""), boxes.collect())
+        })
+        .collect();
+    let held = [("One|Two".to_string(), Anchor::Paragraph), ("Top".into(), Anchor::Page)];
+    let end = vec![("End".to_string(), Anchor::Paragraph)];
+    assert_eq!(read, [("Unplaced".to_string(), vec![]), ("Text".to_string(), held.to_vec()), (String::new(), end)]);
+}
+
+#[test]
 fn a_text_box_keeps_its_text() {
     let d = open(r#"text:anchor-type="paragraph""#, "<text:p>Inside</text:p><text:p>the box</text:p>");
     assert_eq!(boxes(&d), [((144.0, 72.0), true, "Inside|the box".to_string())]);

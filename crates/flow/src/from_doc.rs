@@ -1,3 +1,4 @@
+use super::text_frames::TextFrames;
 use super::types::{
     BoxLook, Cell, Dropped, FBlock, FComment, FTable, Flow, FlowOpts, Fmt, FmtChange, Img, Inline, Kind, ListInfo, MAX_DEPTH, MAX_GROUP_DEPTH,
     MAX_LINK, MAX_RUN_STRINGS, Member, Meta, Para, RevMark, Spacing, dropped,
@@ -1225,6 +1226,7 @@ fn flow_blocks(doc: &Document, bl: &Blocks, depth: usize, tracked: FlowOpts, lin
     let mut out = Vec::new();
     let mut skip = 0usize;
     let mut at: ItemText = [None; 9];
+    let mut frames = TextFrames::default();
     for (i, b) in bl.iter().enumerate() {
         if skip > 0 {
             skip -= 1;
@@ -1249,6 +1251,7 @@ fn flow_blocks(doc: &Document, bl: &Blocks, depth: usize, tracked: FlowOpts, lin
             skip = ix.0.saturating_sub(1);
             continue;
         }
+        let from = out.len();
         match &**b {
             Block::Para(p) => out.extend(flow_paras_at(doc, p, tracked, &mut at, links).into_iter().map(FBlock::Para)),
             Block::Table(t) if depth < MAX_DEPTH => out.push(FBlock::Table(flow_table(doc, t, depth, tracked, links))),
@@ -1260,7 +1263,12 @@ fn flow_blocks(doc: &Document, bl: &Blocks, depth: usize, tracked: FlowOpts, lin
                 }
             }
         }
+        // (A cell's paragraphs stay in the cell.)
+        if tracked.frames && depth == 0 {
+            frames.place(doc, b, from, &mut out);
+        }
     }
+    frames.close(&mut out);
     out
 }
 

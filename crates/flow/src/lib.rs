@@ -26,6 +26,7 @@ mod from_doc;
 mod labels;
 mod media;
 pub mod odf_object;
+mod text_frames;
 mod to_doc;
 mod types;
 pub use types::continues_list;
