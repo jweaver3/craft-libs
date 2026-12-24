@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-flow: titles and quotes of a localized Word are recognized
+
+- A paragraph in Word's "Title", "Quote" or "Intense Quote" style is one whatever the style's id: a German Word writes `Titel` and `Zitat`. It was exported to HTML, Markdown, LaTeX and RTF as an ordinary paragraph.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
