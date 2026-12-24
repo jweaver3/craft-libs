@@ -684,13 +684,16 @@ pub(super) fn frame_of(f: &Float, w: f32, h: f32) -> (&'static str, String, Stri
         Some(FloatAlign::End) | Some(FloatAlign::Outside) => "bottom",
         None => "from-top",
     };
-    let d = |v: f32| pt(if v.is_finite() { v.clamp(0.0, MAX_LEN) } else { 0.0 });
+    // An ODF frame is aligned with its margins, so one on the side it is aligned to would move it
+    // off that edge. In the document the frame itself is at the edge, and the distance is only the
+    // text's.
+    let d = |v: f32, aligned: FloatAlign, to: Option<FloatAlign>| pt(if v.is_finite() && to != Some(aligned) { v.clamp(0.0, MAX_LEN) } else { 0.0 });
     let props = format!(
         " style:wrap=\"{wrap}\" style:horizontal-pos=\"{hpos}\" style:horizontal-rel=\"{hrel}\" style:vertical-pos=\"{vpos}\" style:vertical-rel=\"{vrel}\" fo:margin-left=\"{}\" fo:margin-right=\"{}\" fo:margin-top=\"{}\" fo:margin-bottom=\"{}\"",
-        d(f.dist),
-        d(f.dist),
-        d(f.dist_top),
-        d(f.dist_bottom)
+        d(f.dist, FloatAlign::Start, f.h_align),
+        d(f.dist, FloatAlign::End, f.h_align),
+        d(f.dist_top, FloatAlign::Start, f.v_align),
+        d(f.dist_bottom, FloatAlign::End, f.v_align)
     );
     let mut xy = String::new();
     let p = |v: f32| pt(if v.is_finite() { v.clamp(-MAX_LEN, MAX_LEN) } else { 0.0 });
