@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-doc-binary: a field keeps its font, size and colour
+
+- A page number, date, form answer or other field in a `.doc` file has the formatting of its result, as in a `.docx`. It opened, and was saved again, with the formatting of the paragraph's style.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

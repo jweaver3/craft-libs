@@ -297,6 +297,29 @@ fn fields_links_and_bookmarks_round_trip() {
     assert!(q.objects.iter().any(|o| matches!(o, InlineObject::BookmarkEnd { name } if name == "Spot")));
 }
 
+/// A field looks as its result does: a page number keeps its size and font, a form's answer its
+/// weight. A field that shows nothing keeps its own. They came back with the paragraph's.
+#[test]
+fn a_field_keeps_its_look() {
+    let field = |instr: &str, result: &str| InlineObject::Field {
+        instr: instr.into(),
+        result: result.into(),
+        locked: false,
+        dirty: false,
+        code: false,
+        form: String::new(),
+    };
+    let look = CharProps { bold: Some(true), size: Some(8.0), font: Some("Verdana".into()), ..Default::default() };
+    let mut p = para("Page of ");
+    p.insert_object(8, field("FORMCHECKBOX", ""), &look).unwrap();
+    p.insert_object(5, field("PAGE", "7"), &look).unwrap();
+    let r = round(&doc_of(vec![p]));
+    let q = r.body[0].as_para().unwrap();
+    let anchors: Vec<_> = q.text.match_indices('\u{FFFC}').map(|(at, _)| q.props_of_char(at)).map(|c| (c.bold, c.size, c.font.clone())).collect();
+    assert_eq!(anchors, vec![(look.bold, look.size, look.font.clone()); 2]);
+    assert_eq!(q.props_of_char(0).bold, None, "the text beside them has its own");
+}
+
 /// A 2×1 PNG.
 fn png() -> Vec<u8> {
     let img = image::RgbaImage::from_pixel(2, 1, image::Rgba([10, 200, 30, 255]));
