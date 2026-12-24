@@ -2,8 +2,8 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use craft_idml::model::{
-    ColorSpace, GradientStop, GraphicPart, InkDefinition, StrokeStyleKind, StyleGroup, StyleKind, StyleNode, SwatchKind, color_groups, named,
-    preference, stroke_styles, style_groups, swatches,
+    ColorSpace, GradientStop, GraphicPart, InkDefinition, ParagraphAlignmentValues, StrokeStyleKind, StyleGroup, StyleKind, StyleNode, SwatchKind,
+    color_groups, named, preference, stroke_styles, style_groups, swatches,
 };
 use craft_idml::{El, parse_part, part_root, part_xml};
 
@@ -196,4 +196,15 @@ fn inks_listed_as_not_printing_are_written_so() {
     let el = part.to_el();
     let print: Vec<_> = el.children("Ink").map(|i| (i.attr("Name"), i.attr("PrintInk"))).collect();
     assert_eq!(print, [(Some("Gold"), Some("true")), (Some("Navy"), Some("false"))]);
+}
+
+/// InDesign saves "Ignore" as an enumeration, and a distance as a number.
+#[test]
+fn same_style_spacing_is_written_as_it_was_read() {
+    for value in ["SetIgnore", "6"] {
+        let xml = format!("<ParagraphStyle><Properties><SameParaStyleSpacing>{value}</SameParaStyleSpacing></Properties></ParagraphStyle>");
+        let style = parse_part(xml.as_bytes()).unwrap();
+        let attrs = ParagraphAlignmentValues::from_el(&style).to_attrs();
+        assert_eq!(attrs, [("SameParaStyleSpacing".to_string(), value.to_string())]);
+    }
 }

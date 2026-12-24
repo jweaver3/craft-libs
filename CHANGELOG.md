@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-idml: "Ignore" for spacing within a paragraph style is saved as InDesign saves it
+
+- `ParagraphAlignmentValues::to_attrs` writes `SameParaStyleSpacing="SetIgnore"`, not `Nothing`, when the space between paragraphs of the same style is not set.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
