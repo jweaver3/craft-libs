@@ -224,6 +224,8 @@ pub(super) struct Writer {
     pub(super) named_text: std::collections::BTreeSet<String>,
     /// Text boxes written so far (their frames' names).
     boxes: usize,
+    /// Whether the members being written are those of a group behind the text.
+    group_behind: bool,
     /// Export stacking orders, also used by the header/footer writer.
     pub(super) stacking: super::frames::Stacking,
     /// Notes written so far (their ids), and footnotes and endnotes among them (their numbers).

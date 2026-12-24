@@ -329,8 +329,13 @@ impl Writer {
         // Always placed by a style: in line, standing on the baseline (LibreOffice puts a frame
         // with no placement at the line's top).
         let (anchor, props, xy) = placement(place, img.w, img.h);
-        let (anchor, style) =
-            (anchor, format!(" draw:style-name=\"{}\"{xy}", self.graphic_style(format!("{}{props}{clip}", super::GRAPHICS_PARENT))));
+        let (anchor, style) = (
+            anchor,
+            format!(
+                " draw:style-name=\"{}\"{xy}",
+                self.graphic_style(format!("{}{props}{}{clip}", super::GRAPHICS_PARENT, self.member_layer(place)))
+            ),
+        );
         let z = place.z_index(self.stacking);
         out.push_str(&format!(
             "<draw:frame draw:name=\"{}Image{n}\"{style}{anchor} svg:width=\"{}\" svg:height=\"{}\" draw:z-index=\"{z}\">{inner}",
@@ -353,6 +358,27 @@ impl Writer {
         out.push_str("</draw:frame>");
     }
 
+    /// The layer (`style:run-through`) of a shape at `place`, unless its wrapping states it
+    /// already. LibreOffice puts a shape without one behind the text, where the background of a
+    /// table cell or paragraph covers it.
+    fn layer(&self, place: Place<'_>) -> &'static str {
+        use craft_wordmodel::para::Wrap;
+        match place {
+            Place::Member(..) => self.member_layer(place),
+            Place::Text(Some(f)) if matches!(f.wrap, Wrap::BehindText | Wrap::InFrontOfText) => "",
+            Place::Text(_) => " style:run-through=\"foreground\"",
+        }
+    }
+
+    /// The layer of a member of a group: the group's, which LibreOffice reads from each member.
+    pub(in crate::text) fn member_layer(&self, place: Place<'_>) -> &'static str {
+        match place {
+            Place::Member(..) if self.group_behind => " style:run-through=\"background\"",
+            Place::Member(..) => " style:run-through=\"foreground\"",
+            Place::Text(_) => "",
+        }
+    }
+
     /// A group (ODF 1.3 §10.3.15 `draw:g`) of `size`: anchored and wrapping as its float says, in
     /// line without one; its members at their offsets from its corner.
     pub(in crate::text) fn group(
@@ -371,6 +397,7 @@ impl Writer {
         let z = crate::text::frames::z_index(float, self.stacking);
         out.push_str(&format!("<draw:g draw:name=\"{}Group{}\" draw:style-name=\"{style}\"{anchor} draw:z-index=\"{z}\">", self.prefix, self.boxes));
         let at = Place::Text(float).origin();
+        self.group_behind = float.is_some_and(|f| f.wrap == craft_wordmodel::para::Wrap::BehindText);
         self.members(members, at, 0, out);
         out.push_str("</draw:g>");
         if let Some(m) = reopen {
@@ -406,7 +433,7 @@ impl Writer {
         self.close_ins(out);
         let frame = box_look_attrs(look, &mut self.draw_defs, self.prefix);
         let (anchor, props, xy) = placement(place, size.0, size.1);
-        let style = self.graphic_style(format!("{}{props}{frame}", super::FRAME_PARENT));
+        let style = self.graphic_style(format!("{}{props}{}{frame}", super::FRAME_PARENT, self.member_layer(place)));
         let mut body = self.story(blocks);
         if body.is_empty() {
             body.push_str("<text:p/>");
@@ -454,7 +481,8 @@ impl Writer {
         let reopen = self.open_ins.as_ref().map(|(m, _)| m.clone());
         self.close_ins(out);
         let float = place.float();
-        let (anchor, props, xy) = placement(place, size.0, size.1);
+        let (anchor, mut props, xy) = placement(place, size.0, size.1);
+        props.push_str(self.layer(place));
         let look_attrs = shape_look_attrs(look, &mut self.draw_defs, self.prefix);
         let style = self.graphic_style(format!("{props}{look_attrs}"));
         let body = self.story(blocks);
