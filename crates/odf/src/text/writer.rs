@@ -22,6 +22,8 @@ pub(super) use props::{
 use props::{parent_style, text_props};
 use tracked::{Item, join_deleted_marks};
 
+pub(super) use props::AUTO_COLOR;
+
 // ---------------------------------------------------------------------------------------------
 // Export
 

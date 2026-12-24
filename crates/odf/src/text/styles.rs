@@ -1769,6 +1769,10 @@ impl Styles {
         if s.parent.is_none() && fmt.size.is_none() && self.doc_size() != self.default_size {
             fmt.size = self.default_size;
         }
+        // Its font, likewise.
+        if s.parent.is_none() && fmt.font.is_none() && self.doc_font() != self.default_font {
+            fmt.font = self.default_font.as_deref().map(std::sync::Arc::from);
+        }
         // And its language, likewise.
         if s.parent.is_none()
             && let Some(lang) = self.default_lang.as_ref().filter(|l| self.document_lang().as_ref() != Some(*l))

@@ -102,3 +102,73 @@ fn heading_styles_round_trip() {
         assert_eq!((pa.space_before, pa.space_after, pa.keep_next), (pb.space_before, pb.space_after, pb.keep_next), "{id}");
     }
 }
+
+/// A document whose Normal has a font, colour, weight and alignment of its own: a plain
+/// paragraph with an automatic-colour run, one in a style based on Normal, one in a style that
+/// isn't.
+fn with_normal_look() -> Document {
+    use craft_wordmodel::styles::{Style, StyleKind};
+    let mut d = Document::new();
+    let sheet = std::sync::Arc::make_mut(&mut d.styles);
+    sheet.default_chr.font = Some("Liberation Serif".into());
+    let normal = sheet.get_mut("Normal").unwrap();
+    normal.chr = CharProps {
+        font: Some("Liberation Mono".into()),
+        color: Some(TextColor::Rgb(Rgb(200, 0, 0))),
+        bold: Some(true),
+        spacing: Some(2.0),
+        ..Default::default()
+    };
+    normal.para.align = Some(craft_wordmodel::Align::Right);
+    for (id, based_on) in [("Based", Some("Normal".to_string())), ("Apart", None)] {
+        sheet.styles.push(Style { id: id.into(), name: id.into(), kind: StyleKind::Paragraph, based_on, ..Default::default() });
+    }
+    let para = |text: &str, style: Option<&str>, color| {
+        let mut p = Paragraph::new();
+        p.text = text.into();
+        p.runs = vec![craft_wordmodel::para::Run { len: text.len(), props: CharProps { color, ..Default::default() } }];
+        p.props.style = style.map(Into::into);
+        para_block(p)
+    };
+    d.body = vec![
+        para("plain", None, None),
+        para("auto", None, Some(TextColor::Auto)),
+        para("based", Some("Based"), None),
+        para("apart", Some("Apart"), None),
+    ];
+    d
+}
+
+/// The definition of the common paragraph style `name` in `styles`.
+fn definition<'a>(styles: &'a str, name: &str) -> &'a str {
+    let at = styles.find(&format!("<style:style style:name=\"{name}\"")).unwrap_or_else(|| panic!("{name} in {styles}"));
+    let rest = &styles[at..];
+    &rest[..rest.find("</style:style>").unwrap()]
+}
+
+#[test]
+fn text_takes_the_look_of_the_normal_style() {
+    let bytes = export(&with_normal_look()).unwrap();
+    let styles = crate::text::tests::styles_of(&bytes);
+    let standard = definition(&styles, "Standard");
+    for look in ["Liberation Mono", "fo:color=\"#c80000\"", "fo:font-weight=\"bold\"", "fo:letter-spacing=", "fo:text-align=\"end\""] {
+        assert!(standard.contains(look), "{look} in {standard}");
+    }
+    // The styles based on Normal take it from Standard, the others don't.
+    assert!(definition(&styles, "Based").contains("style:parent-style-name=\"Standard\""));
+    assert!(!definition(&styles, "Apart").contains("style:parent-style-name"));
+    // Automatic text isn't Normal's colour.
+    assert!(crate::text::tests::content_of(&bytes).contains("style:use-window-font-color=\"true\""));
+
+    let back = import(&bytes).unwrap();
+    let shown = |i: usize| {
+        let p = back.body[i].as_para().unwrap();
+        let c = back.styles.resolve_char(p.props.style.as_deref(), &p.runs[0].props);
+        (c.font.to_string(), c.color)
+    };
+    let red = TextColor::Rgb(Rgb(200, 0, 0));
+    assert_eq!(shown(0), ("Liberation Mono".to_string(), red));
+    assert_ne!(shown(1).1, red);
+    assert_eq!(shown(2), ("Liberation Mono".to_string(), red));
+    assert_eq!(shown(3).0, "Liberation Serif");
+}

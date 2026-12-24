@@ -69,12 +69,46 @@ fn kind_styles(doc: &Document, on_outline: &std::collections::BTreeSet<String>) 
             para.push_str(&format!(" style:contextual-spacing=\"{c}\""));
         }
         let outline = outline.map(|n| outline_attrs(doc, n, &pp, on_outline.contains(&id))).unwrap_or_default();
+        let parent = parent_attr(doc, &id, "Standard");
         s.push_str(&format!(
-            "<style:style style:name=\"{name}\" style:display-name=\"{display}\" style:family=\"paragraph\" style:parent-style-name=\"Standard\" style:next-style-name=\"Standard\"{outline} style:class=\"{class}\"><style:paragraph-properties{para}/><style:text-properties{}/></style:style>",
-            props_text(&cp)
+            "<style:style style:name=\"{name}\" style:display-name=\"{display}\" style:family=\"paragraph\"{parent} style:next-style-name=\"Standard\"{outline} style:class=\"{class}\"><style:paragraph-properties{para}/><style:text-properties{}/></style:style>",
+            style_text(doc, &id, &cp)
         ));
     }
     s
+}
+
+/// What the document's Normal style itself says of text and alignment beyond what the default
+/// style holds (its size, language and spacing): Standard's own properties, which the text and
+/// the styles based on Normal take from it.
+fn normal_look(doc: &Document) -> (craft_wordmodel::props::CharProps, Option<craft_wordmodel::Align>) {
+    let Some(normal) = doc.styles.get("Normal") else { return Default::default() };
+    let mut chr = with_complex_size(doc, "Normal", &normal.chr);
+    chr.size = None;
+    chr.lang = None;
+    (chr, normal.para.align)
+}
+
+/// `style:parent-style-name` of the style `id` is written as: `parent`, or none where that is
+/// Standard, Standard has a look of its own and `id` isn't based on Normal, so doesn't take it.
+fn parent_attr(doc: &Document, id: &str, parent: &str) -> String {
+    let apart = parent == "Standard"
+        && normal_look(doc) != Default::default()
+        && doc.styles.get(id).is_some()
+        && !doc.styles.chain(id).iter().any(|s| s.id == "Normal");
+    if apart { String::new() } else { format!(" style:parent-style-name=\"{parent}\"") }
+}
+
+/// The text properties of the style written for `id`, being `chr`: automatic text over a base
+/// style's colour says so.
+fn style_text(doc: &Document, id: &str, chr: &craft_wordmodel::props::CharProps) -> String {
+    use craft_wordmodel::props::TextColor;
+    let mut p = props_text(chr);
+    let colored = |s: &&craft_wordmodel::styles::Style| s.id != id && matches!(s.chr.color, Some(TextColor::Rgb(_)));
+    if chr.color == Some(TextColor::Auto) && doc.styles.chain(id).iter().any(colored) {
+        p.push_str(super::writer::AUTO_COLOR);
+    }
+    p
 }
 
 /// The styles of the headings in `blocks` (and their tables, to 16 levels deep) with a number by
@@ -184,13 +218,13 @@ fn custom_styles(doc: &Document, named: &std::collections::BTreeSet<String>, on_
                 super::writer::tab_stops(&tabs)
             })
             .unwrap_or_default();
-        let parent = odf_parent(doc, st.based_on.as_deref());
+        let parent = parent_attr(doc, &id, &odf_parent(doc, st.based_on.as_deref()));
         let outline = pp.outline_level.filter(|l| *l < 9).map(|l| outline_attrs(doc, l + 1, pp, on_outline.contains(&id))).unwrap_or_default();
         s.push_str(&format!(
-            "<style:style style:name=\"{}\" style:display-name=\"{}\" style:family=\"paragraph\" style:parent-style-name=\"{parent}\"{outline}><style:paragraph-properties{attrs}>{tabs}</style:paragraph-properties><style:text-properties{}/></style:style>",
+            "<style:style style:name=\"{}\" style:display-name=\"{}\" style:family=\"paragraph\"{parent}{outline}><style:paragraph-properties{attrs}>{tabs}</style:paragraph-properties><style:text-properties{}/></style:style>",
             super::writer::odf_name(&id),
             x(&super::writer::generated_style(&id).map_or_else(|| st.name.clone(), |(_, d)| d)),
-            props_text(&with_complex_size(doc, &id, &st.chr))
+            style_text(doc, &id, &with_complex_size(doc, &id, &st.chr))
         ));
     }
     s
@@ -392,7 +426,7 @@ fn styles_xml(
         ..Default::default()
     };
     let kern = doc.styles.default_chr.kern.is_some_and(|k| k > 0.0);
-    // Normal's font size (Standard, written empty, takes the default style's).
+    // Normal's font size, which Standard takes from the default style.
     let size = doc.styles.resolve_char(None, &Default::default()).size;
     let size = if size.is_finite() { size.clamp(1.0, 1638.0) } else { 12.0 };
     let tab = doc.settings.default_tab.clamp(1.0, 1584.0);
@@ -424,7 +458,13 @@ fn styles_xml(
         lang = doc.styles.resolve_char(None, &Default::default()).lang.as_deref().map(|l| super::writer::lang_attrs(l, "")).unwrap_or_default(),
         scripts = super::writer::script_attrs(&doc.styles.default_chr)
     ));
-    s.push_str("<style:style style:name=\"Standard\" style:family=\"paragraph\" style:class=\"text\"/>");
+    s.push_str("<style:style style:name=\"Standard\" style:family=\"paragraph\" style:class=\"text\"");
+    match normal_look(doc) {
+        look if look == Default::default() => s.push_str("/>"),
+        (chr, align) => {
+            s.push_str(&format!("><style:paragraph-properties{}/><style:text-properties{}/></style:style>", align_attr(align), props_text(&chr)))
+        }
+    }
     let mut on_outline = std::collections::BTreeSet::new();
     styles_numbered_by_own_level(&doc.body, 0, &mut on_outline);
     s.push_str(&kind_styles(doc, &on_outline));
