@@ -628,7 +628,7 @@ impl Reader<'_> {
         if let Some(adj) = adj {
             extra.corner = sppr
                 .and_then(|s| s.child("a:prstGeom"))
-                .and_then(|g| preset_adj(g, adj))
+                .and_then(|g| crate::read::freeform::preset_adj(g, adj))
                 .and_then(|v| u32::try_from(v.clamp(0, i64::from(craft_wordmodel::connector::MAX_CORNER))).ok());
         }
         // Arrowheads: any end type but `none` (ECMA-376 §20.1.10.33) is drawn as a triangle of its
@@ -664,8 +664,11 @@ impl Reader<'_> {
             self.glued.extend(extra.start.iter().chain(extra.end.iter()).map(|e| e.id));
         }
         extra.warp = wsp.child("wps:bodyPr").and_then(|b| b.child("a:prstTxWarp")).and_then(text_warp);
-        // A freeform: its custom geometry (#743: in a group too).
-        let freeform = sppr.and_then(|s| crate::read::freeform::cust_geom(s, w, h)).map(|mut f| {
+        // A freeform: its custom geometry (#743: in a group too), or that of a preset without a
+        // kind of its own.
+        let painted = (fill.is_some(), stroke.is_some() && stroke_width > 0.0);
+        let outline = |s| crate::read::freeform::cust_geom(s, w, h).or_else(|| crate::read::freeform::preset_geom(s, w, h, painted));
+        let freeform = sppr.and_then(outline).map(|mut f| {
             f.alpha = crate::read::freeform::line_alpha(ln);
             kind = ShapeKind::Freeform;
             Arc::new(f)
@@ -891,12 +894,6 @@ fn text_warp(e: &El) -> Option<TextWarp> {
         }
     }
     Some(w)
-}
-
-/// A preset geometry's adjust value `name` (`a:avLst/a:gd` with `fmla="val N"`).
-fn preset_adj(geom: &El, name: &str) -> Option<i64> {
-    let gd = geom.child("a:avLst")?.children("a:gd").find(|g| g.attr("name") == Some(name))?;
-    gd.attr("fmla")?.trim().strip_prefix("val")?.trim().parse::<i64>().ok()
 }
 
 fn effect_list(l: &El) -> ShapeEffects {
