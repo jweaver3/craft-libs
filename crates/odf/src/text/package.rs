@@ -1148,6 +1148,7 @@ fn export_as(doc: &Document, mime: &str) -> Result<Vec<u8>, String> {
     w.custom_props = doc.custom_props.iter().filter(|p| p.kind != "raw").map(|p| p.name.clone()).collect();
     w.user_fields = doc.custom_props.iter().filter(|p| p.odf_user_field && p.kind != "raw").map(|p| p.name.clone()).collect();
     w.variables = variables(doc);
+    w.numbering = doc.numbering.clone();
     w.forms_allowed = true;
     w.ranged = model::ranged_anchors(&flow.blocks);
     let mut body = String::new();
@@ -1267,6 +1268,7 @@ fn export_as(doc: &Document, mime: &str) -> Result<Vec<u8>, String> {
     hw.reserved = std::sync::Arc::clone(&w.reserved);
     hw.read_names = std::sync::Arc::clone(&w.read_names);
     hw.stacking = w.stacking;
+    hw.numbering = doc.numbering.clone();
     hw.accents = accents;
     hw.variables.clone_from(&w.variables);
     let parts: Vec<PageParts> = pages.iter().map(|(_, sec)| page_parts(doc, sec, &mut hw)).collect();
