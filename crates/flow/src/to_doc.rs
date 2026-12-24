@@ -772,6 +772,12 @@ impl<'a> Builder<'a> {
                         level.format = l.format;
                         level.text = l.text(i as u8);
                     }
+                    // No number, but the text around its place if it has one.
+                    Some(l) if l.format == craft_wordmodel::section::NumFormat::None => {
+                        level = num_levels.get(i).cloned().unwrap_or_default();
+                        level.format = l.format;
+                        level.text = format!("{}{}", l.prefix.as_str(), l.suffix.as_str());
+                    }
                     Some(l) if !ordered => {
                         if let Some(c) = l.bullet().filter(|c| !c.is_control() && !level.text.starts_with(*c)) {
                             let custom = levels_for(ListKind::BulletChar(c));

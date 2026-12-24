@@ -4,6 +4,11 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-flow, craft-odf, craft-rtf: a list level without a number adds no bullet
+
+- A paragraph whose list level shows nothing (`w:numFmt w:val="none"` and no text, as LibreOffice has on every heading of a DOCX it writes) is no list item in HTML, Markdown, LaTeX and RTF. It got a bullet, and headings were no headings any more in HTML and Markdown.
+- ODT and RTF files with such a level are read with it, and an ODT is written with it. It came out as a bullet, also when the level has a text such as "Note:", which was lost.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

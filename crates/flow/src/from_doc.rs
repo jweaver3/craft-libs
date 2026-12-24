@@ -639,6 +639,38 @@ fn numbered_by_outline(doc: &Document, p: &Paragraph, li: &ListInfo) -> bool {
         && doc.styles.para_style_props(&format!("Heading{}", li.level + 1)).0.numbering == Some(NumRef { num: li.list, level: li.level })
 }
 
+/// Whether a list level shows nothing before its paragraphs: it has no number format, and no text
+/// but the place its number would have.
+fn shows_no_label(level: &craft_wordmodel::numbering::Level, at: u8) -> bool {
+    level.format == NumFormat::None && level.text.replace(&format!("%{}", at.saturating_add(1)), "").trim().is_empty()
+}
+
+/// The level of the list `p` is in when it shows no label and `opts` is for a format whose lists
+/// always show one, so that `p` is no list item there.
+fn unlabeled_level<'a>(doc: &'a Document, p: &Paragraph, opts: FlowOpts) -> Option<&'a craft_wordmodel::numbering::Level> {
+    // ODT's lists have levels without a label; its writer is the one that asks for the labels but
+    // numbers headings itself.
+    if opts.lists && !opts.numbered_headings {
+        return None;
+    }
+    let n = doc.styles.resolve_para(&p.props).numbering?;
+    doc.numbering.level(n.num, n.level).filter(|l| shows_no_label(l, n.level))
+}
+
+/// `spacing` of `p`, a paragraph taken out of the list whose `level` places it, with that place
+/// where neither it nor its style has one of its own.
+fn placed_by_level(doc: &Document, p: &Paragraph, level: &craft_wordmodel::numbering::Level, spacing: &mut Spacing) {
+    let style = p.props.style.as_deref().filter(|_| p.props.numbering.is_none());
+    let (left, first) = style.map_or((false, false), |s| doc.styles.indents_over_list(s));
+    if !left && spacing.left.is_none() {
+        spacing.left = Some(level.indent);
+    }
+    if !first && spacing.first.is_none() {
+        // A tab after the missing label takes the text to the indent.
+        spacing.first = Some(if level.suffix == craft_wordmodel::numbering::LevelSuffix::Tab { 0.0 } else { -level.hanging });
+    }
+}
+
 /// A paragraph's list membership as the flow keeps it: without the list's identity and label
 /// unless `opts` asks for them, and none for a heading numbered only through its style or
 /// [`numbered_by_outline`], which a format with heading numbering of its own (ODT's outline style)
@@ -706,7 +738,14 @@ pub fn flow_paras(doc: &Document, p: &Paragraph) -> Vec<Para> {
 fn flow_paras_in(doc: &Document, p: &Paragraph, opts: FlowOpts, links: &mut DrawingLinks) -> Vec<Para> {
     let tracked = opts.tracked;
     let (kind, list) = para_kind(doc, p);
-    let list = flow_list(doc, kind, list, p, opts);
+    let mut spacing = direct_spacing(&p.props);
+    let list = match unlabeled_level(doc, p, opts) {
+        Some(level) => {
+            placed_by_level(doc, p, level, &mut spacing);
+            None
+        }
+        None => flow_list(doc, kind, list, p, opts),
+    };
     let mut done: Vec<Para> = Vec::new();
     // A side of width 0 (a DOCX border without `w:sz`) is drawn at the thinnest line here: no
     // format below has a border that is drawn and still takes no room (storytold/wordcraft#5065).
@@ -720,7 +759,7 @@ fn flow_paras_in(doc: &Document, p: &Paragraph, opts: FlowOpts, links: &mut Draw
         page_break: p.props.page_break_before.unwrap_or(false),
         keep_next: p.props.keep_next.unwrap_or(false),
         inlines: Vec::new(),
-        spacing: direct_spacing(&p.props),
+        spacing,
         borders,
         section: None,
         mark_ins: None,

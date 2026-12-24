@@ -143,6 +143,22 @@ fn a_word_before_the_number_is_kept() {
 }
 
 #[test]
+fn a_level_without_a_number_gets_no_bullet() {
+    let styles = [("A", ""), ("B", "Note:")]
+        .map(|(name, prefix)| {
+            format!(r#"<text:list-style style:name="{name}"><text:list-level-style-number text:level="1" style:num-format="" style:num-prefix="{prefix}"/></text:list-style>"#)
+        })
+        .concat();
+    let d = doc(&styles, &format!("{}<text:p>between</text:p>{}", list("A", &["one"], ""), list("B", &["two"], "")));
+    let labels = |d: &Document| {
+        let paras = d.body.iter().filter_map(|b| b.as_para()?.props.numbering);
+        paras.filter_map(|n| d.numbering.level(n.num, n.level)).map(|l| (l.format, l.text.replace("%1", ""))).collect::<Vec<_>>()
+    };
+    assert_eq!(labels(&d), [(NumFormat::None, String::new()), (NumFormat::None, "Note:".to_string())]);
+    assert_eq!(labels(&import(&export(&d).unwrap()).unwrap()), labels(&d));
+}
+
+#[test]
 fn list_level_positions_are_read_and_written() {
     // Each level's indent, hanging and number alignment (ODF 1.3 §17.19–17.20,
     // `style:list-level-properties` in label-alignment mode).
