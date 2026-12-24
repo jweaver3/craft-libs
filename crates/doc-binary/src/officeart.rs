@@ -10,8 +10,7 @@ use std::io::Write;
 
 use image::ImageEncoder;
 
-use craft_wordmodel::connector::HorizontalRule;
-use craft_wordmodel::props::{Align, Rgb};
+use craft_wordmodel::props::Rgb;
 
 /// Deepest container nesting walked (groups inside groups…).
 const MAX_DEPTH: usize = 12;
@@ -414,18 +413,6 @@ impl Props {
                 _ => {}
             }
         }
-    }
-
-    /// The rule this shape is, `None` for any other shape. One that gives no width is as wide
-    /// as its line.
-    pub(crate) fn rule(&self) -> Option<HorizontalRule> {
-        let align = match self.hr_align {
-            1 => Align::Center,
-            2 => Align::Right,
-            _ => Align::Left,
-        };
-        let pct = self.hr_pct.unwrap_or(1000).min(1000) as f32 / 10.0;
-        self.hr.then_some(HorizontalRule { pct, align, standard: self.hr_standard })
     }
 }
 

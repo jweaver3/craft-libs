@@ -6,10 +6,10 @@ use std::collections::{BTreeMap, HashMap};
 use std::ops::Range;
 use std::sync::Arc;
 
-use craft_wordmodel::connector::ShapeExtra;
+use craft_wordmodel::connector::{HorizontalRule, ShapeExtra};
 use craft_wordmodel::fill::Fill;
 use craft_wordmodel::para::{InlineObject, ShapeKind};
-use craft_wordmodel::props::Rgb;
+use craft_wordmodel::props::{Align, Rgb};
 
 use crate::officeart;
 
@@ -218,7 +218,17 @@ pub(crate) fn rule(data: &[u8], fc_pic: u32) -> Option<InlineObject> {
     let recs = officeart::children(p.body, &mut 100);
     let sp = recs.iter().find(|r| r.typ == officeart::rt::SP_CONTAINER).map(|r| officeart::shape(r.body, &mut 100))?;
     let props = sp.props;
-    let hr = props.rule().filter(|_| props.pib.is_none())?;
+    if !props.hr || props.pib.is_some() {
+        return None;
+    }
+    let align = match props.hr_align {
+        1 => Align::Center,
+        2 => Align::Right,
+        _ => Align::Left,
+    };
+    // One that gives no width is as wide as its line.
+    let pct = props.hr_pct.unwrap_or(1000).min(1000) as f32 / 10.0;
+    let hr = HorizontalRule { pct, align, standard: props.hr_standard };
     Some(InlineObject::Shape {
         kind: ShapeKind::Rectangle,
         w: p.w.clamp(0.0, 1584.0),
