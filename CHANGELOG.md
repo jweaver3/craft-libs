@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-doc-binary: a list level without a label has no bullet
+
+- A `.doc` list level that has no text and isn't bulleted is read without a label. Paragraphs at such a level, such as headings in some files from LibreOffice, opened with a bullet.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
