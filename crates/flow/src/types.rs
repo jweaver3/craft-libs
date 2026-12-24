@@ -1072,6 +1072,8 @@ impl FTable {
             let mut ci = 0usize;
             while let Some(c) = self.rows.get(r).and_then(|row| row.get(ci)) {
                 let (span, rs, vmerge_restart) = (c.colspan.clamp(1, 63) as usize, c.rowspan.clamp(1, 1000) as usize, c.vmerge_restart);
+                // A merged cell's edges in each row are drawn as that row's cell says.
+                let (borders, shading) = (c.borders, c.shading);
                 if rs > 1 {
                     for k in 1..rs {
                         work += 1;
@@ -1096,7 +1098,10 @@ impl FTable {
                             continue;
                         }
                         if row.len() < 64 {
-                            row.insert(at, Cell { colspan: span as u32, covered: true, synthetic_covered: true, ..Default::default() });
+                            row.insert(
+                                at,
+                                Cell { colspan: span as u32, covered: true, synthetic_covered: true, borders, shading, ..Default::default() },
+                            );
                         }
                     }
                 }
