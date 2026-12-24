@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-odf: a list that goes on below its first level keeps that level's number in ODT files
+
+- An item such as "A.2" or "1.b" that follows other text shows the right number of the level above it. It could show "1.2" for "A.2", because the level above got a standard format.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

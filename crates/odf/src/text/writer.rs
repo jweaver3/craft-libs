@@ -9,6 +9,7 @@ mod notes;
 mod props;
 mod tables;
 mod tracked;
+mod unused_levels;
 
 use drawing::Place;
 pub(super) use drawing::WATERMARK_NAME;
@@ -244,6 +245,8 @@ pub(super) struct Writer {
     para_styles: Vec<((String, String, String), String)>,
     /// List styles: each level's kind, label and start.
     list_styles: Vec<[ListOut; 9]>,
+    /// The document's lists, for the levels no item is at (see `unused_levels`).
+    pub(super) numbering: std::sync::Arc<craft_wordmodel::numbering::Numbering>,
     /// The `xml:id` of the first list written for each flow list number, so a list that shows
     /// up again continues it.
     list_xml: HashMap<u32, String>,
@@ -998,7 +1001,7 @@ impl Writer {
                     };
                     let (opens, closes) = (wrap_of(start).map(|w| (w.0.clone(), 0)), wrap_of(end.saturating_sub(1)).map(|w| (Vec::new(), w.1)));
                     let _ = self.open_wrap(opens.as_ref(), out);
-                    self.list_styles.push(kinds);
+                    self.list_styles.push(self.all_levels(id, kinds));
                     let lname = format!("{}L{}", self.prefix, self.list_styles.len());
                     let id_of_list = id;
                     // Open lists: per level, what is open in it.
