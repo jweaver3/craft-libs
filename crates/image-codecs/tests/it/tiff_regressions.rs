@@ -151,6 +151,37 @@ fn ccitt_group4_tiff_decodes() {
     assert_eq!(d[0], 255, "white row of a WhiteIsZero image");
 }
 
+/// FillOrder 2 stores the bits of every byte lowest first, compressed bytes too, as fax software writes it. JPEG data
+/// keeps its own order. Each file must decode as the same picture stored in the usual order.
+#[test]
+fn bits_stored_lowest_first_read_as_the_same_picture() {
+    let data: Vec<u8> = (0..240u32).map(|i| (i * 37 + i / 7) as u8).collect();
+    // Group 4: a white row and two black ones, as in `ccitt_group4_tiff_decodes`.
+    let rows = strips(8, 3, 1, 1, 0, 3, &[0; 3]);
+    let group4 = Dir { chunks: vec![vec![0b1001_0011, 0b0101_0001, 0b0111_0000, 0b0000_0001, 0b0000_0000, 0b0001_0000]], ..rows };
+    let mut jpeg = Vec::new();
+    jpeg_encoder::Encoder::new(&mut jpeg, 95).encode(&data, 16, 15, jpeg_encoder::ColorType::Luma).expect("encode the JPEG strip");
+    let jpeg = Dir { chunks: vec![jpeg], ..strips(16, 15, 8, 1, 1, 15, &[0; 240]) };
+    let files = [
+        ("1 bit", strips(64, 30, 1, 1, 0, 4, &data), true),
+        ("4 bits", strips(16, 30, 4, 1, 1, 7, &data), true),
+        ("RGB", strips(8, 10, 8, 3, 2, 3, &data), true),
+        ("16 bits", strips(12, 10, 16, 1, 1, 10, &data), true),
+        ("Group 4", with_compression(group4, 4), true),
+        ("JPEG", with_compression(jpeg, 7), false),
+    ];
+    for (name, dir, mirrored) in files {
+        let mut turned = dir.clone().tag(266, SHORT, &[2]);
+        if mirrored {
+            turned.chunks.iter_mut().flatten().for_each(|byte| *byte = byte.reverse_bits());
+        }
+        let read = |dir: Dir| decode(&build(true, false, &[dir], &[0]).bytes).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let (want, got) = (read(dir), read(turned));
+        assert_eq!(got.data(), want.data(), "{name}");
+        assert!(want.data().iter().any(|v| *v != want.data()[0]), "{name}: a picture");
+    }
+}
+
 /// #4484: a TIFF saved with the default options must open in software that only reads
 /// baseline TIFF (embroidery and plotter tools, older readers). Like Photoshop's default, that
 /// means uncompressed strips with no predictor, classic offsets and unassociated alpha.

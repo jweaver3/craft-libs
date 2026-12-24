@@ -1,4 +1,5 @@
 use std::borrow::Cow;
+use std::ops::Range;
 
 use super::bands::{Tally, convert_ab, decode_bands, extra_sample_indices, refill_zeroed, split_extra_samples, zeroed};
 use super::tags::{F, TAG_IMAGE_SOURCE_DATA, TAG_PHOTOSHOP, TAG_XMP, TEXT_TAGS, photoshop_tags};
@@ -338,11 +339,14 @@ fn metadata(f: &File<'_>, dir: &Ifd, icc: &mut Option<Vec<u8>>) -> Metadata {
 /// The file seen with a few byte ranges replaced: the header's first-IFD offset (so the `tiff`
 /// decoder opens the chosen directory as its IFD0) and, for WhiteIsZero and palette images,
 /// the PhotometricInterpretation value (so the decoder hands over the stored samples and this
-/// module applies the interpretation itself). Reads past the end return no bytes.
+/// module applies the interpretation itself). The bits of each byte in `mirrored`, sorted ranges
+/// that don't overlap, are turned around (FillOrder 2, [`mirrored_ranges`]). Reads past the end
+/// return no bytes.
 #[derive(Clone, Copy)]
 pub(super) struct Patched<'a> {
     b: &'a [u8],
     patches: &'a [(u64, Vec<u8>)],
+    mirrored: &'a [Range<u64>],
     pos: u64,
 }
 
@@ -361,6 +365,14 @@ impl Read for Patched<'_> {
                 if let (Some(d), Some(&v)) = (o.get_mut(oi), bytes.get(pi)) {
                     *d = v;
                 }
+            }
+        }
+        let first = self.mirrored.partition_point(|r| r.end <= self.pos);
+        for range in self.mirrored.iter().skip(first).take_while(|r| r.start < end) {
+            let (lo, hi) = (range.start.max(self.pos) - self.pos, range.end.min(end) - self.pos);
+            let (Ok(lo), Ok(hi)) = (usize::try_from(lo), usize::try_from(hi)) else { continue };
+            for byte in o.get_mut(lo..hi).unwrap_or_default() {
+                *byte = byte.reverse_bits();
             }
         }
         self.pos = end;
@@ -589,6 +601,32 @@ fn header_patches(
     Ok(patches)
 }
 
+/// The byte ranges of the strips or tiles when their bits are stored lowest first (FillOrder 2),
+/// sorted and joined where they meet; none otherwise. JPEG data has an order of its own.
+fn mirrored_ranges(f: &File<'_>, dir: &Ifd, offsets_tag: u16, counts_tag: u16) -> Result<Vec<Range<u64>>, CodecError> {
+    let jpeg = matches!(f.tag_uint(dir, ifd::TAG_COMPRESSION), Some(6 | 7));
+    if jpeg || f.tag_uint(dir, Tag::FillOrder.to_u16()) != Some(2) {
+        return Ok(Vec::new());
+    }
+    let (Some(offsets), Some(sizes)) = (dir.get(offsets_tag), dir.get(counts_tag)) else { return Ok(Vec::new()) };
+    let mut ranges = Vec::new();
+    let count = usize::try_from(offsets.count).unwrap_or(usize::MAX);
+    ranges.try_reserve_exact(count).map_err(|_| CodecError::LimitExceeded("strip or tile table".into()))?;
+    ranges.extend((0..offsets.count).filter_map(|i| {
+        let at = f.uint(offsets, i)?;
+        Some(at..at.saturating_add(f.uint(sizes, i)?))
+    }));
+    ranges.sort_unstable_by_key(|r| r.start);
+    ranges.dedup_by(|next, before| {
+        let joined = next.start <= before.end;
+        if joined {
+            before.end = before.end.max(next.end);
+        }
+        joined
+    });
+    Ok(ranges)
+}
+
 /// Lab and YCbCr are converted after decoding, from 8 or 16-bit samples only: Lab needs at least
 /// its three colour samples, YCbCr exactly three.
 fn check_converted_model(photometric: u64, spp: u64, bits: u64, src: Src) -> Result<(), CodecError> {
@@ -611,6 +649,7 @@ pub(super) struct Prepared {
     /// Rows per band: one strip, or one row of tiles.
     band_rows: usize,
     patches: Vec<(u64, Vec<u8>)>,
+    mirrored: Vec<Range<u64>>,
     tl: tiff::decoder::Limits,
     /// Lab samples: `Some(true)` for CIELab (a* and b* stored signed), `Some(false)` for ICCLab.
     lab: Option<bool>,
@@ -632,7 +671,7 @@ pub(super) struct Prepared {
 impl Prepared {
     /// A decoder over `b` (the file the directory was read from) that opens the directory.
     pub(super) fn open<'a>(&'a self, b: &'a [u8]) -> Result<Decoder<Patched<'a>>, CodecError> {
-        Decoder::new(Patched { b, patches: &self.patches, pos: 0 }).map(|d| d.with_limits(self.tl.clone())).map_err(map_err)
+        Decoder::new(Patched { b, patches: &self.patches, mirrored: &self.mirrored, pos: 0 }).map(|d| d.with_limits(self.tl.clone())).map_err(map_err)
     }
 
     /// Output bytes of one full band.
@@ -761,7 +800,7 @@ fn prepare(f: &File<'_>, dir: &Ifd, limits: &Limits, whole: bool) -> Result<Prep
         l.intermediate_buffer_size = f.b.len().max(1).min(limits.alloc_usize());
         l
     };
-    let mut dec = Decoder::new(Patched { b: f.b, patches: &patches, pos: 0 }).map(|d| d.with_limits(tl.clone())).map_err(map_err)?;
+    let mut dec = Decoder::new(Patched { b: f.b, patches: &patches, mirrored: &[], pos: 0 }).map(|d| d.with_limits(tl.clone())).map_err(map_err)?;
     if dec.dimensions().map_err(map_err)? != (w, h) || (dec.get_chunk_type() == ChunkType::Tile) != tiled {
         return Err(err("inconsistent image directory"));
     }
@@ -911,6 +950,7 @@ fn prepare(f: &File<'_>, dir: &Ifd, limits: &Limits, whole: bool) -> Result<Prep
         lay,
         band_rows: ch.min(hu),
         patches,
+        mirrored: mirrored_ranges(f, dir, offsets_tag, counts_tag)?,
         tl,
         lab: lab.then_some(photometric == 8),
         ycbcr: ycbcr.then(|| YCbCr::of(f, dir, compression, if out == SampleType::U16 { 65535.0 } else { 255.0 })),
