@@ -769,6 +769,16 @@ impl Writer {
         true
     }
 
+    /// The look of `p`'s number or bullet, its mark's formatting (Word's rule): ODF has no attribute
+    /// for it, LibreOffice its own. A paragraph without text says it in its style.
+    fn marker_attr(&mut self, p: &Para) -> String {
+        let Some(mark) = p.mark.as_deref().filter(|_| !p.textless()) else { return String::new() };
+        // A hidden mark hides no number.
+        let look = craft_wordmodel::props::CharProps { hidden: None, ..mark.clone() };
+        let name = self.text_style(&props::props_fmt(&look));
+        name.map(|n| format!(" loext:marker-style-name=\"{n}\"")).unwrap_or_default()
+    }
+
     fn para_in(&mut self, p: &Para, chain: Option<&Vec<Para>>, out: &mut String) {
         if chain.is_none() && (self.master.is_none() || self.kept_pages) && self.kept_para(p, out) {
             // Its own page start, if any, is in its markup.
@@ -781,15 +791,16 @@ impl Writer {
         self.part = 0;
         let style = self.para_style_at(p, start.as_ref());
         self.cur_style = style.clone();
+        let marker = self.marker_attr(paras.last().unwrap_or(p));
         let tag = match p.kind {
             Kind::Heading(n) => {
                 // Its own outline level when it sets one apart from its style's.
                 let level = p.extra.as_ref().and_then(|x| x.outline_level).map_or(n.into(), |l| u32::from(l) + 1);
-                out.push_str(&format!("<text:h text:style-name=\"{style}\" text:outline-level=\"{}\">", level.clamp(1, 10)));
+                out.push_str(&format!("<text:h text:style-name=\"{style}\" text:outline-level=\"{}\"{marker}>", level.clamp(1, 10)));
                 "</text:h>"
             }
             _ => {
-                out.push_str(&format!("<text:p text:style-name=\"{style}\">"));
+                out.push_str(&format!("<text:p text:style-name=\"{style}\"{marker}>"));
                 "</text:p>"
             }
         };
