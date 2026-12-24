@@ -4,6 +4,12 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-odf, craft-flow: the line grid of East Asian documents is kept in ODT files
+
+- Word's document grid (`w:docGrid`), which sets the distance of lines and characters in most
+  Chinese and Japanese documents, is written as ODF's layout grid and read from it.
+- Paragraphs, styles and documents that are off the grid (`w:snapToGrid`) stay off it.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

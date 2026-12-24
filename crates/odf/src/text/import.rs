@@ -300,6 +300,7 @@ fn add_custom_styles(doc: &mut Document, named: &[super::styles::NamedStyle], od
             }),
             contextual_spacing: look.contextual,
             bidi: look.rtl.filter(|r| *r),
+            snap_to_grid: look.snap,
             // The document's nine levels; ODF's tenth is the last of them.
             outline_level: def.outline.map(|o| o.clamp(1, 9) - 1),
             ..Default::default()
@@ -361,6 +362,9 @@ fn apply_look(doc: &mut Document, kind: model::Kind, look: &super::styles::ParaL
     p.shading_auto = look.shading_auto;
     if look.contextual.is_some() {
         p.contextual_spacing = look.contextual;
+    }
+    if look.snap.is_some() {
+        p.snap_to_grid = look.snap;
     }
 }
 
@@ -807,6 +811,8 @@ struct Parsed {
     kern: bool,
     /// Widow and orphan control the document states for every paragraph, if it does.
     widows: Option<bool>,
+    /// Whether every paragraph's lines are set on the layout grid, where the document says.
+    snap: Option<bool>,
     /// The document's default Asian and complex-script fonts and languages.
     scripts: craft_wordmodel::props::CharProps,
     /// The document's default language, if it states one.
@@ -890,7 +896,7 @@ fn parse_tracked(bytes: &[u8], paper: (f32, f32)) -> Result<Parsed, String> {
     let mut pages = Pages::default();
     if let Some(s) = &styles_xml {
         styles.read(s, false);
-        pages = read_pages(s, paper);
+        pages = read_pages(s, paper, styles.doc_size());
     }
     // No page layout at all (no styles.xml, or no master page).
     if pages.first.is_none() {
@@ -1030,6 +1036,7 @@ fn parse_tracked(bytes: &[u8], paper: (f32, f32)) -> Result<Parsed, String> {
         outline: styles.outline.clone(),
         kern: styles.default_kern,
         widows: styles.stated_widows(),
+        snap: styles.stated_snap(),
         scripts: styles.document_scripts(),
         default_lang: styles.document_lang(),
         default_tab: styles.default_tab,
@@ -1077,6 +1084,7 @@ pub fn import_on(bytes: &[u8], page: &SectionProps) -> Result<Document, String> 
         outline,
         kern,
         widows,
+        snap,
         scripts,
         default_lang,
         default_tab,
@@ -1146,6 +1154,7 @@ pub fn import_on(bytes: &[u8], page: &SectionProps) -> Result<Document, String> 
     let d = &mut Arc::make_mut(&mut doc.styles).default_para;
     (d.space_before, d.space_after, d.line_spacing) = (spacing.before, spacing.after, spacing.line);
     (d.indent_left, d.indent_right, d.indent_first) = (spacing.left, spacing.right, spacing.first);
+    d.snap_to_grid = snap;
     // Unstated: on, XSL's initial value of 2 lines (§20.312 and §20.244 refer to it), and Word's.
     d.widow_control = Some(widows.unwrap_or(true));
     if let Some(bg) = shading {
@@ -1346,7 +1355,7 @@ fn unstated_page(paper: (f32, f32)) -> SectionProps {
     }
 }
 
-fn read_pages(xml: &[u8], paper: (f32, f32)) -> Pages {
+fn read_pages(xml: &[u8], paper: (f32, f32), font_size: Option<f32>) -> Pages {
     let mut layouts: HashMap<String, Layout> = HashMap::new();
     let mut fill_images: HashMap<String, String> = HashMap::new();
     let mut cur: Option<String> = None;
@@ -1358,6 +1367,8 @@ fn read_pages(xml: &[u8], paper: (f32, f32)) -> Pages {
     let mut nexts: HashMap<String, String> = HashMap::new();
     let mut doc = PageDoc::default();
     let mut lines = None;
+    // The default page layout's mode of the layout grid.
+    let mut standard_grid = false;
     events(xml, |ev| match ev {
         Ev::Start(q, a) => match local(&q) {
             "notes-configuration" if q.starts_with("text:") => {
@@ -1408,6 +1419,7 @@ fn read_pages(xml: &[u8], paper: (f32, f32)) -> Pages {
                 }
             }
             "page-layout-properties" => {
+                standard_grid |= cur.is_none() && super::page_grid::is_standard(&a);
                 if let Some(l) = cur.as_ref().and_then(|n| layouts.get_mut(n)) {
                     if let Some((img, name)) = page_layout_fill(&a, &fill_images) {
                         l.image = Some(img);
@@ -1473,6 +1485,7 @@ fn read_pages(xml: &[u8], paper: (f32, f32)) -> Pages {
         // What a layout leaves unsaid: the default paper, and no margins.
         let mut sec = unstated_page(paper);
         apply_layout(a, &mut sec);
+        sec.doc_grid = super::page_grid::read(a, standard_grid, font_size.unwrap_or(craft_wordmodel::props::DEFAULT_FONT_SIZE));
         sec.line_numbers.clone_from(&lines);
         if pages.first.is_none() {
             pages.doc.page_color = get(a, "fo:background-color").and_then(model::parse_color);
@@ -1537,7 +1550,7 @@ fn first_pages(pages: &mut Pages) {
 /// Replace `sec` with the page setup of the first master page in `styles.xml`, if any.
 #[cfg(test)]
 pub(super) fn apply_page_layout(xml: &[u8], sec: &mut SectionProps) {
-    if let Some(first) = read_pages(xml, default_paper()).first {
+    if let Some(first) = read_pages(xml, default_paper(), None).first {
         *sec = first;
     }
 }

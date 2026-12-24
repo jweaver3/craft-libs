@@ -320,6 +320,8 @@ struct StyleInfo {
     contextual: Option<bool>,
     /// `style:writing-mode` of a paragraph style: right to left or not.
     rtl: Option<bool>,
+    /// `style:snap-to-layout-grid` of a paragraph style.
+    snap: Option<bool>,
     /// A drop cap (§17.9 `style:drop-cap`): lines it spans and its distance from the text.
     drop_cap: Option<(u8, f32)>,
     /// How its lines break across pages: `fo:keep-together` (`always`: kept together),
@@ -460,6 +462,8 @@ pub(super) struct ParaLook {
     pub(super) contextual: Option<bool>,
     /// Right to left (`style:writing-mode`).
     pub(super) rtl: Option<bool>,
+    /// Its lines are set on the page's layout grid (`style:snap-to-layout-grid`).
+    pub(super) snap: Option<bool>,
     /// A drop cap: lines it spans (2–10) and its distance from the text, points.
     pub(super) drop_cap: Option<(u8, f32)>,
     /// Lines kept together, widow and orphan control, a page break after it, hyphenation.
@@ -1003,6 +1007,7 @@ fn paragraph_properties(a: &Attrs, s: &mut StyleInfo) {
     if let Some(c) = get(a, "style:contextual-spacing") {
         s.contextual = Some(c.trim() == "true");
     }
+    s.snap = super::page_grid::snap(a).or(s.snap);
     // `page` (the page's direction) is left to the section.
     match get(a, "style:writing-mode").map(str::trim) {
         Some("rl-tb" | "rl" | "tb-rl") => s.rtl = Some(true),
@@ -1155,6 +1160,8 @@ pub(super) struct Styles {
     pub(super) default_kern: bool,
     /// Widow and orphan control `style:default-style` for paragraphs states, if it does.
     default_widows: Option<bool>,
+    /// Whether `style:default-style` for paragraphs sets lines on the layout grid, if it says.
+    default_snap: Option<bool>,
     /// The text colour of `style:default-style` for paragraphs (`fo:color`), if it gives one.
     default_color: Option<craft_wordmodel::props::Rgb>,
     /// `style:default-style` for graphics: what every drawing shape's style falls back on.
@@ -1236,6 +1243,7 @@ impl Styles {
                 }
                 "paragraph-properties" if in_default && cur.is_none() => {
                     paragraph_spacing(&a, &mut self.default_spacing);
+                    self.default_snap = super::page_grid::snap(&a);
                     // A later one without a usable background keeps the earlier one.
                     self.default_shading = table_background_of(&a).or(self.default_shading);
                     self.default_widows = widows(&a);
@@ -1696,6 +1704,7 @@ impl Styles {
                 let align = chain.iter().find_map(|(_, s)| s.align);
                 let keep_next = chain.iter().find_map(|(_, s)| s.keep_next).unwrap_or(false);
                 let contextual = chain.iter().find_map(|(_, s)| s.contextual);
+                let snap = chain.iter().find_map(|(_, s)| s.snap);
                 let shading = chain.iter().find_map(|(_, s)| s.para_shading).or_else(|| {
                     // A parentless kind inherits the default style rather than Standard.
                     chain
@@ -1712,6 +1721,7 @@ impl Styles {
                         fmt,
                         spacing,
                         contextual,
+                        snap,
                         shading: shading.flatten(),
                         shading_auto: shading == Some(None),
                         ..Default::default()
@@ -1737,6 +1747,12 @@ impl Styles {
     /// else in Standard; `None` when neither says.
     pub(super) fn stated_widows(&self) -> Option<bool> {
         self.default_widows.or_else(|| self.map.get("Standard").filter(|s| !s.auto).and_then(|s| s.widow_control))
+    }
+
+    /// Whether the document sets the lines of every paragraph on the layout grid: what Standard
+    /// says, else its default style; `None` when neither does.
+    pub(super) fn stated_snap(&self) -> Option<bool> {
+        self.map.get("Standard").filter(|s| !s.auto).and_then(|s| s.snap).or(self.default_snap)
     }
 
     pub(super) fn named_style(&self, odt: &str) -> Option<NamedStyle> {
@@ -1802,6 +1818,7 @@ impl Styles {
             fmt,
             spacing: s.spacing,
             tabs: s.tabs.clone(),
+            snap: s.snap,
             borders: s.para_borders.filter(|b| b.takes_room()),
             shading: shading.flatten(),
             shading_auto: shading == Some(None),
@@ -1882,6 +1899,7 @@ impl Styles {
         });
         let contextual = own().find_map(|(_, s)| s.contextual);
         let rtl = own().find_map(|(_, s)| s.rtl);
+        let snap = own().find_map(|(_, s)| s.snap);
         let drop_cap = own().find_map(|(_, s)| s.drop_cap);
         let keep_lines = own().find_map(|(_, s)| s.keep_lines);
         let widow_control = own().find_map(|(_, s)| s.widow_control);
@@ -1907,6 +1925,7 @@ impl Styles {
             named,
             contextual,
             rtl,
+            snap,
             tab_origin,
             drop_cap,
             keep_lines,
