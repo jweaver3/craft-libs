@@ -105,6 +105,30 @@ const GRAPHIC: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 </idPkg:Graphic>
 "#;
 
+/// The type says whether a value is one of InDesign's own or names something: with the wrong one,
+/// `HardKinsoku` would be a table, and `Nothing` a font style.
+#[test]
+fn enumerated_paragraph_values_keep_their_type() {
+    use craft_idml::model::{CjkParagraphValues, ParagraphListValues};
+    let written = |property: &str| {
+        let xml = format!("<ParagraphStyle><Properties>{property}</Properties></ParagraphStyle>");
+        let style = parse_part(xml.as_bytes()).unwrap();
+        let mut all = CjkParagraphValues::from_el(&style).to_parts().1;
+        all.extend(ParagraphListValues::from_el(&style).to_els());
+        (all, style.child("Properties").unwrap().elements().cloned().collect::<Vec<_>>())
+    };
+    for property in [
+        r#"<KinsokuSet type="enumeration">Nothing</KinsokuSet>"#,
+        r#"<KinsokuSet type="enumeration">HardKinsoku</KinsokuSet>"#,
+        r#"<KinsokuSet type="object">KinsokuTable/Mine</KinsokuSet>"#,
+        r#"<BulletsFontStyle type="enumeration">Nothing</BulletsFontStyle>"#,
+        r#"<BulletsFontStyle type="string">$ID/Regular</BulletsFontStyle>"#,
+    ] {
+        let (got, read) = written(property);
+        assert_eq!(got, read);
+    }
+}
+
 #[test]
 fn swatches_give_their_colours_tints_and_gradients() {
     let t = top(GRAPHIC);

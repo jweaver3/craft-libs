@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-idml: line-breaking sets and bullet font styles keep their type
+
+- InDesign's own kinsoku sets (`HardKinsoku`, `SoftKinsoku`) and a bullet font style of `Nothing` are written as enumerations, as InDesign writes them, not as the name of a table or a font style.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
