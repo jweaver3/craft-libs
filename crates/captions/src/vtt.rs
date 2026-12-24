@@ -117,12 +117,19 @@ pub fn parse(text: &str) -> Result<Document> {
     // blocks
     let mut block: Vec<&str> = Vec::new();
     let mut blocks: Vec<Vec<&str>> = Vec::new();
+    let mut timed = false;
     for l in lines {
-        if l.trim().is_empty() {
+        let blank = l.trim().is_empty();
+        let timing = !blank && parse_timing_line(l).is_some();
+        // A second timing line starts the next cue, even with no blank line before it.
+        if blank || (timing && timed) {
             if !block.is_empty() {
                 blocks.push(std::mem::take(&mut block));
             }
-        } else {
+            timed = false;
+        }
+        if !blank {
+            timed |= timing;
             block.push(l);
         }
     }
@@ -310,6 +317,14 @@ mod tests {
         let d = parse("00:00:01.000 --> 00:00:02.000\nx\n").unwrap();
         assert_eq!(d.cues.len(), 1);
         assert!(parse("just text").is_err());
+    }
+
+    #[test]
+    fn a_timing_line_right_after_cue_text_starts_a_cue() {
+        let d = parse("WEBVTT\n\n00:01.000 --> 00:02.000\nyeah\nwhat --> now\n00:02.000 --> 00:03.000 align:start\nthis will\n").unwrap();
+        let cues: Vec<_> = d.cues.iter().map(|c| (c.text.as_str(), c.settings.as_str())).collect();
+        assert_eq!(cues, [("yeah\nwhat --> now", ""), ("this will", "align:start")]);
+        assert_eq!(d.cues[0].end, d.cues[1].start);
     }
 
     /// The writer escapes a cue's `-->` as `--&gt;` (it would read as a timing line
