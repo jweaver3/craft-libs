@@ -930,7 +930,7 @@ fn flow_paras_in(doc: &Document, p: &Paragraph, opts: FlowOpts, links: &mut Draw
     }
     // The paragraph that ends a section carries its properties (the last piece of it does).
     out.section.clone_from(&p.section);
-    out.mark = empty_mark(&out, p, opts);
+    out.mark = own_mark(doc, &out, p, opts);
     // Still what the file it came from had (a whole paragraph): its markup, for its format. Not
     // for one starting a page: the break may be its element's or the one before's (a break after
     // it), and only the model says which is written where.
@@ -1078,12 +1078,16 @@ fn graphic_group(
     Some(Inline::Group { w, h, float: kept_float(float), members: all, link: None })
 }
 
-/// The mark formatting of `out`, the last piece of `p`, when it holds no text (its height, its
-/// drawings' formatting), for
-/// formats that keep it (flows asked for paragraph formatting).
-fn empty_mark(out: &Para, p: &Paragraph, opts: FlowOpts) -> Option<Box<CharProps>> {
+/// The mark formatting of `out`, the last piece of `p`, when it shows: `out` holds no text (its
+/// height, its drawings' formatting) or `p` has a number or bullet (its look). For formats that
+/// keep it (flows asked for paragraph formatting).
+fn own_mark(doc: &Document, out: &Para, p: &Paragraph, opts: FlowOpts) -> Option<Box<CharProps>> {
+    if !opts.paras {
+        return None;
+    }
     let m = CharProps { ins: None, del: None, fmt_change: None, ..p.mark.clone() };
-    (opts.paras && out.textless() && !m.is_empty()).then(|| Box::new(m))
+    let labeled = || doc.styles.resolve_para(&p.props).numbering.is_some();
+    (!m.is_empty() && (out.textless() || labeled())).then(|| Box::new(m))
 }
 
 /// The drawings from `from` on (just added) raised by their run's position `raise` (points): a

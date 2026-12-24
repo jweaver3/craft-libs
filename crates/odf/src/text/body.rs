@@ -1239,6 +1239,32 @@ impl Body<'_> {
         self.para = Some(p);
     }
 
+    /// The number or bullet of the paragraph just started looks as text style `name` says
+    /// (LibreOffice's `loext:marker-style-name`), which is its mark's formatting. A heading's
+    /// number may come from the outline: not known here.
+    fn marker_look(&mut self, name: &str, heading: bool) {
+        let look = self.span_look(name);
+        if let Some(p) = self.para.as_mut().filter(|p| heading || p.list.is_some())
+            && look != model::Fmt::default()
+        {
+            p.mark = Some(Box::new(craft_flow::char_props(&look)));
+        }
+    }
+
+    /// Text in style `name` where the reader is.
+    fn span_look(&self, name: &str) -> Fmt {
+        let base = self.cur_fmt();
+        // A size in percent is of the size it is in: its heading's, where nothing nearer states
+        // one.
+        let sized = Fmt { size: base.size.or(self.para_sizes.last().and_then(|(size, _)| *size)), ..base.clone() };
+        let mut fmt = self.styles.span_fmt(name, &sized);
+        // That size is only for working out a percent: saying nothing of size, it has none.
+        if base.size.is_none() && self.styles.span_fmt(name, &base).size.is_none() {
+            fmt.size = None;
+        }
+        fmt
+    }
+
     fn end_para(&mut self) {
         // An index entry is marked within one paragraph.
         self.index_marks.clear();
@@ -1246,9 +1272,10 @@ impl Body<'_> {
         self.glue_connectors(&mut p);
         self.para_size = self.para_sizes.pop().and_then(|(size, stated)| size.filter(|_| stated));
         // A paragraph without text has its own text formatting as its mark's: its size is its
-        // height, and its drawings' runs have it.
+        // height, and its drawings' runs have it. So has a list's: its number or bullet has it.
         if let Some(base) = self.fmt.pop()
-            && p.textless()
+            && (p.textless() || p.list.is_some())
+            && p.mark.is_none()
             && base != model::Fmt::default()
         {
             p.mark = Some(Box::new(craft_flow::char_props(&base)));
@@ -1535,6 +1562,9 @@ impl Body<'_> {
                 let h =
                     if local(q) == "h" { Some(get(a, "text:outline-level").and_then(|v| v.trim().parse::<u8>().ok()).unwrap_or(1)) } else { None };
                 self.start_para(get(a, "text:style-name"), h);
+                if let Some(s) = get(a, "loext:marker-style-name") {
+                    self.marker_look(s, h.is_some());
+                }
             }
             "table" if q.starts_with("table:") => {
                 // Drawings waiting for a paragraph get their own before a table.
@@ -1899,21 +1929,7 @@ impl Body<'_> {
         }
         match local(q) {
             "span" => {
-                let base = self.cur_fmt();
-                // A size in percent is of the size it is in: its heading's, where nothing nearer
-                // states one.
-                let sized = Fmt { size: base.size.or(self.para_sizes.last().and_then(|(size, _)| *size)), ..base.clone() };
-                let fmt = get(a, "text:style-name").map_or_else(
-                    || base.clone(),
-                    |s| {
-                        let mut fmt = self.styles.span_fmt(s, &sized);
-                        // That size is only for working out a percent: saying nothing of size, it has none.
-                        if base.size.is_none() && self.styles.span_fmt(s, &base).size.is_none() {
-                            fmt.size = None;
-                        }
-                        fmt
-                    },
-                );
+                let fmt = get(a, "text:style-name").map_or_else(|| self.cur_fmt(), |s| self.span_look(s));
                 self.fmt.push(fmt);
             }
             "a" => {

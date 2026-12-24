@@ -31,6 +31,40 @@ fn list(style: &str, items: &[&str], attrs: &str) -> String {
     format!(r#"<text:list text:style-name="{style}" {attrs}>{items}</text:list>"#)
 }
 
+/// The number of a list looks as its paragraph's mark says; LibreOffice keeps that look in
+/// `loext:marker-style-name`. It was lost both ways: a bold red number came out plain.
+#[test]
+fn a_lists_number_keeps_its_look() {
+    let styles = format!(
+        r##"{}<style:style style:name="T1" style:family="text"><style:text-properties fo:color="#ff0000" fo:font-size="20pt" fo:font-weight="bold"/></style:style><style:style style:name="P1" style:family="paragraph"><style:text-properties fo:font-style="italic"/></style:style>"##,
+        number("L1", "1", "", ".", "")
+    );
+    let marked = r#"loext:marker-style-name="T1" xmlns:loext="urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0""#;
+    let item = |p: &str| format!("<text:list-item>{p}</text:list-item>");
+    let items = [
+        item(&format!("<text:p {marked}>red number</text:p>")),
+        item("<text:p>plain</text:p>"),
+        item(r#"<text:p text:style-name="P1">its paragraph's</text:p>"#),
+        item(&format!("<text:h text:outline-level=\"1\" {marked}>heading</text:h>")),
+    ];
+    let d = doc(&styles, &format!(r#"<text:list text:style-name="L1">{}</text:list><text:p {marked}>no list</text:p>"#, items.concat()));
+    let looks = |d: &Document| -> Vec<_> {
+        d.body.iter().filter_map(|b| b.as_para()).map(|p| (p.mark.bold, p.mark.italic, p.mark.size, p.mark.color.is_some())).collect()
+    };
+    let red = (Some(true), None, Some(20.0), true);
+    let plain = (None, None, None, false);
+    assert_eq!(looks(&d), [red, plain, (None, Some(true), None, false), red, plain]);
+    // The text itself is as it was, and a file written from the model has the same looks.
+    assert_eq!(d.body[0].as_para().unwrap().props_at(0).bold, None);
+    let mut changed = d.clone();
+    for b in &mut changed.body {
+        if let craft_wordmodel::Block::Para(p) = std::sync::Arc::make_mut(b) {
+            p.insert_text(0, "x", &Default::default()).unwrap();
+        }
+    }
+    assert_eq!(looks(&import(&export(&changed).unwrap()).unwrap()), looks(&d));
+}
+
 /// Each list paragraph: (its text, its list instance, level 0's format, label text and start).
 fn items(d: &Document) -> Vec<(String, u32, NumFormat, String, u32)> {
     d.body

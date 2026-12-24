@@ -65,8 +65,13 @@ pub(in crate::text) fn extra_props(x: &craft_wordmodel::props::CharProps, size: 
 
 /// `style:text-properties` attributes for character properties `cp` (a style's look).
 pub(in crate::text) fn props_text(cp: &craft_wordmodel::props::CharProps) -> String {
+    text_props(&props_fmt(cp))
+}
+
+/// Character properties `cp` as a flow format to write.
+pub(in crate::text) fn props_fmt(cp: &craft_wordmodel::props::CharProps) -> Fmt {
     use craft_wordmodel::props::{TextColor, Underline, VertAlign};
-    let f = Fmt {
+    Fmt {
         bold: cp.bold == Some(true),
         italic: cp.italic == Some(true),
         underline: cp.underline.is_some_and(|u| u != Underline::None),
@@ -84,8 +89,7 @@ pub(in crate::text) fn props_text(cp: &craft_wordmodel::props::CharProps) -> Str
         // (storytold/wordcraft#5065).
         extra: Some(Box::new(craft_wordmodel::props::CharProps { border: cp.border.map(|b| b.as_drawn()), ..cp.clone() })),
         ..Default::default()
-    };
-    text_props(&f)
+    }
 }
 
 /// `fo:text-align` for `a` (ODF 1.3 §20.223).
