@@ -26,6 +26,23 @@ fn field(code: &str, result: &str) -> String {
     )
 }
 
+/// The prompt of Word's templates: a field without a result, which shows a part of its code.
+#[test]
+fn a_macro_button_shows_its_text_and_stays_as_word_writes_it() {
+    let run = |inner: &str| format!("<w:r>{inner}</w:r>");
+    let code = r#"<w:instrText xml:space="preserve"> MACROBUTTON "NoMacro"[Your name]</w:instrText>"#;
+    let body = format!(r#"<w:p>{}{}{}</w:p>"#, run(r#"<w:fldChar w:fldCharType="begin"/>"#), run(code), run(r#"<w:fldChar w:fldCharType="end"/>"#));
+    let doc = craft_docx::read(&package(&body)).unwrap();
+    let saved = craft_docx::write(&doc).unwrap();
+    for d in [&doc, &craft_docx::read(&saved).unwrap()] {
+        assert_eq!(d.body[0].as_para().unwrap().plain_text(), "[Your name]");
+    }
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(saved)).unwrap();
+    let xml = std::io::read_to_string(zip.by_name("word/document.xml").unwrap()).unwrap();
+    assert!(xml.contains("MACROBUTTON"), "{xml}");
+    assert!(!xml.contains("separate") && !xml.contains("<w:t "), "{xml}");
+}
+
 const CODE: &str = r#" HYPERLINK "http://example.org/ro.owl" \l "derives_from""#;
 
 #[test]

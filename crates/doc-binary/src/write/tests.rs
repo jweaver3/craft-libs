@@ -274,6 +274,26 @@ fn notes_round_trip() {
     assert_eq!(notes, vec![(NoteKind::Footnote, "The footnote.".to_string()), (NoteKind::Endnote, "The endnote.".to_string())]);
 }
 
+/// A `MACROBUTTON` field is written without a result, and read with the text in its code.
+#[test]
+fn a_macro_button_shows_its_text() {
+    let mut p = para("Dear ,");
+    let instr = "MACROBUTTON NoMacro [Your name]".to_string();
+    let button = |result: &str| InlineObject::Field {
+        instr: instr.clone(),
+        result: result.into(),
+        locked: false,
+        dirty: false,
+        code: false,
+        form: String::new(),
+    };
+    p.insert_object(5, button(""), &CharProps::default()).unwrap();
+    let r = round(&doc_of(vec![p]));
+    let q = r.body[0].as_para().unwrap();
+    assert_eq!(q.objects, vec![button("[Your name]")]);
+    assert_eq!(q.plain_text(), "Dear [Your name],");
+}
+
 #[test]
 fn fields_links_and_bookmarks_round_trip() {
     let mut p = para("Page , see Example and here.");
