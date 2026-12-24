@@ -4,6 +4,12 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-odf, craft-flow: text set back to normal over its style stays so in ODT files
+
+- Text that turns off the letter spacing, width, raised position, outline, shadow, emboss, engrave
+  or hiding its paragraph's style gives it says so in the ODT, and is read back so. It took the
+  style's formatting again.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
