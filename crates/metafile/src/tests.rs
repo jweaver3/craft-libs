@@ -2283,6 +2283,30 @@ fn wmf_with_native_records_ignores_embedded_emf_escape() {
     assert_eq!(p.skipped_records, 0);
 }
 
+/// Word's picture for a file embedded as an icon: the EMF has the icon and the caption, the WMF made
+/// from it only the caption.
+#[test]
+fn wmf_that_lost_a_blended_picture_plays_its_emf() {
+    let dib = dib24_bottom_up();
+    let icon = dib_rec(114, &[(32, 2), (36, 2), (100, 2), (104, 2)], &[(40, &[0u8, 0, 255, 0][..])], &dib[..40], &dib[40..]);
+    let caption = erec(43, &cat(vec![e32(10), e32(10), e32(90), e32(40)]));
+    let inner = emf(&[icon, caption], [0; 4], [0, 0, 2500, 1250]);
+    let direct = parse(&inner).unwrap();
+    assert!(matches!(direct.items[..], [Item::Bitmap { .. }, Item::Path { .. }]));
+
+    let mut recs = wmfc_chunks(&inner, &[inner.len()]);
+    recs.push(wrec(0x041B, &cat(vec![h16(20), h16(20), h16(10), h16(10)])));
+    let file = wmf(&recs, Some([0, 0, 100, 100]));
+    let p = parse(&file).unwrap();
+    assert_eq!(p.items, direct.items);
+    assert_eq!(crate::size(&file).unwrap(), (p.width, p.height));
+
+    // A WMF that has a picture of its own is played as it is.
+    recs.push(wrec(0x0F43, &cat(vec![h32(0x00CC_0020), h16(0), h16(2), h16(2), h16(0), h16(0), h16(20), h16(20), h16(0), h16(0), dib])));
+    let p = parse(&wmf(&recs, Some([0, 0, 100, 100]))).unwrap();
+    assert!(matches!(p.items[..], [Item::Path { .. }, Item::Bitmap { .. }]), "{:?}", p.items);
+}
+
 #[test]
 fn wmf_malformed_or_oversized_wmfc_is_rejected_without_panic() {
     let inner = sample_ole_emf();
