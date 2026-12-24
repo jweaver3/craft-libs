@@ -27,6 +27,8 @@ mod exr_stream;
 mod fidelity;
 mod gif_frames;
 mod heif;
+#[cfg(feature = "jp2")]
+mod jp2_color;
 mod jp2_feature;
 mod jpeg_inks;
 mod jpeg_photoshop;

@@ -86,6 +86,25 @@ fn codestream_size(bytes: &[u8]) -> Option<(u64, u32, u32, u64)> {
     Some((count as u64, width, height, across.checked_mul(down)?))
 }
 
+/// Whether a bare codestream holds Y'CbCr. It has no colour box to say so, but only colour
+/// differences are stored at a lower resolution than the channel before them.
+fn has_reduced_chroma(bytes: &[u8]) -> bool {
+    // SIZ: three components of depth, XRsiz and YRsiz each.
+    bytes.starts_with(b"\xff\x4f")
+        && bytes.get(40..42) == Some([0, 3].as_slice())
+        && matches!(bytes.get(42..51), Some(&[_, 1, 1, _, x1, y1, _, x2, y2]) if (x1, y1) == (x2, y2) && (x1, y1) != (1, 1))
+}
+
+/// Full-range Y'CbCr with the BT.601 matrix, as JP2's sYCC, to RGB in place.
+fn ycc_to_rgb(samples: &mut [u8]) {
+    for px in samples.as_chunks_mut::<3>().0 {
+        let [y, cb, cr] = px.map(f32::from);
+        let (cb, cr) = (cb - 128.0, cr - 128.0);
+        *px = [1.402f32.mul_add(cr, y), 0.714_136f32.mul_add(-cr, 0.344_136f32.mul_add(-cb, y)), 1.772f32.mul_add(cb, y)]
+            .map(|v| v.round().clamp(0.0, 255.0) as u8);
+    }
+}
+
 fn single_header_boxes(bytes: &[u8]) -> bool {
     let mut headers = boxes(bytes).filter(|(ty, _)| *ty == b"jp2h");
     let (Some((_, header)), None) = (headers.next(), headers.next()) else {
@@ -236,6 +255,9 @@ pub(crate) fn decode(bytes: &[u8], limits: &Limits) -> Result<Image, CodecError>
     let len = usize::try_from(size).map_err(|_| CodecError::LimitExceeded("buffer does not fit in memory".into()))?;
     let mut samples = vec![0u8; len];
     image.decode_into(&mut samples, &mut DecoderContext::default()).map_err(|e| malformed(&format!("{e:?}")))?;
+    if layout == ChannelLayout::Rgb && has_reduced_chroma(bytes) {
+        ycc_to_rgb(&mut samples);
+    }
     let mut out = Image::from_raw(w, h, layout, SampleType::U8, samples)?;
     out.icc = icc;
     Ok(out)

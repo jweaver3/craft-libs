@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-image-codecs: a raw JPEG 2000 codestream with reduced colour channels has its colours
+
+- A `.j2k` or `.j2c` picture stored as brightness and half-size colour differences is converted to RGB. It was shown as if those were red, green and blue, so white came out green.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
