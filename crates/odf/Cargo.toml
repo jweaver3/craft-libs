@@ -28,7 +28,7 @@ zeroize = "1"
 
 [features]
 # ODT documents: read into and written from the craft-flow model and a craft-wordmodel Document.
-text = ["dep:craft-flow", "dep:craft-wordmodel", "dep:craft-math", "dep:craft-metafile", "dep:image", "dep:chrono", "dep:log", "dep:js-sys"]
+text = ["dep:craft-flow", "dep:craft-wordmodel", "dep:craft-math", "dep:craft-metafile", "dep:craft-image-codecs", "dep:image", "dep:chrono", "dep:log", "dep:js-sys"]
 
 [dependencies.craft-flow]
 workspace = true
@@ -44,6 +44,12 @@ optional = true
 
 [dependencies.craft-metafile]
 workspace = true
+optional = true
+
+# The resolution a picture states in its header.
+[dependencies.craft-image-codecs]
+path = "../image-codecs"
+default-features = false
 optional = true
 
 [dependencies.image]

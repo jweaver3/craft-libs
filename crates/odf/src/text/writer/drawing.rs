@@ -1,6 +1,8 @@
 //! Pictures, text boxes, drawing shapes, groups and formula objects (ODF 1.3 §10.3–10.4): where
 //! each is anchored and placed, how it looks, and its content.
 
+use crate::text::natural_size::natural_size;
+
 use super::{FBlock, Inline, Rgb, Writer, mime_of, model, pt, x};
 
 /// A text box frame's graphic properties for `look`: its line (§20.183 `fo:border`), padding
@@ -103,14 +105,13 @@ impl<'a> Place<'a> {
 }
 
 /// A cropped picture's `fo:clip` (§20.179: top, right, bottom, left, in lengths of its original
-/// size, its pixels at 96 per inch); empty for one not cropped or whose size can't be read.
+/// size); empty for one not cropped or whose size can't be read.
 fn clip_attr(img: &model::Img) -> String {
-    let [l, t, r, b] = img.crop.map(|c| if c.is_finite() { c.clamp(0.0, 0.99) } else { 0.0 });
+    let [l, t, r, b] = crate::text::frames::crop_of(img);
     if l + t + r + b <= 0.0 {
         return String::new();
     }
-    let Some((pw, ph)) = model::image_px(&img.data).filter(|(w, h)| *w > 0 && *h > 0) else { return String::new() };
-    let (w, h) = (pw as f32 * 0.75, ph as f32 * 0.75);
+    let Some((w, h)) = natural_size(&img.data).map(|n| n.pt) else { return String::new() };
     format!(" fo:clip=\"rect({}, {}, {}, {})\"", pt(t * h), pt(r * w), pt(b * h), pt(l * w))
 }
 
@@ -342,14 +343,7 @@ impl Writer {
             out.push_str(&format!("<svg:desc>{}</svg:desc>", x(&img.alt)));
         }
         // The outline tight or through wrapping follows, last (§10.4.2).
-        if let Some(p) = img
-            .float
-            .as_deref()
-            .filter(|f| matches!(f.wrap, craft_wordmodel::para::Wrap::Tight | craft_wordmodel::para::Wrap::Through))
-            .and_then(|f| f.wrap_polygon.as_deref())
-        {
-            out.push_str(&crate::text::frames::contour_xml(p, img.w, img.h));
-        }
+        out.push_str(&crate::text::frames::contour_xml(img));
         out.push_str("</draw:frame>");
     }
 
