@@ -13,6 +13,7 @@ mod tracked;
 use drawing::Place;
 pub(super) use drawing::WATERMARK_NAME;
 use indexes::index_at;
+pub(super) use indexes::join_index_sections;
 pub(super) use indexes::{IndexKind, index_instr};
 use notes::annotation_name;
 pub(super) use props::{

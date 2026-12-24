@@ -4,6 +4,7 @@
 //! regenerates it from) and its entries as last generated.
 
 use super::{FBlock, Inline, Para, Writer, x};
+use craft_wordmodel::section::{SectionProps, SectionStart};
 
 /// What a Word index field stands for in ODF.
 #[derive(Clone, Debug, PartialEq)]
@@ -109,6 +110,70 @@ pub(in crate::text) fn index_at(blocks: &[FBlock], i: usize) -> Option<(usize, I
         }
     }
     None
+}
+
+/// Word puts an index in columns in a continuous section of its own, with the start of its field
+/// in the paragraph that ends the section before. An ODF index holds its entries, so such a field
+/// moves onto them, into their section. `last` is the document's last section.
+pub(in crate::text) fn join_index_sections(blocks: &mut Vec<FBlock>, last: &SectionProps) {
+    let mut i = 0;
+    while i < blocks.len() {
+        if let Some(entries) = entries_in_next_section(blocks, i, last)
+            && let Some(FBlock::Para(p)) = blocks.get_mut(i)
+            && let Some(at) = p.inlines.iter().position(is_empty_index)
+            && let Inline::Field { instr, .. } = p.inlines.remove(at)
+        {
+            if let Some(FBlock::Para(first)) = blocks.get_mut(i + 1) {
+                first.inlines.insert(0, Inline::FieldStart(instr));
+            }
+            if let Some(FBlock::Para(end)) = blocks.get_mut(i + entries) {
+                end.inlines.push(Inline::FieldEnd);
+            }
+            drop_section_end(blocks, i);
+        }
+        i += 1;
+    }
+}
+
+/// An index's field without its entries.
+fn is_empty_index(inline: &Inline) -> bool {
+    matches!(inline, Inline::Field { instr, result, .. } if result.is_empty() && index_kind(instr).is_some())
+}
+
+/// How many index entries follow `blocks[i]`, the end of a section, at the start of a continuous
+/// one. They end where that section does.
+fn entries_in_next_section(blocks: &[FBlock], i: usize, last: &SectionProps) -> Option<usize> {
+    let Some(FBlock::Para(p)) = blocks.get(i) else { return None };
+    if p.section.is_none() || p.kept.is_some() {
+        return None;
+    }
+    let next = blocks.get(i + 1..)?;
+    let end = next.iter().position(|b| matches!(b, FBlock::Para(q) if q.section.is_some()));
+    let section = match end.and_then(|e| next.get(e)) {
+        Some(FBlock::Para(q)) => q.section.as_deref()?,
+        _ => last,
+    };
+    if section.start != SectionStart::Continuous {
+        return None;
+    }
+    let within = next.get(..end.map_or(next.len(), |e| e + 1))?;
+    let entries = within.iter().take_while(|b| matches!(b, FBlock::Para(q) if is_entry(q) && q.list.is_none())).count();
+    (entries > 0).then_some(entries)
+}
+
+/// Takes the paragraph `blocks[i]`, which ends a section, out when nothing is left in it: the
+/// paragraph before it ends the section.
+fn drop_section_end(blocks: &mut Vec<FBlock>, i: usize) {
+    let Some((before, rest)) = blocks.split_at_mut_checked(i) else { return };
+    if let (Some(FBlock::Para(prev)), Some(FBlock::Para(p))) = (before.last_mut(), rest.first_mut())
+        && prev.section.is_none()
+        && p.inlines.is_empty()
+        && !p.page_break
+        && (&p.mark_ins, &p.mark_del) == (&None, &None)
+    {
+        prev.section = p.section.take();
+        blocks.remove(i);
+    }
 }
 
 impl Writer {
