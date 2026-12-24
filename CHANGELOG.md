@@ -4,9 +4,11 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
-### craft-doc-binary: freeform drawings in .doc files are shown
+### craft-doc-binary: drawn shapes in .doc files keep their outline
 
 - Freeform shapes (drawn outlines, and the pieces of clip art converted to shapes) are read with their lines and curves, fill and outline. They were left out. A freeform with arcs is still left out.
+- Shapes without a shape kind of their own (braces, callouts, curved arrows, most flowchart symbols, stars, ribbons) are read as a freeform with their outline. They were rectangles.
+- New in craft-drawingml: `preset::of_shape_type`, the preset for a shape type of the binary Office formats. It was `preset_name` in craft-ppt-binary, which still has it.
 
 ### craft-pathops: a point inside a thin curved wall
 

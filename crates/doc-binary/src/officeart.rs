@@ -346,7 +346,7 @@ pub(crate) struct Props {
     pub(crate) layout_in_cell: Option<bool>,
     /// `wzDescription`: the alternative text.
     pub(crate) alt: String,
-    /// The outline of a freeform.
+    /// What a freeform's or a preset shape's outline is made from.
     pub(crate) geometry: Box<Geometry>,
 }
 
@@ -395,6 +395,7 @@ impl Props {
                 0x0104 => self.pib = Some(op),
                 0x0140..=0x0143 => self.geometry.bounds[(pid - 0x0140) as usize] = Some(op as i32),
                 0x0144 => self.geometry.shape_path = Some(op),
+                0x0147 | 0x0148 => self.geometry.adjust[(pid - 0x0147) as usize] = Some(op as i32),
                 0x0181 => self.fill_color = color(op),
                 // fFilled (bit 4) is valid when fUsefFilled (bit 20) is set.
                 0x01BF if op & (1 << 20) != 0 => self.filled = Some(op & (1 << 4) != 0),
