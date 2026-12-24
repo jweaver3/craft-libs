@@ -789,6 +789,8 @@ struct Parsed {
     shading: Option<Option<craft_wordmodel::props::Rgb>>,
     /// The document's tab stops, measured as the file says.
     tabs: Option<Vec<craft_wordmodel::props::TabStop>>,
+    /// The alignment the default style states.
+    align: Option<craft_wordmodel::Align>,
     /// The custom paragraph styles the paragraphs use, parents included, parents first.
     named: Vec<super::styles::NamedStyle>,
     /// Their ODF names, alongside.
@@ -1023,6 +1025,7 @@ fn parse_tracked(bytes: &[u8], paper: (f32, f32)) -> Result<Parsed, String> {
         color: styles.doc_color(),
         shading: styles.doc_shading(),
         tabs: styles.doc_tabs(),
+        align: styles.default_align,
         spacing: styles.doc_spacing(),
         looks: styles.kind_looks(),
         named,
@@ -1071,6 +1074,7 @@ pub fn import_on(bytes: &[u8], page: &SectionProps) -> Result<Document, String> 
         color,
         shading,
         tabs,
+        align,
         spacing,
         looks,
         named,
@@ -1152,6 +1156,7 @@ pub fn import_on(bytes: &[u8], page: &SectionProps) -> Result<Document, String> 
     (d.indent_left, d.indent_right, d.indent_first) = (spacing.left, spacing.right, spacing.first);
     // Unstated: on, XSL's initial value of 2 lines (§20.312 and §20.244 refer to it), and Word's.
     d.widow_control = Some(widows.unwrap_or(true));
+    d.align = align;
     if let Some(bg) = shading {
         d.shading = bg;
         d.shading_auto = bg.is_none();

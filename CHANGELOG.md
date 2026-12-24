@@ -13,6 +13,8 @@ All crates share the workspace version. See [the versioning policy](docs/version
   automatic in a style that has a colour.
 - The tab stops of Normal and of the document's defaults are written and read there too. Text in
   tabbed columns fell back to the default tab interval.
+- So is the alignment of the document's defaults: text of a document justified there came out
+  left-aligned.
 
 ### craft-pathops: a point inside a thin curved wall
 

@@ -165,6 +165,21 @@ fn text_takes_the_tab_stops_of_the_normal_style() {
 }
 
 #[test]
+fn text_takes_the_alignment_of_the_document_defaults() {
+    use craft_wordmodel::Align;
+    let mut d = with_normal_look();
+    let sheet = std::sync::Arc::make_mut(&mut d.styles);
+    sheet.default_para.align = Some(Align::Justify);
+    let aligns = |d: &Document| d.body.iter().map(|b| d.styles.resolve_para(&b.as_para().unwrap().props).align).collect::<Vec<_>>();
+    // Normal's own wins; a style that isn't based on Normal has the default.
+    let (right, justify) = (Align::Right, Align::Justify);
+    assert_eq!(aligns(&d), [right, right, right, justify]);
+    assert_eq!(aligns(&import(&export(&d).unwrap()).unwrap())[3], justify);
+    std::sync::Arc::make_mut(&mut d.styles).get_mut("Normal").unwrap().para.align = None;
+    assert_eq!(aligns(&import(&export(&d).unwrap()).unwrap()), [justify; 4]);
+}
+
+#[test]
 fn text_takes_the_look_of_the_normal_style() {
     let bytes = export(&with_normal_look()).unwrap();
     let styles = crate::text::tests::styles_of(&bytes);

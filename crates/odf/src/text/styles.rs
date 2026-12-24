@@ -959,15 +959,20 @@ fn text_properties(a: &Attrs, style: &mut StyleInfo, faces: &HashMap<String, Str
     script_properties(a, &mut style.fmt.extra, faces);
 }
 
-/// A paragraph style's `style:paragraph-properties` (ODF 1.3 §17.6) into `s`.
-fn paragraph_properties(a: &Attrs, s: &mut StyleInfo) {
-    s.align = match get(a, "fo:text-align").map(|v| v.trim().to_ascii_lowercase()).as_deref() {
+/// The alignment `fo:text-align` states.
+fn text_align(a: &Attrs) -> Option<Align> {
+    match get(a, "fo:text-align").map(|v| v.trim().to_ascii_lowercase()).as_deref() {
         Some("center") => Some(Align::Center),
         Some("end") | Some("right") => Some(Align::Right),
         Some("justify") => Some(Align::Justify),
         Some("start") | Some("left") => Some(Align::Left),
-        _ => s.align,
-    };
+        _ => None,
+    }
+}
+
+/// A paragraph style's `style:paragraph-properties` (ODF 1.3 §17.6) into `s`.
+fn paragraph_properties(a: &Attrs, s: &mut StyleInfo) {
+    s.align = text_align(a).or(s.align);
     if get(a, "fo:break-before").is_some_and(|b| b.trim().eq_ignore_ascii_case("column")) {
         s.column_break = true;
     }
@@ -1141,6 +1146,8 @@ pub(super) struct Styles {
     default_spacing: Spacing,
     /// Default paragraph background; Some(None) explicitly clears it.
     default_shading: Option<Option<Rgb>>,
+    /// The alignment `style:default-style` for paragraphs states, if it does.
+    pub(super) default_align: Option<Align>,
     /// Tab stops are measured from the paragraph's indent (LibreOffice's `TabsRelativeToIndent`
     /// setting in `settings.xml`, on unless it says otherwise).
     pub(super) tabs_from_indent: bool,
@@ -1239,6 +1246,7 @@ impl Styles {
                     // A later one without a usable background keeps the earlier one.
                     self.default_shading = table_background_of(&a).or(self.default_shading);
                     self.default_widows = widows(&a);
+                    self.default_align = text_align(&a);
                     if let Some(d) = get(&a, "style:tab-stop-distance").and_then(length).filter(|d| d.is_finite() && *d > 0.0) {
                         self.default_tab = Some(d.clamp(1.0, MAX_LEN));
                     }
