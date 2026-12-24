@@ -6,6 +6,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use craft_wordmodel::connector::ShapeExtra;
 use craft_wordmodel::para::{InlineObject, NoteKind, Paragraph};
 use craft_wordmodel::props::{CharProps, ParaProps};
 use craft_wordmodel::section::SectionProps;
@@ -407,6 +408,15 @@ impl<'d> Text<'d> {
         (istd, Arc::new(g.0))
     }
 
+    /// The anchor of the picture at `fc` in the Data stream.
+    fn picture(&mut self, fc: u32, props: &CharProps) {
+        let mut extra = Grpprl::default();
+        extra.u8(grpprl::C_SPEC, 1);
+        extra.u32(grpprl::C_PIC_LOCATION, fc);
+        let c = self.chpx_of(props, Some(&extra));
+        self.emit(PICTURE, c);
+    }
+
     fn object(&mut self, o: &InlineObject, props: &CharProps, chpx: usize) {
         match o {
             InlineObject::Field { instr, result, locked, dirty, .. } => self.field(instr, Some(result), *locked, *dirty, chpx),
@@ -462,14 +472,17 @@ impl<'d> Text<'d> {
                     return;
                 };
                 match self.pictures.add(&bytes, *w, *h, *crop, alt) {
-                    Some(fc) => {
-                        let mut extra = Grpprl::default();
-                        extra.u8(grpprl::C_SPEC, 1);
-                        extra.u32(grpprl::C_PIC_LOCATION, fc);
-                        let c = self.chpx_of(props, Some(&extra));
-                        self.emit(PICTURE, c);
-                    }
+                    Some(fc) => self.picture(fc, props),
                     None => self.dropped.pictures += 1,
+                }
+            }
+            InlineObject::Shape { w, h, fill, extra: ShapeExtra { hr: Some(hr), .. }, .. } => {
+                // A rule as wide as its line may have no width of its own.
+                let w = if *w > 0.0 { *w } else { self.look.doc.last_section.text_width() };
+                let color = fill.as_ref().map(|f| f.main_color());
+                match self.pictures.add_rule(w, *h, color, hr) {
+                    Some(fc) => self.picture(fc, props),
+                    None => self.dropped.shapes += 1,
                 }
             }
             InlineObject::Equation { linear, .. } => {

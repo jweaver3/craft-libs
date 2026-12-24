@@ -3,7 +3,7 @@
 
 use craft_wordmodel::fill::Fill;
 use craft_wordmodel::para::{Anchor, InlineObject, ShapeKind, Wrap};
-use craft_wordmodel::props::Rgb;
+use craft_wordmodel::props::{Align, Rgb};
 use proptest::prelude::*;
 
 use super::{StructSpec, grpprl, plc, read, struct_doc, structured_spec};
@@ -126,6 +126,40 @@ fn inline_officeart_picture_with_crop_and_alt_text() {
     assert_eq!(alt, "Logo");
     assert_eq!(float.wrap, Wrap::Inline);
     assert_eq!(doc.media.get(media).map(|b| b.as_slice()), Some(png.as_slice()));
+}
+
+/// The shape Word itself saves for a horizontal line: a gray rectangle, whose properties in the
+/// third table make it a centred rule of Word's standard look.
+fn word_rule(more: &[(u16, u32)]) -> Vec<u8> {
+    let look = fopt(&[(0x0181, 0x0099_A8AC), (0x01BF, 0x0010_0010), (0x01FF, 0x0008_0000)], &[]);
+    let mut rule = fopt(&[&[(0x0394, 1), (0x0395, 30), (0x03BF, 0x2800_2800)], more].concat(), &[]);
+    rule[2..4].copy_from_slice(&0xF122u16.to_le_bytes());
+    picf_shape(&sp(&[fsp(1, 1025, 0xA00), look, rule]))
+}
+
+/// The first object of the first paragraph of a file with `data` as its one inline picture.
+fn inline_object(data: Vec<u8>) -> Option<InlineObject> {
+    let text = "\u{1}\r";
+    let spec = StructSpec { text, data_stream: data, chpx_runs: vec![(0, grpprl(&[(0x6A03, &0u32.to_le_bytes())]))], ..structured_spec(text, 2) };
+    let doc = read(&struct_doc(&spec)).expect("opens");
+    doc.body.first().and_then(|b| b.as_para()).expect("para").objects.first().cloned()
+}
+
+#[test]
+fn a_horizontal_line_is_a_rule_across_its_line() {
+    let rule = |more: &[(u16, u32)]| {
+        let Some(InlineObject::Shape { w, h, fill, stroke, extra, .. }) = inline_object(word_rule(more)) else { panic!("no shape") };
+        assert_eq!((fill, stroke), (Some(Fill::solid(Rgb(0xAC, 0xA8, 0x99))), None));
+        assert!(h < w, "{w} x {h}");
+        extra.hr.expect("a rule")
+    };
+    let whole = rule(&[]);
+    assert_eq!((whole.pct, whole.align, whole.standard), (100.0, Align::Center, true));
+    let half = rule(&[(0x0393, 500), (0x0394, 2)]);
+    assert_eq!((half.pct, half.align), (50.0, Align::Right));
+    assert_eq!(rule(&[(0x0393, 0)]).pct, 0.0, "as wide as the shape");
+    // The same rectangle without the flag is not a rule, and shows nothing, as before.
+    assert!(inline_object(word_rule(&[(0x03BF, 0x0800_0000)])).is_none());
 }
 
 #[test]
