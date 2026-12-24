@@ -233,6 +233,9 @@ pub(super) struct Writer {
     /// The footnotes' and endnotes' number format and first number (see `writer::notes`); unset,
     /// LibreOffice's defaults.
     pub(super) note_numbers: Option<[(craft_wordmodel::section::NumFormat, u32); 2]>,
+    /// Its paragraphs are left out of line numbering: a header's or footer's, in a document whose
+    /// lines are numbered (Word numbers only the body's lines, LibreOffice all that may be).
+    pub(super) unnumbered: bool,
     /// Paragraph style that plain paragraphs get: the note style inside a note.
     note_parent: Option<&'static str>,
     /// Prefix of every name it makes (styles, lists, tables, pictures): headers and footers are
@@ -445,6 +448,9 @@ impl Writer {
         }
         if p.extra.as_ref().and_then(|x| x.widow_control) == Some(false) {
             props.push_str(" fo:widows=\"0\" fo:orphans=\"0\"");
+        }
+        if self.unnumbered && !props.contains("text:number-lines") {
+            props.push_str(" text:number-lines=\"false\"");
         }
         // The children go after a separator in the key; text properties (hyphenation, a text
         // property in ODF, §20.217) after another.

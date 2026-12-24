@@ -1269,6 +1269,8 @@ fn export_as(doc: &Document, mime: &str) -> Result<Vec<u8>, String> {
     hw.stacking = w.stacking;
     hw.accents = accents;
     hw.variables.clone_from(&w.variables);
+    // (The numbering is the first page's: see `styles_xml`.)
+    hw.unnumbered = pages.first().is_some_and(|(_, sec)| sec.line_numbers.is_some());
     let parts: Vec<PageParts> = pages.iter().map(|(_, sec)| page_parts(doc, sec, &mut hw)).collect();
     // A custom style kept paragraphs name is written from the model (as edited), not as read.
     for st in &doc.styles.styles {
@@ -1455,11 +1457,15 @@ fn notes_configuration(doc: &Document) -> String {
 /// Line numbering (§16.30 `text:linenumbering-configuration`): every how many lines, how far
 /// from the text, restarting on each page or not.
 fn line_numbering_xml(l: &craft_wordmodel::section::LineNumbering) -> String {
+    /// How far line numbers stand from the text when that is left to the program: LibreOffice's own
+    /// distance, 0.5 cm (with none stated it shows no numbers, and at 0 they touch the text).
+    const AUTO_DISTANCE: f32 = 14.15;
     let restart = l.restart == craft_wordmodel::section::LineNumberRestart::Page;
+    let distance = if l.distance.is_finite() && l.distance > 0.0 { l.distance.min(1584.0) } else { AUTO_DISTANCE };
     format!(
         "<text:linenumbering-configuration text:number-lines=\"true\" text:increment=\"{}\" text:offset=\"{}\" style:num-format=\"1\" text:number-position=\"left\" text:restart-on-page=\"{restart}\"/>",
         l.count_by.clamp(1, 100),
-        pt(if l.distance.is_finite() { l.distance.clamp(0.0, 1584.0) } else { 0.0 })
+        pt(distance)
     )
 }
 

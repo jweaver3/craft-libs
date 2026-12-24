@@ -4,6 +4,13 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-odf: an ODT's line numbers stand off the text and leave out headers and footers
+
+- Where a document leaves the distance of its line numbers to the program, an ODT now says 0.5 cm
+  (LibreOffice's own distance) instead of 0, which put the numbers against the text.
+- Headers and footers of such a document are marked as not numbered (`text:number-lines`), as Word
+  numbers only the lines of the body.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
