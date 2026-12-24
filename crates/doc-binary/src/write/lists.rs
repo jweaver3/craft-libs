@@ -154,7 +154,8 @@ fn lvl(level: &Level, ctx: &mut (impl CharCtx + ParaCtx)) -> Vec<u8> {
     if level.legal {
         flags |= 0x04;
     }
-    if !level.restart {
+    // The level's restart limit counts only with fNoRestart.
+    if !level.restart || level.restart_after.is_some() {
         flags |= 0x08;
     }
     v.push(flags);
@@ -172,7 +173,7 @@ fn lvl(level: &Level, ctx: &mut (impl CharCtx + ParaCtx)) -> Vec<u8> {
     v.extend_from_slice(&0u32.to_le_bytes()); // unused2
     v.push(chpx.len() as u8);
     v.push(papx.len() as u8);
-    v.push(level.restart_after.map_or(0, |r| r.saturating_add(1)).min(LEVELS as u8));
+    v.push(level.restart_after.filter(|_| level.restart).unwrap_or(0).min(LEVELS as u8));
     v.push(0); // grfhic
     v.extend_from_slice(&papx.0);
     v.extend_from_slice(&chpx.0);
