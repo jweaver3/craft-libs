@@ -98,6 +98,23 @@ fn damaged_files_give_what_can_be_read_and_say_what_could_not() {
     assert!(read_smf_lenient(b"MThd\0\0\0\x06\0\x01").is_err());
 }
 
+/// Some programs write a controller value past 127. It is one wrong value, not the end of the track.
+#[test]
+fn a_value_past_127_does_not_end_the_track() {
+    let bad = [0x00, 0xB1, 7, 0xA8];
+    let bytes = file(1, 96, &[ONE, &[&bad[..], TWO, &bad].concat()]);
+    assert!(matches!(read_smf(&bytes), Err(MidiError::Invalid { .. })));
+    let LenientRead { smf, warnings, .. } = read_smf_lenient(&bytes).unwrap();
+    assert_eq!(keys(&smf), [[60], [62]]);
+    assert_eq!(smf.tracks[1].sequence.ctrls.iter().map(|c| c.value).collect::<Vec<_>>(), [127, 127]);
+    assert!(warnings.iter().any(|w| w.starts_with("track 2") && w.contains("past 127") && w.contains("(2)")), "{warnings:?}");
+    // Where the track makes no sense behind it, it is damage: nothing is made of the bytes after it.
+    let bytes = file(1, 96, &[ONE, &[TWO, &bad, &[0x00, 0x91, 64, 100, 0x00, 0xF4]].concat()]);
+    let LenientRead { smf, warnings, .. } = read_smf_lenient(&bytes).unwrap();
+    assert_eq!(keys(&smf), [[60], [62]]);
+    assert!(warnings.iter().any(|w| w.contains("track 2 holds a byte that is no event")), "{warnings:?}");
+}
+
 #[test]
 fn names_instruments_and_lyrics() {
     let body = [
