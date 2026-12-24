@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-odf: links that name no style look like links
+
+- A `text:a` without `text:style-name`, as OpenOffice, odfpy and pandoc write it, gets the document's "Internet link" style. It came in as plain text color without an underline.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
