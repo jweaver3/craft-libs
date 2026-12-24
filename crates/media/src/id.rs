@@ -48,6 +48,8 @@ pub enum Container {
     Vmd,
     /// Bink (BIK).
     Bink,
+    /// Sun / NeXT audio (AU, SND).
+    Au,
 }
 
 impl Container {
@@ -72,6 +74,7 @@ impl Container {
             Container::MpegPs => "MPEG-PS",
             Container::Vmd => "VMD",
             Container::Bink => "Bink",
+            Container::Au => "AU",
         }
     }
 }

@@ -7,6 +7,7 @@
 //! `symphonia-bundle-flac` profile override.
 
 mod aiff;
+mod au;
 #[cfg(feature = "symphonia")]
 mod caf;
 #[cfg(feature = "symphonia")]
@@ -54,6 +55,9 @@ fn detect_by_magic(b: &[u8], depth: u32) -> Option<Container> {
     if aiff::is_aiff(b) {
         return Some(Container::Aiff);
     }
+    if au::is_au(b) {
+        return Some(Container::Au);
+    }
     match head(4)? {
         b"fLaC" => return Some(Container::Flac),
         b"OggS" => return Some(Container::Ogg),
@@ -98,8 +102,8 @@ fn detect_by_magic(b: &[u8], depth: u32) -> Option<Container> {
 /// decodes (FLAC, CAF) are left out.
 #[cfg(feature = "symphonia")]
 pub const DECODE_EXTENSIONS: &[&str] = &[
-    "wav", "wave", "bwf", "rf64", "aif", "aiff", "aifc", "flac", "mp3", "mp2", "mp1", "mpa", "ogg", "oga", "opus", "m4a", "m4b", "mp4", "mov", "aac",
-    "adts", "ac3", "eac3", "ec3", "caf", "mkv", "mka", "webm",
+    "wav", "wave", "bwf", "rf64", "aif", "aiff", "aifc", "au", "snd", "flac", "mp3", "mp2", "mp1", "mpa", "ogg", "oga", "opus", "m4a", "m4b", "mp4",
+    "mov", "aac", "adts", "ac3", "eac3", "ec3", "caf", "mkv", "mka", "webm",
 ];
 /// The file extensions of the formats [`decode`] reads, lower case and without the dot: what a
 /// file picker or a browser filters by. Each is a hint [`detect_container`] knows; a file's
@@ -107,14 +111,15 @@ pub const DECODE_EXTENSIONS: &[&str] = &[
 /// decodes (FLAC, CAF) are left out.
 #[cfg(not(feature = "symphonia"))]
 pub const DECODE_EXTENSIONS: &[&str] = &[
-    "wav", "wave", "bwf", "rf64", "aif", "aiff", "aifc", "mp3", "mp2", "mp1", "mpa", "ogg", "oga", "opus", "m4a", "m4b", "mp4", "mov", "aac", "adts",
-    "ac3", "eac3", "ec3", "mkv", "mka", "webm",
+    "wav", "wave", "bwf", "rf64", "aif", "aiff", "aifc", "au", "snd", "mp3", "mp2", "mp1", "mpa", "ogg", "oga", "opus", "m4a", "m4b", "mp4", "mov",
+    "aac", "adts", "ac3", "eac3", "ec3", "mkv", "mka", "webm",
 ];
 
 fn detect_by_ext(ext: &str) -> Option<Container> {
     Some(match ext.trim_start_matches('.').to_ascii_lowercase().as_str() {
         "wav" | "wave" | "bwf" | "rf64" => Container::Wav,
         "aif" | "aiff" | "aifc" => Container::Aiff,
+        "au" | "snd" => Container::Au,
         "flac" => Container::Flac,
         "mp3" | "mp2" | "mp1" | "mpa" => Container::MpegAudio,
         "ogg" | "oga" | "opus" => Container::Ogg,
