@@ -11,7 +11,11 @@ use super::{
 #[derive(Default)]
 struct DrawingLinks {
     bytes: usize,
+    lists: RestartedLists,
 }
+
+/// By abstract list, the lists of a story that started over (their `num`), in document order.
+type RestartedLists = std::collections::HashMap<u32, Vec<u32>>;
 
 impl DrawingLinks {
     fn keep(&mut self, target: Option<&str>) -> Option<String> {
@@ -441,7 +445,7 @@ fn rich_inlines(doc: &Document, o: &InlineObject, f: &Fmt, opts: FlowOpts, links
         InlineObject::NoteRef { kind, id, custom } if opts.notes => {
             // The note's content without its own mark (a note holds no notes).
             let story = doc.parts.get(id).map(|part| &part.blocks);
-            let mut blocks = story.map(|b| flow_blocks(doc, b, 0, FlowOpts { notes: false, ..opts }, links)).unwrap_or_default();
+            let mut blocks = story.map(|b| flow_story(doc, b, FlowOpts { notes: false, ..opts }, links)).unwrap_or_default();
             // The space after the mark is the mark's (see `to_doc`'s `note`); a tab or more
             // spaces there are the note's own.
             if let Some(FBlock::Para(first)) = blocks.first_mut() {
@@ -556,7 +560,7 @@ fn drawing_inline(doc: &Document, o: &InlineObject, opts: FlowOpts, depth: usize
             };
             let inner = FlowOpts { notes: false, comments: false, boxes: false, ..opts };
             let part = story.and_then(|id| doc.parts.get(&id));
-            let blocks = part.map(|p| flow_blocks(doc, &p.blocks, 0, inner, links)).unwrap_or_default();
+            let blocks = part.map(|p| flow_story(doc, &p.blocks, inner, links)).unwrap_or_default();
             let look = BoxLook {
                 fill: fill.clone().filter(|_| kind != ShapeKind::Line),
                 line: stroke.filter(|_| stroke_width.is_finite() && *stroke_width > 0.0).map(|c| (c, stroke_width.min(12.0))),
@@ -625,7 +629,7 @@ fn kept_float(f: &craft_wordmodel::para::Float) -> Option<Box<craft_wordmodel::p
 
 fn flow_comment(doc: &Document, c: &craft_wordmodel::Comment, parent: Option<u32>, opts: FlowOpts, links: &mut DrawingLinks) -> FComment {
     let story = doc.parts.get(&c.part).map(|p| &p.blocks);
-    let blocks = story.map(|b| flow_blocks(doc, b, 0, FlowOpts { notes: false, comments: false, ..opts }, links)).unwrap_or_default();
+    let blocks = story.map(|b| flow_story(doc, b, FlowOpts { notes: false, comments: false, ..opts }, links)).unwrap_or_default();
     FComment { author: c.author.clone(), initials: c.initials.clone(), date: c.date.clone(), resolved: c.resolved, parent, blocks }
 }
 
@@ -657,17 +661,28 @@ fn flow_list(doc: &Document, kind: Kind, list: Option<ListInfo>, p: &Paragraph, 
     {
         return None;
     }
-    li.list = list_identity(doc, li.list);
     Some(li)
 }
 
 /// The identity of `num`'s list, the same at every level so its nested items stay in it: the
 /// model counts per abstract list, so nums of one abstract list with no start override are one
 /// continuing sequence and share the first such num's id; a num with a start override is a list
-/// of its own.
-fn list_identity(doc: &Document, num: u32) -> u32 {
+/// of its own, which starts over once. Items after it count on from it, whichever of the abstract
+/// list's nums they have, so they are in it too (`restarted` has the lists that started over so
+/// far), unless their num defines levels of its own.
+fn list_identity(doc: &Document, num: u32, restarted: &mut RestartedLists) -> u32 {
     let restarts = |n: &craft_wordmodel::numbering::Num| !n.start_overrides.is_empty();
     let Some(n) = doc.numbering.num(num) else { return num };
+    let started = restarted.entry(n.abstract_id).or_default();
+    if restarts(n) && !started.contains(&num) {
+        started.push(num);
+        return num;
+    }
+    if let Some(last) = started.last()
+        && doc.numbering.num(*last).is_some_and(|l| l.level_overrides == n.level_overrides)
+    {
+        return *last;
+    }
     if restarts(n) {
         return num;
     }
@@ -735,6 +750,10 @@ fn flow_paras_in(doc: &Document, p: &Paragraph, opts: FlowOpts, links: &mut Draw
         item: p.props.list_item.filter(|_| list.is_none()).map(|l| l.min(8)),
     };
     out.extra = flow_para_extra(doc, &p.props, opts);
+    // `para_kind` gives the paragraph's num.
+    if let Some(li) = &mut out.list {
+        li.list = list_identity(doc, li.list, &mut links.lists);
+    }
     let in_code = kind == Kind::Code;
     let mut k = 0usize;
     let mut control = OpenControl::default();
@@ -1219,6 +1238,15 @@ fn flow_paras_at(doc: &Document, p: &Paragraph, opts: FlowOpts, at: &mut ItemTex
         *at = [None; 9];
     }
     paras
+}
+
+/// [`flow_blocks`] of a story within another (a note's, a comment's, a text box's), whose lists
+/// starting over is nothing to the lists around it.
+fn flow_story(doc: &Document, bl: &Blocks, opts: FlowOpts, links: &mut DrawingLinks) -> Vec<FBlock> {
+    let around = std::mem::take(&mut links.lists);
+    let blocks = flow_blocks(doc, bl, 0, opts, links);
+    links.lists = around;
+    blocks
 }
 
 fn flow_blocks(doc: &Document, bl: &Blocks, depth: usize, tracked: FlowOpts, links: &mut DrawingLinks) -> Vec<FBlock> {
@@ -1716,7 +1744,7 @@ mod drawing_link_tests {
         let doc = crate::to_doc(&flow);
         // Use the real conversion consumer near its existing limit, without a
         // 64 MiB fixture. Both groups and both paragraphs share this same counter.
-        let mut links = DrawingLinks { bytes: MAX_RUN_STRINGS - 14 };
+        let mut links = DrawingLinks { bytes: MAX_RUN_STRINGS - 14, ..Default::default() };
         let blocks = flow_blocks(&doc, &doc.body, 0, FlowOpts { boxes: true, paras: true, ..Default::default() }, &mut links);
         assert_eq!(blocks.len(), 2);
         let FBlock::Para(first) = &blocks[0] else { panic!() };
