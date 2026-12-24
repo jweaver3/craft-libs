@@ -865,10 +865,45 @@ fn import_element<'a, 'input, K: Kind>(
             group: state.group,
         }));
     }
+    if tag == "switch" {
+        return import_switch(node, state, depth, context);
+    }
     for child in node.children().filter(|n| n.is_element()) {
         import_node(child, state.clone(), depth + 1, context)?;
     }
     Ok(())
+}
+
+/// A `<switch>` shows one of its children: the first this reader can take.
+fn import_switch<'a, 'input, K: Kind>(
+    node: roxmltree::Node<'a, 'input>,
+    state: ImportState<K>,
+    depth: usize,
+    context: &mut ImportContext<'a, 'input, K>,
+) -> Result<(), Error> {
+    for child in node.children().filter(|n| n.is_element()) {
+        if is_alternative(child) {
+            return import_node(child, state, depth + 1, context);
+        }
+        context.visited = context.visited.saturating_add(1);
+        if context.visited > MAX_SVG_NODES {
+            return Err(svg_error(context.path_name, "SVG exceeds the 100,000-node import limit"));
+        }
+    }
+    if !state.display_none && !state.visibility_hidden && node.has_children() {
+        context.warn(format!("{}: none of its alternatives can be read; skipped", label(node)));
+    }
+    Ok(())
+}
+
+/// Whether `node`, in a `<switch>`, is an alternative for this reader (SVG 2, conditional
+/// processing): it needs no extension, is in no other language than English, and is no
+/// `<foreignObject>`, which the alternatives after it stand in for.
+fn is_alternative(node: roxmltree::Node<'_, '_>) -> bool {
+    let english = |list: &str| list.split(',').any(|l| l.trim().split('-').next().is_some_and(|l| l.eq_ignore_ascii_case("en")));
+    !matches!(node.tag_name().name(), "foreignObject" | "title" | "desc" | "metadata")
+        && node.attribute("requiredExtensions").is_none()
+        && node.attribute("systemLanguage").is_none_or(english)
 }
 
 fn import_symbol<'a, 'input, K: Kind>(
@@ -2462,6 +2497,26 @@ mod tests {
         assert!(near(px.width_mm, 25.4) && near(px.height_mm, 12.7));
         let b = bounds(&px, 0);
         assert!(near(b.x0, 10.0 * 25.4 / 96.0) && near(b.width(), 8.0 * 25.4 / 96.0), "{b:?}");
+    }
+
+    #[test]
+    fn a_switch_gives_the_first_alternative_that_can_be_read() {
+        // As Illustrator wraps a drawing it can edit again, and with a choice of languages.
+        let got = read(
+            r##"<svg xmlns="http://www.w3.org/2000/svg">
+                 <switch><foreignObject requiredExtensions="http://ns.adobe.com/AdobeIllustrator/10.0/" width="1" height="1"/>
+                   <g><path id="art" d="M0 0L1 1"/><path id="more" d="M0 0L1 1"/></g><path id="spare" d="M0 0L1 1"/></switch>
+                 <switch><path id="de" systemLanguage="de" d="M0 0L1 1"/><path id="en" systemLanguage="fr, en-GB" d="M0 0L1 1"/>
+                   <path id="any" d="M0 0L1 1"/></switch>
+               </svg>"##,
+        );
+        let labels: Vec<&str> = got.shapes.iter().map(|s| s.label.as_str()).collect();
+        assert_eq!(labels, [r#"<path id="art">"#, r#"<path id="more">"#, r#"<path id="en">"#]);
+        assert!(got.warnings.is_empty(), "{:?}", got.warnings);
+        // With nothing to fall back on, what is lost is said.
+        let lost = read(r#"<svg xmlns="http://www.w3.org/2000/svg"><switch id="s"><foreignObject/></switch></svg>"#);
+        assert!(lost.shapes.is_empty() && lost.warnings.len() == 1 && lost.warnings[0].contains("alternatives"), "{:?}", lost.warnings);
+        fails(r#"<svg xmlns="http://www.w3.org/2000/svg"><foreignObject/></svg>"#, "<foreignObject> is not supported");
     }
 
     #[test]
