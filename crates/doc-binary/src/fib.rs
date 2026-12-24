@@ -19,6 +19,9 @@ const CSLW: u16 = 0x0016;
 /// `cbRgFcLcb` for each known `nFib` ([MS-DOC] Fib.cbRgFcLcb table).
 const CB_RG_FCLCB: &[(u16, u16)] = &[(0x00C1, 0x005D), (0x00D9, 0x006C), (0x0101, 0x0088), (0x010C, 0x00A4), (0x0112, 0x00B7)];
 
+/// `cswNew` (count of 16-bit values in `FibRgCswNew`) of the versions that have that section.
+const CSW_NEW: [u16; 2] = [0x0002, 0x0005];
+
 /// Indices of `fc`/`lcb` pairs inside `FibRgFcLcb97` (each pair is 8 bytes: fc then lcb).
 pub(crate) mod pair {
     pub(crate) const STSHF: usize = 1;
@@ -146,7 +149,6 @@ impl Fib {
             return Err(DocbinError::NotWord(format!("magic 0x{w_ident:04X}, expected 0x{W_IDENT:04X}")));
         }
         let flags = u16le(OFF_FLAGS);
-        let nfib = u16le(2);
         if u16le(OFF_CSW) != CSW {
             return Err(DocbinError::NotWord(format!("csw is 0x{:04X}", u16le(OFF_CSW))));
         }
@@ -165,17 +167,20 @@ impl Fib {
         if cb_rg_fclcb == 0 {
             return Err(DocbinError::NotWord("empty RgFcLcb".into()));
         }
+        let blob_off = OFF_CB_RG_FCLCB + 2;
+        let blob_len = cb_rg_fclcb.saturating_mul(8);
+        if word.len() < blob_off + blob_len {
+            return Err(DocbinError::NotWord("truncated RgFcLcb".into()));
+        }
+        // The version: `nFibNew`, after the blob, supersedes the `nFib` at the start.
+        let csw_new = blob_off + blob_len;
+        let nfib = if CSW_NEW.contains(&u16le(csw_new)) { u16le(csw_new + 2) } else { u16le(2) };
         if let Some(&(_, expected)) = CB_RG_FCLCB.iter().find(|(n, _)| *n == nfib)
             && cb_rg_fclcb < expected as usize
         {
             // Word itself always writes the full blob for its version; anything smaller is
             // corrupt, but a *larger* blob (newer writer) is fine — we just read what's there.
             return Err(DocbinError::NotWord(format!("cbRgFcLcb is 0x{cb_rg_fclcb:04X} for nFib 0x{nfib:04X}")));
-        }
-        let blob_off = OFF_CB_RG_FCLCB + 2;
-        let blob_len = cb_rg_fclcb.saturating_mul(8);
-        if word.len() < blob_off + blob_len {
-            return Err(DocbinError::NotWord("truncated RgFcLcb".into()));
         }
         let mut pairs = Vec::with_capacity(cb_rg_fclcb * 2);
         for i in 0..cb_rg_fclcb * 2 {
