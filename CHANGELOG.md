@@ -7,6 +7,7 @@ All crates share the workspace version. See [the versioning policy](docs/version
 ### craft-odf: lists indented by their label's width keep their indents
 
 - A list level that gives `text:space-before` and `text:min-label-width`, as OpenOffice 2 and files made with odfpy do, is read with those indents. It got the default half inch a level.
+- In such a list a paragraph's own left margin adds to the list's indent. It replaced it, so a list whose paragraphs state a margin of 0, as OpenOffice writes for a file that was a Word one, stood at the page's margin.
 
 ### craft-pathops: a point inside a thin curved wall
 
