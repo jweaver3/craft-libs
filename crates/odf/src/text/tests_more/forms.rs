@@ -4,6 +4,7 @@
 use crate::text::tests::{NS_T, entry, package, paras};
 use crate::text::{export, import, parse};
 use craft_flow::Inline;
+use craft_wordmodel::Document;
 use craft_wordmodel::control::{ControlKind, ListItem};
 
 const NS_F: &str = r#"xmlns:form="urn:oasis:names:tc:opendocument:xmlns:form:1.0" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0""#;
@@ -144,6 +145,79 @@ fn content_controls_are_saved_as_form_controls() {
     assert!(content.contains(r#"<form:text form:name="Empty" xml:id="control8" form:id="control8" form:current-value=""/>"#), "{content}");
     // And they open again the same.
     assert_eq!(controls(&parse(&saved).unwrap()), controls(&parse(&package(&doc_xml(), None)).unwrap()));
+}
+
+/// A content control that didn't come from a form (Word's, WordCraft's own) is saved as
+/// LibreOffice's, which shows its text as text: a form control shows a date in its own format, in a
+/// box of its own.
+#[test]
+fn word_content_controls_are_saved_as_inline_controls() {
+    use craft_wordmodel::control::{ContentControl, ControlLock};
+    let items = vec![ListItem { display: "Tea".into(), value: "t".into() }, ListItem { display: "Coffee".into(), value: "c".into() }];
+    let date = ControlKind::Date {
+        full_date: "2026-08-03T00:00:00Z".into(),
+        format: "d MMMM yyyy".into(),
+        lid: "en-GB".into(),
+        calendar: String::new(),
+        store_as: String::new(),
+    };
+    let ControlKind::CheckBox { checked_char, unchecked_char, .. } = ControlKind::check_box() else { panic!("a check box") };
+    let ticked = ControlKind::CheckBox { checked: true, checked_char, checked_font: String::new(), unchecked_char, unchecked_font: String::new() };
+    let mut doc = Document::new();
+    doc.body = [
+        (ControlKind::Text { multi_line: false }, "Acme & Co"),
+        (date, "3 August 2026"),
+        (ticked, "\u{2612}"),
+        (ControlKind::DropDown { items: items.clone(), last_value: "c".into() }, "Coffee"),
+        (ControlKind::ComboBox { items, last_value: String::new() }, "Water"),
+    ]
+    .into_iter()
+    .enumerate()
+    .map(|(n, (kind, text))| {
+        let mut c = ContentControl::new(kind);
+        (c.tag, c.title, c.id, c.lock) = (format!("tag{n}"), "The \"title\"".into(), Some(n as i64 + 1), ControlLock::SdtLocked);
+        let mut p = craft_wordmodel::Paragraph::with_text("before  after", Default::default());
+        p.insert_object(7, craft_wordmodel::InlineObject::ControlEnd, &Default::default()).unwrap();
+        p.insert_text(7, text, &Default::default()).unwrap();
+        p.insert_object(7, craft_wordmodel::InlineObject::ControlStart { control: Box::new(c) }, &Default::default()).unwrap();
+        craft_wordmodel::para_block(p)
+    })
+    .collect();
+    let saved = export(&doc).unwrap();
+    let content = entry(&saved, "content.xml");
+    assert!(!content.contains("<form:"), "{content}");
+    assert!(content.contains(">3 August 2026</loext:content-control> after"), "{content}");
+    let back = import(&saved).unwrap();
+    let controls = |d: &Document| d.control_ranges(craft_wordmodel::StoryRef::Body).into_iter().map(|r| r.control).collect::<Vec<_>>();
+    assert_eq!(controls(&doc).len(), 5);
+    let same = |c: &ContentControl| (c.kind.clone(), c.tag.clone(), c.title.clone(), c.id, c.lock);
+    assert_eq!(controls(&back).iter().map(same).collect::<Vec<_>>(), controls(&doc).iter().map(same).collect::<Vec<_>>());
+    let text = |d: &Document| d.body.iter().filter_map(|b| b.as_para()).map(|p| p.plain_text()).collect::<Vec<_>>();
+    assert_eq!(text(&back), text(&doc));
+}
+
+/// A control that can't be one in the document is its content: it holds more than plain text, or
+/// its paragraph ends first.
+#[test]
+fn an_inline_control_with_other_content_is_its_content() {
+    let control = |inner: &str| {
+        let content = format!(
+            r#"<office:document-content {NS_T} {NS_F} xmlns:loext="urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0"><office:automatic-styles><style:style style:name="B" style:family="text"><style:text-properties fo:font-weight="bold"/></style:style></office:automatic-styles><office:body><office:text><text:p>a <loext:content-control loext:plain-text="true">{inner}</loext:content-control> z</text:p></office:text></office:body></office:document-content>"#
+        );
+        let d = import(&package(&content, None)).unwrap();
+        (
+            d.control_ranges(craft_wordmodel::StoryRef::Body).len(),
+            d.body.iter().filter_map(|b| b.as_para()).map(|p| p.shown_text()).collect::<String>(),
+        )
+    };
+    assert_eq!(control("text"), (1, "a text z".into()));
+    assert_eq!(control(r#"<text:span text:style-name="B">bold</text:span>"#), (1, "a bold z".into()));
+    assert_eq!(control(r#"half <text:span text:style-name="B">bold</text:span>"#), (0, "a half bold z".into()));
+    assert_eq!(control(r#"out <loext:content-control loext:plain-text="true">in</loext:content-control>"#), (1, "a out in z".into()));
+    let note = r#"x<text:note text:note-class="footnote"><text:note-citation>1</text:note-citation><text:note-body><text:p><loext:content-control loext:date="true">n</loext:content-control></text:p></text:note-body></text:note>"#;
+    assert_eq!(control(note).0, 0);
+    // Malformed: an end or an entry of no control, and a control left open.
+    assert_eq!(control(r#"</loext:content-control><loext:list-item loext:value="v"/><loext:content-control>"#).0, 1);
 }
 
 #[test]

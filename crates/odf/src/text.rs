@@ -40,6 +40,7 @@ use craft_flow::{self as model, Cell, FBlock, FComment, FTable, Flow, Fmt, Inlin
 mod body;
 mod cell_formula;
 mod chart;
+mod content_controls;
 mod datastyle;
 mod fields;
 mod flat_doc;
