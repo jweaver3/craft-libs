@@ -4,6 +4,11 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-timeline: EDLs from Avid and Nucoda give the path of each clip's media
+
+- `edl::parse` reads the media paths in `* FROM CLIP:` / `* TO CLIP:` (Avid) and `* FROM FILE:` / `* TO FILE:` (Nucoda)
+  into `Event::files`, as it does `* SOURCE FILE:`.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
