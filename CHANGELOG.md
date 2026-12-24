@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-captions: a WebVTT cue without a blank line before it is read
+
+- A timing line right after a cue's text starts the next cue, as the WebVTT standard has it. It was kept as part of the text, and the cue it starts was lost.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
