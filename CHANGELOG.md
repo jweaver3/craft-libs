@@ -4,6 +4,14 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-odf: a merged cell of an ODT stays merged and keeps its borders
+
+- A cell merged across rows and columns of an ODT came apart when the document was saved as DOCX,
+  DOC or RTF: the rows below its first got separate empty cells. They now hold one covered cell, as
+  wide as the merged one.
+- Covered cells have the merged cell's borders and shading, so its left, right and bottom edges are
+  drawn for its whole height in those formats.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

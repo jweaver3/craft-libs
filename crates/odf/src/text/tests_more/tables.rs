@@ -193,6 +193,37 @@ fn what_a_covered_cell_holds_stays_out_of_the_document() {
     assert_eq!(t.rows[0].cells[0].props.span, 2);
 }
 
+/// ODF covers every column a merged cell takes by an empty cell of its own; Word's rows each hold
+/// one part of the merged cell, as wide as it and with its edges.
+#[test]
+fn a_cell_merged_across_rows_and_columns_stays_one_cell() {
+    use craft_wordmodel::props::VMerge;
+    let row = |cells: &str| format!("<table:table-row>{cells}</table:table-row>");
+    let text = |t: &str| format!("<table:table-cell><text:p>{t}</text:p></table:table-cell>");
+    let big = r#"<table:table-cell table:style-name="M" table:number-columns-spanned="2" table:number-rows-spanned="3"><text:p>big</text:p></table:table-cell>"#;
+    let hidden = "<table:covered-table-cell/>";
+    let rows = [
+        row(&format!("{big}{hidden}{}", text("a"))),
+        row(&format!("{hidden}{hidden}{}", text("b"))),
+        row(&format!(r#"<table:covered-table-cell table:number-columns-repeated="2"/>{}"#, text("c"))),
+        row(&["d", "e", "f"].map(text).concat()),
+    ];
+    let content = format!(
+        r##"<office:document-content {NS_T}><office:automatic-styles><style:style style:name="M" style:family="table-cell"><style:table-cell-properties fo:border="2pt solid #0000ff"/></style:style></office:automatic-styles><office:body><office:text><table:table><table:table-column table:number-columns-repeated="3"/>{}</table:table></office:text></office:body></office:document-content>"##,
+        rows.concat()
+    );
+    let d = import(&package(&content, None)).unwrap();
+    let Block::Table(t) = &*d.body[0] else { panic!() };
+    let merges: Vec<_> = t.rows.iter().map(|r| (r.cells.len(), r.cells[0].props.span, r.cells[0].props.vmerge)).collect();
+    assert_eq!(merges, [(2, 2, VMerge::Restart), (2, 2, VMerge::Continue), (2, 2, VMerge::Continue), (3, 1, VMerge::None)]);
+    let blue = |b: Option<Border>| b.is_some_and(|b| b.is_visible() && b.color == Some(Rgb(0, 0, 255)));
+    for r in &t.rows[..3] {
+        let b = r.cells[0].props.borders.unwrap_or_default();
+        assert!(blue(b.left) && blue(b.right), "{b:?}");
+    }
+    assert!(blue(t.rows[2].cells[0].props.borders.unwrap().bottom));
+}
+
 /// The cells of `d`'s first table, to change before saving.
 fn edit_cells(d: &mut Document, f: impl Fn(&mut [Vec<craft_wordmodel::table::Cell>])) {
     for b in d.body.iter_mut() {

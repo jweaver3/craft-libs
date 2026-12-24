@@ -77,6 +77,48 @@ pub(in crate::text) fn share_edges(rows: &mut [Vec<Cell>]) {
     }
 }
 
+/// Gives the rows below a cell that spans rows one covered cell as wide as it, with its borders
+/// and shading: ODF covers each column by a cell of its own that says nothing (§9.1.5), where in
+/// Word's files each row holds its part of the merged cell, as wide as the whole and with edges
+/// of its own.
+fn join_covered(rows: &mut [Vec<Cell>]) {
+    /// What a spanning cell covers below it: how many rows more, how many columns, its look.
+    #[derive(Clone)]
+    struct Below {
+        rows: u32,
+        span: usize,
+        look: Cell,
+    }
+    // By the grid column it starts at.
+    let mut open: std::collections::BTreeMap<usize, Below> = std::collections::BTreeMap::new();
+    for row in rows {
+        if open.is_empty() && row.iter().all(|c| c.rowspan <= 1) {
+            continue;
+        }
+        let mut next = std::collections::BTreeMap::new();
+        let mut g = 0usize;
+        let mut cells = std::mem::take(row).into_iter().peekable();
+        while let Some(mut c) = cells.next() {
+            let mut span = c.colspan.max(1) as usize;
+            if let Some(b) = open.remove(&g).filter(|_| c.covered) {
+                while let Some(n) = cells.next_if(|n| n.covered && span + n.colspan.max(1) as usize <= b.span) {
+                    span += n.colspan.max(1) as usize;
+                }
+                c = Cell { colspan: span as u32, ..b.look.clone() };
+                if b.rows > 1 {
+                    next.insert(g, Below { rows: b.rows - 1, ..b });
+                }
+            } else if c.rowspan > 1 && !c.covered {
+                let look = Cell { covered: true, borders: c.borders, shading: c.shading, ..Cell::default() };
+                next.insert(g, Below { rows: c.rowspan - 1, span, look });
+            }
+            g += span;
+            row.push(c);
+        }
+        open = next;
+    }
+}
+
 pub(in crate::text) struct TableB {
     pub(in crate::text) rows: Vec<Vec<Cell>>,
     pub(in crate::text) row: Vec<Cell>,
@@ -156,6 +198,7 @@ impl TableB {
         if self.extra.rtl {
             rows.iter_mut().flatten().for_each(mirror_sides);
         }
+        join_covered(&mut rows);
         share_edges(&mut rows);
         // A table whose cells all say "no line" draws none.
         let stated = rows.iter().flatten().filter(|c| !c.covered).all(|c| c.borders.is_some());
