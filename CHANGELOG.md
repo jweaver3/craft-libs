@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-odf: a table in a shape of a LibreOffice document is kept
+- A table in the text of a drawn shape, alone or in a group, opens with the shape. The table and
+  all its text were left out, because LibreOffice writes such a table with element names of its own.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

@@ -93,6 +93,28 @@ fn groups_round_trip() {
 }
 
 #[test]
+fn a_table_in_a_shapes_text_is_kept() {
+    // LibreOffice writes a table in a shape, alone or in a group, in its own namespace.
+    let table = r#"<loext:table table:name="T"><loext:table-column table:number-columns-repeated="2"/><loext:table-row><loext:table-cell><text:p>Item</text:p></loext:table-cell><loext:table-cell><text:p>Price</text:p></loext:table-cell></loext:table-row><loext:table-row><loext:table-cell table:number-columns-spanned="2"><text:p>Sum</text:p></loext:table-cell><loext:covered-table-cell/></loext:table-row></loext:table>"#;
+    let shape = format!(
+        r#"<draw:custom-shape svg:width="3in" svg:height="1in" svg:x="1in" svg:y="1in">{table}<text:p>Below</text:p><draw:enhanced-geometry draw:type="rectangle"/></draw:custom-shape>"#
+    );
+    let anchor = r#"text:anchor-type="paragraph""#;
+    for body in [format!("<draw:g {anchor}>{shape}</draw:g>"), shape.replacen("svg:width", &format!("{anchor} svg:width"), 1)] {
+        let content = format!(
+            r#"<office:document-content {NS_T} {NS_D} xmlns:loext="urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0"><office:body><office:text><text:p>Bill{body}</text:p></office:text></office:body></office:document-content>"#
+        );
+        let d = import(&package(&content, None)).unwrap();
+        let story = d.parts.values().find(|p| p.blocks.iter().any(|b| b.as_table().is_some())).unwrap_or_else(|| panic!("no table: {body}"));
+        let t = story.blocks.iter().find_map(|b| b.as_table()).unwrap();
+        let text = |c: &craft_wordmodel::Cell| c.blocks.iter().filter_map(|b| b.as_para()).map(|p| p.text.clone()).collect::<String>();
+        let rows: Vec<Vec<String>> = t.rows.iter().map(|r| r.cells.iter().map(text).collect()).collect();
+        assert_eq!(rows, [vec!["Item", "Price"], vec!["Sum"]]);
+        assert!(story.blocks.iter().filter_map(|b| b.as_para()).any(|p| p.text == "Below"));
+    }
+}
+
+#[test]
 fn hostile_groups_do_not_panic() {
     let deep = "<draw:g>".repeat(200);
     for inner in [
