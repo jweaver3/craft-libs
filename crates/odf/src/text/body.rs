@@ -1640,25 +1640,9 @@ impl Body<'_> {
             // A columned section (ODF 1.3 §5.4) is a continuous section with its columns.
             "section" if q.starts_with("text:") => {
                 self.end_para();
-                if self.cols_at.is_none()
-                    && self.in_body()
-                    && let Some(columns) = get(a, "text:style-name")
-                        .and_then(|s| self.styles.columns(s, self.page.text_width()))
-                        // A section whose columns match the open section's (a plain one-column
-                        // section in a one-column page) is no new section.
-                        .filter(|c| c.count != self.sec.columns.count || (c.count > 1 && *c != self.sec.columns))
-                {
-                    let balance = get(a, "text:style-name").and_then(|s| self.styles.section_balance(s));
-                    let next = SectionProps {
-                        start: SectionStart::Continuous,
-                        page_num_start: None,
-                        columns,
-                        balance_columns: balance,
-                        ..self.page.clone()
-                    };
-                    self.break_section(next);
-                    self.cols_at = Some(self.depth);
-                }
+                // A section whose columns match the open section's (a plain one-column section in
+                // a one-column page) is no new section.
+                self.start_columns(a, |c, open| c.count != open.count || (c.count > 1 && c != open));
             }
             _ => {}
         }
@@ -2192,20 +2176,43 @@ impl Body<'_> {
                 }
             }
             "desc" | "title" => self.in_desc = false,
-            "section" if q.starts_with("text:") && self.cols_at == Some(self.depth + 1) => {
-                self.end_para();
-                self.cols_at = None;
-                let next = SectionProps { start: SectionStart::Continuous, page_num_start: None, ..self.page.clone() };
-                self.break_section(next);
-            }
+            "section" if q.starts_with("text:") => self.end_columns(),
             "frame" => self.end_frame(),
-            name if q.starts_with("text:") && is_index(name) && self.index.as_ref().is_some_and(|ix| ix.depth == self.depth + 1) => self.end_index(),
+            name if q.starts_with("text:") && is_index(name) && self.index.as_ref().is_some_and(|ix| ix.depth == self.depth + 1) => {
+                self.end_index();
+                self.end_columns();
+            }
             "index-title" if q.starts_with("text:") => self.index_title(true),
             "g" if self.group_at == Some(self.depth + 1) => {
                 self.group_at = None;
                 self.end_group();
             }
             _ => {}
+        }
+    }
+
+    /// The columns of a section or an index (attributes `a`) begin a continuous section, when
+    /// they are `new` beside the open section's.
+    fn start_columns(&mut self, a: &Attrs, new: impl Fn(&craft_wordmodel::section::Columns, &craft_wordmodel::section::Columns) -> bool) {
+        if self.cols_at.is_none()
+            && self.in_body()
+            && let Some(style) = get(a, "text:style-name")
+            && let Some(columns) = self.styles.columns(style, self.page.text_width()).filter(|c| new(c, &self.sec.columns))
+        {
+            let balance = self.styles.section_balance(style);
+            let next = SectionProps { start: SectionStart::Continuous, page_num_start: None, columns, balance_columns: balance, ..self.page.clone() };
+            self.break_section(next);
+            self.cols_at = Some(self.depth);
+        }
+    }
+
+    /// The element whose columns are open ends, and their section with it.
+    fn end_columns(&mut self) {
+        if self.cols_at == Some(self.depth + 1) {
+            self.end_para();
+            self.cols_at = None;
+            let next = SectionProps { start: SectionStart::Continuous, page_num_start: None, ..self.page.clone() };
+            self.break_section(next);
         }
     }
 
