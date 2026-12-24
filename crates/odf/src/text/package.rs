@@ -1444,12 +1444,43 @@ fn notes_configuration(doc: &Document) -> String {
             ("footnote", Some(_)) => " text:footnotes-position=\"page\"",
             _ => "",
         };
+        let kind = if class == "endnote" { craft_wordmodel::PartKind::Endnote } else { craft_wordmodel::PartKind::Footnote };
+        let (style, number) = note_number_style(doc, kind);
+        s.push_str(&style);
         s.push_str(&format!(
-            "<text:notes-configuration text:note-class=\"{class}\" style:num-format=\"{}\"{start}{restart}{position}/>",
+            "<text:notes-configuration text:note-class=\"{class}\"{number} style:num-format=\"{}\"{start}{restart}{position}/>",
             super::writer::odf_num_format(fmt)
         ));
     }
     s
+}
+
+/// The style of the numbers at the start of the notes' text (`text:citation-style-name`),
+/// with the look the first note of `kind` has there, and the attribute that names it. LibreOffice
+/// shows the number as the text is without one, not raised as Word does.
+fn note_number_style(doc: &Document, kind: craft_wordmodel::PartKind) -> (String, String) {
+    let mark = doc.parts.values().filter(|p| p.kind == kind).find_map(|part| {
+        let p = part.blocks.first()?.as_para()?;
+        let (at, _) = p.objects_with_offsets().find(|(_, o)| matches!(o, craft_wordmodel::para::InlineObject::NoteRef { .. }))?;
+        Some(p.props_of_char(at))
+    });
+    let Some(mark) = mark else { return Default::default() };
+    let mut look = craft_wordmodel::props::CharProps::default();
+    for style in mark.style.as_deref().map(|id| doc.styles.chain(id)).unwrap_or_default().iter().rev() {
+        look.overlay(&style.chr);
+    }
+    look.overlay(mark);
+    if look == Default::default() {
+        return Default::default();
+    }
+    let word = if kind == craft_wordmodel::PartKind::Endnote { "Endnote" } else { "Footnote" };
+    (
+        format!(
+            "<style:style style:name=\"{word}_20_Symbol\" style:display-name=\"{word} Symbol\" style:family=\"text\"><style:text-properties{}/></style:style>",
+            props_text(&look)
+        ),
+        format!(" text:citation-style-name=\"{word}_20_Symbol\""),
+    )
 }
 
 /// Line numbering (§16.30 `text:linenumbering-configuration`): every how many lines, how far
