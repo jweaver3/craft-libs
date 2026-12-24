@@ -4406,6 +4406,37 @@ fn cell_hide_mark_reads_and_round_trips() {
     assert_eq!(hides(&again), [true, false]);
 }
 
+/// A floating table that leaves out its anchors sits across from the text and down from the
+/// margin, as in Word, and one placed nowhere at all is an ordinary table. A table at the very top
+/// left of that is written so that it stays there.
+#[test]
+fn a_floating_table_without_anchors_is_placed_as_in_word() {
+    use craft_wordmodel::props::TableFloat;
+    let float = |attrs: &str| {
+        let body = format!(
+            r#"<w:tbl><w:tblPr><w:tblpPr w:leftFromText="180" {attrs}/></w:tblPr><w:tblGrid><w:gridCol w:w="2000"/></w:tblGrid><w:tr><w:tc><w:p/></w:tc></w:tr></w:tbl><w:p/>"#
+        );
+        let d = read_body(&body);
+        let Block::Table(t) = &*d.body[0] else { panic!("a table") };
+        t.props.float
+    };
+    let anchors = |attrs: &str| float(attrs).map(|f| (f.h_rel, f.v_rel));
+    assert_eq!(anchors(r#"w:tblpX="3000" w:tblpY="2000""#), Some((Anchor::Column, Anchor::Margin)));
+    assert_eq!(anchors(r#"w:tblpYSpec="bottom""#), Some((Anchor::Column, Anchor::Margin)));
+    assert_eq!(anchors(r#"w:vertAnchor="text" w:tblpY="1""#), Some((Anchor::Column, Anchor::Paragraph)));
+    assert_eq!(anchors(r#"w:vertAnchor="text""#), Some((Anchor::Column, Anchor::Paragraph)));
+    assert_eq!(anchors(r#"w:horzAnchor="page""#), Some((Anchor::Page, Anchor::Margin)));
+    assert_eq!((anchors(""), anchors(r#"w:vertAnchor="page" w:tblpX="0" w:tblpY="0""#)), (None, None));
+
+    let mut d = Document::new();
+    let mut t = craft_wordmodel::table::Table::new(1, 1, 100.0);
+    t.props.float = Some(TableFloat { h_rel: Anchor::Column, v_rel: Anchor::Margin, ..Default::default() });
+    d.body = vec![Arc::new(Block::Table(t)), craft_wordmodel::para_block(Paragraph::default())];
+    let back = craft_docx::read(&craft_docx::write(&d).unwrap()).unwrap();
+    let Block::Table(t) = &*back.body[0] else { panic!("a table") };
+    assert_eq!(t.props.float.map(|f| (f.v_rel, f.y < 0.1)), Some((Anchor::Margin, true)));
+}
+
 /// Text frames (`w:framePr` without a drop cap), as NIH's templates put a footer's page number in
 /// one: read with their size, anchors, alignment and wrap, and written back (they were dropped on
 /// save).
