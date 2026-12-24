@@ -4,6 +4,12 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-odf, craft-flow: no blank line after a page break in ODT
+- A page break that ends a paragraph, as Ctrl+Enter makes it, is written on that paragraph
+  (`fo:break-after`), so the next page starts with the text after it instead of a blank line. Word
+  2003 documents (`.doc`), which have the blank line, keep it.
+- `FlowOpts::break_after` and `Para::break_after`, for formats that can say so.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

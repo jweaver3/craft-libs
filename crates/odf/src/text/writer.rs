@@ -406,6 +406,9 @@ impl Writer {
             // A column break first (dropped from the text): the paragraph starts a column.
             props.push_str(" fo:break-before=\"column\"");
         }
+        if p.break_after {
+            props.push_str(" fo:break-after=\"page\"");
+        }
         if let Some(n) = start.and_then(|(_, n)| *n) {
             props.push_str(&format!(" style:page-number=\"{n}\""));
         }
