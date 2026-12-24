@@ -36,8 +36,8 @@ pub trait Kind: Clone + Default {
     /// its parent's.
     fn of(style: &StyleMap, class: &str) -> Option<Self>;
 
-    /// Whether an element of this kind with `stroke: none` and `fill: none` is left out, with
-    /// its children.
+    /// Whether a shape of this kind with `stroke: none` and `fill: none` is left out. A group
+    /// with them is walked: what it holds may set a paint of its own.
     fn skips_unpainted(&self) -> bool {
         true
     }
@@ -756,7 +756,8 @@ fn import_element<'a, 'input, K: Kind>(
         state.visibility_hidden = visibility == "hidden" || visibility == "collapse";
     }
     let color_property = style.get("stroke").or_else(|| style.get("fill"));
-    if state.kind.skips_unpainted() && color_property.is_some_and(|v| *v == "none") {
+    let holds_shapes = matches!(tag, "svg" | "g" | "a" | "switch" | "use");
+    if !holds_shapes && state.kind.skips_unpainted() && color_property.is_some_and(|v| *v == "none") {
         // A line with fill:none can still be a cut path; stroke:none plus
         // fill:none is empty and can safely be ignored.
         if style.get("stroke").is_some_and(|v| v == "none") && style.get("fill").is_some_and(|v| v == "none") {
@@ -2324,6 +2325,22 @@ mod tests {
         assert_eq!(got.shapes.iter().map(|s| s.kind).collect::<Vec<_>>(), [Tag::Engrave, Tag::Engrave, Tag::Cut]);
         let b = bounds(&got, 0);
         assert!(near(b.x0, 12.0) && near(b.y0, 24.0) && near(b.width(), 6.0), "{b:?}");
+    }
+
+    #[test]
+    fn a_shape_with_its_own_paint_shows_in_a_group_without_one() {
+        // Sketch wraps each drawing it exports in such a group.
+        let got = read(
+            r##"<svg xmlns="http://www.w3.org/2000/svg"><g stroke="none" fill="none">
+                 <path id="stroked" stroke="green" d="M0 0L1 1"/><path id="unpainted" d="M0 0L1 1"/>
+                 <a><rect id="filled" fill="red" width="1" height="1"/></a>
+               </g>
+               <defs><g id="art"><path id="reused" stroke="red" d="M0 0L1 1"/></g></defs>
+               <use href="#art" stroke="none" fill="none"/></svg>"##,
+        );
+        let labels: Vec<&str> = got.shapes.iter().map(|s| s.label.as_str()).collect();
+        assert_eq!(labels, [r#"<path id="stroked">"#, r#"<rect id="filled">"#, r#"<path id="reused">"#]);
+        assert_eq!(got.shapes[0].stroke.as_deref(), Some("green"));
     }
 
     #[test]
