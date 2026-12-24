@@ -55,6 +55,26 @@ fn headers_and_footers_are_written_and_read_back() {
     assert!(matches!(&f.objects[..], [InlineObject::Field { instr, .. }] if instr == "PAGE"));
 }
 
+/// Word numbers the lines of the body only, and places the numbers itself where a file leaves
+/// their distance to it (0 in the model); in ODF both need saying.
+#[test]
+fn line_numbers_stand_off_the_text_and_leave_out_headers() {
+    let mut d = Document::new();
+    d.body = vec![text_para("Body", Default::default())];
+    d.parts.insert(1, part(PartKind::Header, vec![text_para("Top", Default::default())]));
+    d.last_section.headers.default = Some(1);
+    let styles = |d: &Document| crate::text::tests::styles_of(&export(d).unwrap());
+    assert!(!styles(&d).contains("number-lines"), "no line numbers");
+
+    d.last_section.line_numbers = Some(Default::default());
+    let xml = styles(&d);
+    let style = xml.split("<style:header>").nth(1).and_then(|h| h.split("text:style-name=\"").nth(1)).and_then(|s| s.split('"').next()).unwrap();
+    let said = xml.split(&format!("style:name=\"{style}\"")).nth(1).unwrap().split("</style:style>").next().unwrap();
+    assert!(said.contains("text:number-lines=\"false\""), "{said}");
+    let back = import(&export(&d).unwrap()).unwrap();
+    assert!(back.last_section.line_numbers.is_some_and(|l| l.distance > 0.0));
+}
+
 #[test]
 fn even_page_headers_are_left_page_headers() {
     let mut d = Document::new();
