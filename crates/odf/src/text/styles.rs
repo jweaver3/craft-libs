@@ -452,6 +452,8 @@ pub(super) struct ParaLook {
     pub(super) column_break: bool,
     pub(super) rule: bool,
     pub(super) keep_next: bool,
+    /// It says itself that it isn't kept with the next one, where its style says it is.
+    pub(super) keep_next_off: bool,
     pub(super) fmt: Fmt,
     pub(super) spacing: Spacing,
     /// Tab stops, from where the document measures them.
@@ -1865,7 +1867,8 @@ impl Styles {
             overlay_spacing(&mut spacing, &s.spacing);
         }
         // Like the text formatting, the kind style's own `fo:keep-with-next` (a heading's) is the kind's look, not direct formatting.
-        let keep_next = chain.iter().take(kind_at).find_map(|(_, s)| s.keep_next).unwrap_or(false);
+        let own_keep_next = chain.iter().take(kind_at).find_map(|(_, s)| s.keep_next);
+        let style_keeps_next = chain.iter().skip(kind_at).find_map(|(_, s)| s.keep_next) == Some(true);
         // A style's tab stops replace its parent's; the kind's style and Standard give none.
         let tabs = chain.iter().take(kind_at).filter(|(n, s)| s.auto || *n != "Standard").find_map(|(_, s)| s.tabs.clone());
         // Borders and background: the nearest in the chain, the kind's style and Standard aside.
@@ -1897,7 +1900,8 @@ impl Styles {
             page_break: pb,
             column_break,
             rule,
-            keep_next,
+            keep_next: own_keep_next == Some(true),
+            keep_next_off: own_keep_next == Some(false) && style_keeps_next,
             fmt: f,
             spacing,
             tabs,

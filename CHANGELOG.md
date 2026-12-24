@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-odf, craft-flow: text not kept with the next paragraph stays so in ODT files
+
+- A paragraph that turns off "keep with next" over its style now does so in ODT files too. Tables whose cell style has it on moved to the next page as a whole and left half-empty pages behind.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

@@ -188,6 +188,9 @@ fn para_props(p: &Para, list_num: Option<u32>) -> ParaProps {
     if let Some(c) = p.extra.as_ref().and_then(|x| x.contextual_spacing) {
         out.contextual_spacing = Some(c);
     }
+    if p.extra.as_ref().and_then(|x| x.keep_next) == Some(false) {
+        out.keep_next = Some(false);
+    }
     if p.extra.as_ref().and_then(|x| x.bidi) == Some(true) {
         out.bidi = Some(true);
     }
