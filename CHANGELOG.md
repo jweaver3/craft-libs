@@ -4,6 +4,11 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-timeline: stereo clips joined by a crossfade in Premiere's XML stay in step
+
+- FCP7 XML import: when Premiere writes one channel of a stereo clip with its crossfade included, that channel now ends
+  at the cut like the other one. It played 6-13% slow, and the clip after it moved to a new track.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

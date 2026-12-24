@@ -237,6 +237,13 @@ pub fn import_with_report_limit(text_in: &str, opts: &ImportOptions, report: &mu
     Ok(imported)
 }
 
+/// Whether an audio clip's frame counts run on into a crossfade beside it. Premiere writes one half of a stereo pair
+/// so: `start` .. `end` and `in` .. `out` (`written`) are equally long, so the clip plays at normal speed, and only
+/// the ticks (`played`) stop at the cut.
+fn runs_into_crossfade(written: (Tick, Tick), played: Tick, frame: Tick) -> bool {
+    (written.0 - written.1).abs() <= frame && played > Tick::ZERO && written.0 - played > frame
+}
+
 /// Where a `transitionitem` cuts (its start for `start` / `start-black` alignment, its end for
 /// `end` / `end-black`, else its middle: `center`, the default), with the transition's start and
 /// end.
@@ -574,6 +581,10 @@ impl<'a> Imp<'a, '_, '_> {
                 return None;
             }
         };
+        let written = (seq_rate.tick_of(end) - seq_rate.tick_of(start), rate.tick_of(out_f) - rate.tick_of(in_f));
+        let frame_len = seq_rate.tick_of(1).max(rate.tick_of(1));
+        let to_cut = kind == TrackKind::Audio && start >= 0 && end >= 0 && !remap.has_remap && runs_into_crossfade(written, src_len, frame_len);
+        let dur = if to_cut { src_len } else { dur };
         if dur <= Tick::ZERO {
             self.report.warn_limited(self.report_limit, format!("clip \"{name}\" has no duration; skipped"));
             return None;
@@ -588,7 +599,6 @@ impl<'a> Imp<'a, '_, '_> {
         let full = dur + seq_rate.tick_of(in_shift) + seq_rate.tick_of(out_shift);
         let span = unscaled(src_len, speed);
         let off = (span - full).abs();
-        let frame_len = seq_rate.tick_of(1).max(rate.tick_of(1));
         let with_handles = (in_shift > 0 || out_shift > 0) && !hold && span != dur && off <= frame_len + Tick(full.0 / 900);
         let shown = if with_handles { full } else { dur };
         let same = with_handles || src_len == dur;
