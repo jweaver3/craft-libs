@@ -705,6 +705,15 @@ fn import_node<'a, 'input, K: Kind>(
     Ok(())
 }
 
+/// Whether `node` is an element that can draw something, itself or through its children: not a
+/// description of the drawing, nor an application's own element (Inkscape's `sodipodi:namedview`,
+/// the RDF of a licence), which SVG readers skip with all it holds.
+fn can_draw(node: roxmltree::Node<'_, '_>) -> bool {
+    let tag = node.tag_name();
+    // A drawing without `xmlns` is read as SVG.
+    tag.namespace().is_none_or(|ns| ns == crate::write::SVG_NS) && !matches!(tag.name(), "title" | "desc" | "metadata")
+}
+
 fn import_element<'a, 'input, K: Kind>(
     node: roxmltree::Node<'a, 'input>,
     inherited: ImportState<K>,
@@ -717,6 +726,9 @@ fn import_element<'a, 'input, K: Kind>(
     }
     if depth > MAX_SVG_DEPTH {
         return Err(svg_error(context.path_name, "SVG nesting exceeds 128 levels"));
+    }
+    if !can_draw(node) {
+        return Ok(());
     }
     let tag = node.tag_name().name();
     // Definitions are not drawable content unless instantiated via `<use>`;
@@ -1092,7 +1104,8 @@ fn geometry_for(node: roxmltree::Node<'_, '_>, path_name: &str) -> Result<Option
         "svg" | "g" | "defs" | "symbol" | "clipPath" | "mask" | "pattern" | "title" | "desc" | "metadata" | "style" | "stop" | "namedview"
         | "guide" | "perspective" => return Ok(None),
         "path" => {
-            let d = node.attribute("d").ok_or_else(|| svg_error(path_name, "<path> has no d attribute"))?;
+            // Without its data it draws nothing (SVG 2), like a polygon without points.
+            let Some(d) = node.attribute("d") else { return Ok(None) };
             BezPath::from_svg(&smooth_starts(d)).map_err(|e| svg_error(path_name, &format!("bad path data: {e}")))?
         }
         "rect" => {
@@ -1139,7 +1152,7 @@ fn geometry_for(node: roxmltree::Node<'_, '_>, path_name: &str) -> Result<Option
             p
         }
         "polyline" | "polygon" => {
-            let points = node.attribute("points").ok_or_else(|| svg_error(path_name, &format!("<{tag}> has no points attribute")))?;
+            let Some(points) = node.attribute("points") else { return Ok(None) };
             points_path(points, tag == "polygon", path_name)?
         }
         "text" | "tspan" | "image" | "foreignObject" => {
@@ -2356,6 +2369,25 @@ mod tests {
         assert_eq!(got.groups[1].parent, Some(0));
         assert!(got.groups[1].attributes.is_empty());
         assert_eq!(got.shapes.iter().map(|s| s.group).collect::<Vec<_>>(), [Some(1), Some(0), None]);
+    }
+
+    #[test]
+    fn elements_that_draw_nothing_do_not_refuse_the_drawing() {
+        // Metadata as Inkscape saves it, an element of its own, and shapes without geometry.
+        let got = read(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:x="urn:an-app">
+                 <metadata><rdf:RDF><x:path d="M5 5L6 6"/></rdf:RDF></metadata>
+                 <x:data><path d="M5 5L6 6"/></x:data>
+                 <desc><comment>a note</comment></desc>
+                 <path id="empty"/><polygon/><polyline/>
+                 <path id="art" d="M0 0L1 1"/>
+               </svg>"#,
+        );
+        let labels: Vec<&str> = got.shapes.iter().map(|s| s.label.as_str()).collect();
+        assert_eq!(labels, [r#"<path id="art">"#]);
+        assert!(got.warnings.is_empty(), "{:?}", got.warnings);
+        // An unknown element of SVG's own still stops the import: it could be art.
+        fails(r#"<svg xmlns="http://www.w3.org/2000/svg"><blob/></svg>"#, "unsupported SVG element <blob>");
     }
 
     #[test]
