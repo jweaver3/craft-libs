@@ -1,6 +1,7 @@
 use std::borrow::Cow;
 
 use super::bands::{Tally, convert_ab, decode_bands, extra_sample_indices, refill_zeroed, split_extra_samples, zeroed};
+use super::fax::{Fax, is_group3};
 use super::tags::{F, TAG_IMAGE_SOURCE_DATA, TAG_PHOTOSHOP, TAG_XMP, TEXT_TAGS, photoshop_tags};
 use super::ycbcr::YCbCr;
 use super::{
@@ -448,6 +449,8 @@ pub(super) struct Layout {
     pub(super) scratch_cap: usize,
     /// File sample indices that are neither colour nor the chosen alpha (spot / extra alpha).
     pub(super) extra_at: Vec<usize>,
+    /// Group 3 fax data, decoded here rather than by the `tiff` crate.
+    pub(super) fax: Option<Fax>,
 }
 
 impl Layout {
@@ -555,7 +558,8 @@ fn check_chunk_tables(f: &File<'_>, dir: &Ifd, (w, h): (u32, u32), spp: u64, pla
 }
 
 /// Byte patches the `tiff` crate reads through: the directory is seen as the last of its chain,
-/// and PhotometricInterpretation is handed over as black-is-zero (or RGB for Lab) when asked to.
+/// PhotometricInterpretation is handed over as black-is-zero (or RGB for Lab) when asked to, and
+/// Group 3 fax data as uncompressed, for the crate to open the directory ([`Fax`] decodes it).
 fn header_patches(
     f: &File<'_>,
     dir: &Ifd,
@@ -577,14 +581,17 @@ fn header_patches(
     // The directory is seen as the last of its chain: the chain was walked already, and a
     // cycle through it must not fail this page.
     patches.push((dir.next_at, vec![0; if f.big { 8 } else { 4 }]));
+    let value_len = |e: ifd::Entry, name: &str| match e.ty {
+        3 if e.count == 1 => Ok(2),
+        4 if e.count == 1 => Ok(4),
+        _ => Err(err(format!("malformed {name}"))),
+    };
     if patch_photometric {
         let e = photometric_entry.ok_or_else(|| err("missing PhotometricInterpretation"))?;
-        let len = match e.ty {
-            3 if e.count == 1 => 2,
-            4 if e.count == 1 => 4,
-            _ => return Err(err("malformed PhotometricInterpretation")),
-        };
-        patches.push((e.value_at, encode_u(if lab_only { 2 } else { 1 }, len)));
+        patches.push((e.value_at, encode_u(if lab_only { 2 } else { 1 }, value_len(e, "PhotometricInterpretation")?)));
+    }
+    if let Some(e) = dir.get(ifd::TAG_COMPRESSION).filter(|_| f.tag_uint(dir, ifd::TAG_COMPRESSION).is_some_and(is_group3)) {
+        patches.push((e.value_at, encode_u(1, value_len(*e, "Compression")?)));
     }
     Ok(patches)
 }
@@ -798,6 +805,10 @@ fn prepare(f: &File<'_>, dir: &Ifd, limits: &Limits, whole: bool) -> Result<Prep
     if out_layout.has_alpha() && (alpha_sample as u64 >= spp || (!planar && alpha_sample >= chunk_spp)) {
         return Err(err("the alpha sample is past the samples of a pixel"));
     }
+    let compression = f.tag_uint(dir, ifd::TAG_COMPRESSION).unwrap_or(1);
+    if is_group3(compression) && (bits, spp) != (1, 1) {
+        return Err(CodecError::unsupported(F, format!("Group 3 fax data with {spp} samples of {bits} bits")));
+    }
     if matches!(src, Src::Bits(_)) && (out_layout.channels() > 1 || spp != 1) && palette.is_none() {
         return Err(CodecError::unsupported(F, format!("{bits}-bit samples with {spp} samples per pixel")));
     }
@@ -819,12 +830,11 @@ fn prepare(f: &File<'_>, dir: &Ifd, limits: &Limits, whole: bool) -> Result<Prep
     // its declared size is refused before the image is allocated. CCITT Group 4 codes a blank row
     // of a strip or tile in one bit (a V0 code), so its bound is the chunk width (the decoder
     // reads at most 65535): a blank landscape A4 page at 600 dpi, 7016 px wide, compresses past
-    // 4096:1 (Groups 3 and 2 are not decoded). Uncompressed data may be up
+    // 4096:1. Group 3 has an end-of-line code or a run length in every row. Uncompressed data may be up
     // to three quarters missing (that decodes with a `Truncated` warning). Only the bytes the
     // strip or tile tables point at inside the file count (and never more than the file), so
     // padding the file while pointing the chunks past its end does not raise the bound: the
     // banded decoder has no whole-image `max_alloc` to fall back on.
-    let compression = f.tag_uint(dir, ifd::TAG_COMPRESSION).unwrap_or(1);
     let stored = u64::from(w).saturating_mul(u64::from(h)).saturating_mul(spp).saturating_mul(bits).div_ceil(8);
     let ratio: u64 = match compression {
         1 => 4,
@@ -893,6 +903,7 @@ fn prepare(f: &File<'_>, dir: &Ifd, limits: &Limits, whole: bool) -> Result<Prep
         palette,
         scratch_cap,
         extra_at,
+        fax: Fax::of(f, dir, cw, (offsets, sizes))?,
     };
     // Extra samples share the allocation budget with the image: their interleaved buffer and the
     // planes split from it are held next to the image, so both count against `max_alloc`. When

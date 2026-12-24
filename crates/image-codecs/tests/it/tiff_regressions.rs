@@ -1,7 +1,7 @@
 use crate::common;
 
 use common::tiffgen::*;
-use craft_image_codecs::{Image, decode, exif_orientation, upright_exif};
+use craft_image_codecs::{DecodeWarning, Image, decode, exif_orientation, upright_exif};
 
 fn classic_white_is_zero() -> Vec<u8> {
     let width = 4u16;
@@ -149,6 +149,42 @@ fn ccitt_group4_tiff_decodes() {
     assert!(d[8..].iter().all(|&v| v == d[8]), "{d:?}");
     assert_ne!(d[0], d[8], "{d:?}");
     assert_eq!(d[0], 255, "white row of a WhiteIsZero image");
+}
+
+/// The three forms of Group 3 fax data: run lengths with every row on a byte (Compression 2), and T.4 with end-of-line
+/// codes, one and two-dimensional (Compression 3). Rows the data lacks are blank paper, and the image says it is cut off.
+#[test]
+fn group3_fax_tiffs_decode() {
+    const EOL: &str = "000000000001";
+    // Rows of 8 pixels: white, two black ones after three white, and black. Two-dimensional, the second row follows the
+    // first with a horizontal code and ends where it does.
+    let (white, dash, black) = ("10011", "1000111000", "00110101000101");
+    let dash_after_white = "0011000111";
+    let on_bytes = |rows: &[&str]| rows.iter().map(|row| format!("{row:0<width$}", width = row.len().next_multiple_of(8))).collect::<String>();
+    let one = |rows: &[&str]| rows.iter().map(|row| format!("{EOL}{row}")).collect::<String>();
+    let pack = |bits: String| -> Vec<u8> {
+        bits.as_bytes().chunks(8).map(|byte| byte.iter().enumerate().fold(0, |b, (i, bit)| b | (u8::from(*bit == b'1') << (7 - i)))).collect()
+    };
+    let read = |compression: u64, options: u64, rows: u32, strips_of: Vec<String>| {
+        let mut dir = with_compression(strips(8, 3, 1, 1, 0, rows, &[0; 3]), compression).tag(292, LONG, &[options]);
+        dir.chunks = strips_of.into_iter().map(pack).collect();
+        decode(&build(true, false, &[dir], &[0]).bytes).expect("a Group 3 TIFF should decode")
+    };
+    let page = [[255; 8], [255, 255, 255, 0, 0, 255, 255, 255], [0; 8]].concat();
+    let two_dimensional = format!("{EOL}1{white}{EOL}0{dash_after_white}{EOL}1{black}");
+    for (name, image) in [
+        ("rows on bytes", read(2, 0, 3, vec![on_bytes(&[white, dash, black])])),
+        ("one-dimensional", read(3, 0, 3, vec![one(&[white, dash, black])])),
+        ("two-dimensional", read(3, 1, 3, vec![two_dimensional])),
+        ("two strips", read(3, 0, 2, vec![one(&[white, dash]), one(&[black])])),
+    ] {
+        assert_eq!(image.data(), page, "{name}");
+        assert!(image.warnings.is_empty(), "{name}: {:?}", image.warnings);
+    }
+
+    let cut = read(3, 0, 3, vec![one(&[white, dash])]);
+    assert_eq!(cut.data(), [&page[..16], &[255; 8]].concat());
+    assert!(matches!(cut.warnings[..], [DecodeWarning::Truncated { .. }]), "{:?}", cut.warnings);
 }
 
 /// #4484: a TIFF saved with the default options must open in software that only reads
