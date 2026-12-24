@@ -4,6 +4,11 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-flow: check boxes and drop-downs of Word forms show in ODT, HTML, RTF, Markdown and LaTeX
+
+- A form's check box is saved as ☒ or ☐ and its drop-down as the chosen entry. Word keeps the choice
+  in the field's definition and not in its result, so nothing was saved for either.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
