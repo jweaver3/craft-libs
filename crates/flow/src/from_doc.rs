@@ -51,6 +51,12 @@ fn is_code_style(doc: &Document, id: &str) -> bool {
     doc.styles.chain(id).iter().any(|s| names(&s.id) || names(&s.name)) || names(id)
 }
 
+/// Whether `style` is Word's built-in style `name`. Its name says so, not its id: a localized Word
+/// gives its built-in styles ids in its own language (`Titel` for "Title").
+fn is_builtin(style: &craft_wordmodel::styles::Style, name: &str) -> bool {
+    style.name.eq_ignore_ascii_case(name) || style.id.eq_ignore_ascii_case(&name.replace(' ', ""))
+}
+
 /// Character formatting from a run's character style chain plus direct formatting (the
 /// paragraph style is left out: it is expressed by the paragraph kind).
 fn effective(styles: &craft_wordmodel::styles::StyleSheet, cp: &CharProps) -> CharProps {
@@ -371,9 +377,9 @@ fn props_kind(doc: &Document, props: &ParaProps, blank: bool) -> (Kind, Option<L
         Kind::Heading(l.min(6))
     } else if let Some(l) = rp.outline_level {
         Kind::Heading((l + 1).min(6))
-    } else if doc.styles.chain(style).iter().any(|s| s.id == "Title") {
+    } else if doc.styles.chain(style).iter().any(|s| is_builtin(s, "Title")) {
         Kind::Title
-    } else if doc.styles.chain(style).iter().any(|s| s.id == "Quote" || s.id == "IntenseQuote") {
+    } else if doc.styles.chain(style).iter().any(|s| is_builtin(s, "Quote") || is_builtin(s, "Intense Quote")) {
         Kind::Quote
     } else if is_code_style(doc, style) {
         Kind::Code

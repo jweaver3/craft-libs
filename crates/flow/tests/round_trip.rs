@@ -372,3 +372,28 @@ fn vml_hyperlinks_survive_flow_for_roots_and_nested_members() {
     }
     check_oversized_drawing_links(image);
 }
+
+/// Word names its built-in styles in English in every language's files, and translates their ids.
+#[test]
+fn a_localized_words_titles_and_quotes_are_titles_and_quotes() {
+    let flow = Flow {
+        blocks: [Kind::Title, Kind::Quote, Kind::Normal].map(|k| FBlock::Para(para(k, vec![text("Text", Fmt::default())]))).into(),
+        ..Default::default()
+    };
+    let mut doc = to_doc(&flow);
+    let translated = |id: &str| match id {
+        "Title" => "Titel".to_string(),
+        "Quote" => "Zitat".to_string(),
+        id => id.to_string(),
+    };
+    for style in &mut std::sync::Arc::make_mut(&mut doc.styles).styles {
+        style.id = translated(&style.id);
+    }
+    for block in &mut doc.body {
+        if let craft_wordmodel::Block::Para(p) = std::sync::Arc::make_mut(block) {
+            p.props.style = p.props.style.as_deref().map(translated);
+        }
+    }
+    let back = from_doc(&doc);
+    assert_eq!(paras(&back.blocks).iter().map(|p| p.kind).collect::<Vec<_>>(), [Kind::Title, Kind::Quote, Kind::Normal]);
+}
