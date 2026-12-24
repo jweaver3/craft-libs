@@ -487,7 +487,8 @@ impl StyleSheet {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FieldKind {
     SlideNumber,
-    DateTime,
+    /// The date or time, in one of the thirteen formats (0 to 12).
+    DateTime(u8),
 }
 
 /// A block of text with its formatting runs.
@@ -530,7 +531,9 @@ pub fn read_block<'a>(records: impl Iterator<Item = Rec<'a>>) -> Option<TextBloc
             rt::TEXT_RULER => b.ruler = read_ruler(&r),
             rt::OUTLINE_TEXT_REF => b.outline_ref = r.u32(0),
             rt::SLIDE_NUMBER_MC => b.fields.extend(r.u32(0).map(|p| (p, FieldKind::SlideNumber))),
-            rt::DATETIME_MC | rt::GENERIC_DATE_MC => b.fields.extend(r.u32(0).map(|p| (p, FieldKind::DateTime))),
+            // `DateTimeMCAtom`: the position, then the format's index.
+            rt::DATETIME_MC => b.fields.extend(r.u32(0).map(|p| (p, FieldKind::DateTime(r.u8(4).unwrap_or(0))))),
+            rt::GENERIC_DATE_MC => b.fields.extend(r.u32(0).map(|p| (p, FieldKind::DateTime(0)))),
             _ => {}
         }
     }

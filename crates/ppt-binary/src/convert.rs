@@ -138,7 +138,7 @@ pub fn convert<'a>(d: &Doc<'a>, pictures: &'a [u8], app: &'a dyn Defaults) -> Pr
             footer: hf.footer,
             footer_text: hf.footer_text,
             date_text: if hf.user_date { hf.date_text } else { String::new() },
-            date_format: format!("datetime{}", hf.format.min(12) + 1),
+            date_format: date_field(hf.format),
             ..Default::default()
         };
     }
@@ -511,8 +511,7 @@ impl<'a> Ctx<'a> {
             let text = match kind {
                 PhType::SlideNum => self.within_budget(std::iter::once(("‹#›", "slidenum".into())), field),
                 PhType::Date if hf.user_date => self.within_budget(lines(&hf.date_text), Paragraph::new),
-                // formatId 0–12 are the thirteen date formats, in DrawingML's order.
-                PhType::Date => self.within_budget(std::iter::once(("", format!("datetime{}", hf.format.min(12) + 1))), field),
+                PhType::Date => self.within_budget(std::iter::once(("", date_field(hf.format))), field),
                 _ => self.within_budget(lines(&hf.footer_text), Paragraph::new),
             };
             if text.paragraphs.is_empty() {
@@ -964,13 +963,13 @@ impl<'a> Ctx<'a> {
                 let c = chars.get(i).copied().unwrap_or(0);
                 if let Some(k) = fields.get(&i) {
                     let field = match k {
-                        FieldKind::SlideNumber => "slidenum",
-                        FieldKind::DateTime => "datetime1",
+                        FieldKind::SlideNumber => "slidenum".into(),
+                        FieldKind::DateTime(format) => date_field(u16::from(*format)),
                     };
                     para.runs.push(Run {
                         text: if *k == FieldKind::SlideNumber { "‹#›".into() } else { String::new() },
                         props,
-                        kind: RunKind::Field { field: field.into() },
+                        kind: RunKind::Field { field },
                     });
                     i += 1;
                     continue;
@@ -1185,6 +1184,11 @@ fn default_name(raw: &RawShape) -> String {
         _ if raw.is_group => "Group".into(),
         _ => format!("Shape {}", raw.spid & 0x3FF),
     }
+}
+
+/// The date field of format `index`: 0 to 12 are the thirteen date formats, in DrawingML's order.
+fn date_field(index: u16) -> String {
+    format!("datetime{}", index.min(12) + 1)
 }
 
 /// `PlaceholderEnum` as a placeholder type.

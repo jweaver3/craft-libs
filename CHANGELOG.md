@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-ppt-binary: a date in a slide's text keeps its format
+
+- A date or time field in the text of a `.ppt` file keeps its format (for example with the time), instead of always showing the short date.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

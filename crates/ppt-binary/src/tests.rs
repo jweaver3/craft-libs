@@ -730,6 +730,24 @@ fn hostile_documents_never_panic() {
     }
 }
 
+/// A date in a slide's text keeps its format: PowerPoint saves the date it stores here as format 8
+/// as `datetime9` in a .pptx file.
+#[test]
+fn a_date_field_keeps_its_format() {
+    let field = |format: u8| {
+        let date = atom(rt::DATETIME_MC, 0, &[0, 0, 0, 0, format, 0x79, 0xFE, 0x02]);
+        let shape = container(rt::SP_CONTAINER, 0, &[fsp(202, 2049, 0xA00), anchor(0, 0, 100, 100), text_box(4, "*", &[date])]);
+        let slide = container(rt::SLIDE, 0, &[slide_atom(0, MASTER_ID, 0x7), drawing(None, &[shape])]);
+        let (cu, doc, pics) = streams_of(0xE391_C05F, 1, slide, None);
+        let p = import(&build(&[("Current User", &cu), ("PowerPoint Document", &doc), ("Pictures", &pics)])).unwrap();
+        let text = p.slides[0].shapes[0].text.clone().unwrap();
+        text.paragraphs[0].runs[0].kind.clone()
+    };
+    assert_eq!(field(8), craft_pptx::text::RunKind::Field { field: "datetime9".into() });
+    assert_ne!(field(0), field(8));
+    assert_eq!(field(0xFF), field(12), "a format past the last is the last");
+}
+
 /// A slide shape that inherits from a master shape (`hspMaster`) takes it from its own master.
 /// Master shapes used to be remembered by shape id alone, so a title master reusing the main
 /// master's shape id (here 1026, red instead of the scheme's green) replaced it for every slide.
