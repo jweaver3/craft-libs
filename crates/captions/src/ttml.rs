@@ -421,7 +421,11 @@ fn positive_integer(s: &str) -> Option<i64> {
     s.parse::<i64>().ok().filter(|v| *v > 0)
 }
 
+/// `1000 1001`, or `1000:1001` as files in the format's 2006 namespace write it.
 fn parse_ratio(s: &str) -> Option<(i64, i64)> {
+    if let Some((a, b)) = s.trim().split_once(':') {
+        return Some((positive_integer(a)?, positive_integer(b)?));
+    }
     let mut it = s.split_whitespace().map(positive_integer);
     let a = it.next()??;
     let b = it.next()??;
@@ -1035,6 +1039,8 @@ mod tests {
             r#"ttp:frameRateMultiplier="1 0""#,
             r#"ttp:frameRateMultiplier="1""#,
             r#"ttp:frameRateMultiplier="1 2 3""#,
+            r#"ttp:frameRateMultiplier="1:0""#,
+            r#"ttp:frameRateMultiplier="1:2:3""#,
         ] {
             let xml = format!(
                 r#"<tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttp="http://www.w3.org/ns/ttml#parameter" {params}><body><div><p begin="1s" end="2s">Hello</p></div></body></tt>"#
@@ -1054,6 +1060,7 @@ mod tests {
         for (params, begin, end) in [
             ("", "1s", "2s"),
             (r#"ttp:frameRate="25" ttp:frameRateMultiplier="2 1""#, "50t", "100t"),
+            (r#"ttp:frameRate="25" ttp:frameRateMultiplier="2:1""#, "50t", "100t"),
             (r#"ttp:frameRate="30" ttp:frameRateMultiplier="1000 1001" ttp:subFrameRate="1001""#, "30000t", "60000t"),
             (r#"ttp:frameRate="25""#, "25f", "50f"),
             (r#"ttp:frameRate="30" ttp:subFrameRate="2""#, "60t", "120t"),

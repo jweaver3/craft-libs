@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-captions: TTML files that write their frame rate multiplier with a colon open
+
+- `ttp:frameRateMultiplier="1:1"` is read like `"1 1"`. It refused the whole file.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
