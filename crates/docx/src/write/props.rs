@@ -792,14 +792,20 @@ fn table_float(w: &mut W, f: &TableFloat) {
     };
     let [left, top, right, bottom] = f.dist_from_text().map(twips);
     let fin = |v: f32| twips(if v.is_finite() { v.clamp(-31_680.0, 31_680.0) } else { 0.0 });
-    let (x, y) = (fin(f.x), fin(f.y));
+    let (x, mut y) = (fin(f.x), fin(f.y));
+    let (h_rel, v_rel) = (rel(f.h_rel, "text"), rel(f.v_rel, "text"));
+    // Word ignores a table's position at 0, 0 from the text across and from the margin or the page
+    // down, so it writes the least offset for 0 there (MS-OI29500 on ISO/IEC 29500-1 §17.4.57).
+    if f.h_align.is_none() && f.v_align.is_none() && x == "0" && y == "0" && h_rel == "text" && v_rel != "text" {
+        y = "1".into();
+    }
     let mut a: Vec<(&str, &str)> = vec![
         ("w:leftFromText", &left),
         ("w:rightFromText", &right),
         ("w:topFromText", &top),
         ("w:bottomFromText", &bottom),
-        ("w:vertAnchor", rel(f.v_rel, "text")),
-        ("w:horzAnchor", rel(f.h_rel, "text")),
+        ("w:vertAnchor", v_rel),
+        ("w:horzAnchor", h_rel),
     ];
     match f.h_align {
         Some(h) => a.push(("w:tblpXSpec", h.ooxml(true))),
