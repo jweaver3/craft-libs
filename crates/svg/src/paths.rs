@@ -1005,6 +1005,18 @@ fn stroke_paint(style: &StyleMap) -> Option<String> {
     Some(paint.to_string())
 }
 
+/// The shape a `<use>` in a clip path stands for: it may name a shape directly, not a group or
+/// another `<use>` (CSS Masking 1). `None` for any other element, a reference that can't be
+/// followed, or a place that isn't in plain user units.
+fn clip_use_target<'a, 'input, K>(node: roxmltree::Node<'a, 'input>, context: &ImportContext<'a, 'input, K>) -> Option<roxmltree::Node<'a, 'input>> {
+    if node.tag_name().name() != "use" || ["x", "y"].iter().any(|name| node.attribute(*name).is_some_and(|v| parse_number(v).is_none())) {
+        return None;
+    }
+    let href = node.attribute("href").or_else(|| node.attribute(("http://www.w3.org/1999/xlink", "href")))?;
+    let target = context.id_index.get(href.trim().strip_prefix('#')?).copied()?;
+    matches!(target.tag_name().name(), "path" | "rect" | "circle" | "ellipse" | "line" | "polyline" | "polygon").then_some(target)
+}
+
 /// The document-space region of `clip-path: url(#id)` on `node` (CSS Masking §6) as an index
 /// into the context's clips, or `None` with a warning when it cannot be applied.
 fn clip_region<K>(
@@ -1045,10 +1057,15 @@ fn clip_region<K>(
     }
     let mut pieces = Vec::new();
     for child in target.children().filter(|n| n.is_element()) {
-        let tag = child.tag_name().name();
         if child.attribute("display") == Some("none") {
             continue;
         }
+        let (child, use_node) = match clip_use_target(child, context) {
+            Some(used) if used.attribute("display") == Some("none") => continue,
+            Some(used) => (used, Some(child)),
+            None => (child, None),
+        };
+        let tag = child.tag_name().name();
         if !matches!(tag, "path" | "rect" | "circle" | "ellipse" | "line" | "polyline" | "polygon") {
             if !matches!(tag, "title" | "desc" | "metadata") {
                 context.warn(format!("{}: {} inside a clip path is not supported; it adds nothing to the clip", label(target), label(child)));
@@ -1059,6 +1076,14 @@ fn clip_region<K>(
             continue;
         };
         let mut child_space = space;
+        if let Some(used) = use_node {
+            if let Some(raw) = used.attribute("transform") {
+                let local = parse_transform(raw).map_err(|e| svg_error(context.path_name, &format!("<use> transform: {e}")))?;
+                child_space = compose(child_space, local);
+            }
+            let at = |name| used.attribute(name).and_then(parse_number).unwrap_or(0.0);
+            child_space = compose(child_space, kurbo::Affine::translate((at("x"), at("y"))));
+        }
         if let Some(raw) = child.attribute("transform") {
             let local = parse_transform(raw).map_err(|e| svg_error(context.path_name, &format!("<{tag}> transform: {e}")))?;
             child_space = compose(child_space, local);
@@ -1066,7 +1091,7 @@ fn clip_region<K>(
         context.charge_segments(&path)?;
         let path = transform_path(&path, child_space);
         validate_import_path(&path, context.path_name)?;
-        let evenodd = child.attribute("clip-rule").or(target.attribute("clip-rule"));
+        let evenodd = child.attribute("clip-rule").or(use_node.and_then(|used| used.attribute("clip-rule"))).or(target.attribute("clip-rule"));
         let rule = if evenodd == Some("evenodd") { FillRule::EvenOdd } else { FillRule::NonZero };
         context.clip_pieces += 1;
         if context.clip_pieces > MAX_SVG_CLIP_PIECES {
@@ -2653,6 +2678,28 @@ mod tests {
         let mut invalid = got.clone();
         invalid.shapes[0].clips.push(usize::MAX);
         assert!(invalid.clipped_path(&invalid.shapes[0]).is_err());
+    }
+
+    #[test]
+    fn a_use_in_a_clip_path_clips_with_the_shape_it_names() {
+        // As Illustrator writes every clip: the shape in <defs>, the clip path using it.
+        let clipped = |clip: &str| {
+            read(&format!(
+                r##"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 100 100">
+                     <defs><rect id="shape" x="10" y="10" width="20" height="20" transform="translate(5 0)"/><g id="group"/></defs>
+                     <clipPath id="clip">{clip}</clipPath>
+                     <path id="art" clip-path="url(#clip)" d="M0 20H100"/></svg>"##
+            ))
+        };
+        let used = clipped(r##"<use xlink:href="#shape" x="1" y="2" transform="scale(2)" clip-rule="evenodd"/>"##);
+        assert!(used.warnings.is_empty(), "{:?}", used.warnings);
+        let written =
+            clipped(r#"<g/><rect x="10" y="10" width="20" height="20" transform="scale(2) translate(1 2) translate(5 0)" clip-rule="evenodd"/>"#);
+        assert_eq!(used.clips, written.clips);
+        assert_eq!(used.clips[0].pieces.len(), 1);
+        // A clip path may not use a group: said, and nothing added.
+        let group = clipped(r##"<use xlink:href="#group"/>"##);
+        assert!(group.clips[0].pieces.is_empty() && group.warnings.len() == 1, "{:?}", group.warnings);
     }
 
     #[test]
