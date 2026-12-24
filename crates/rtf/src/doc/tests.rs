@@ -2590,6 +2590,25 @@ fn deeper_list_levels_keep_their_own_format_start_and_text() {
     );
 }
 
+/// A level without a number (`\levelnfc255`) shows its text, or nothing. It came in with a bullet.
+#[test]
+fn a_list_level_without_a_number_gets_no_bullet() {
+    use craft_wordmodel::section::NumFormat;
+    let rtf = br#"{\rtf1\ansi
+{\*\listtable{\list\listtemplateid1
+{\listlevel\levelnfc255\levelnfcn255{\leveltext\'00;}{\levelnumbers;}}
+{\listlevel\levelnfc255\levelnfcn255{\leveltext\'05Note:;}{\levelnumbers;}}
+\listid1}}
+{\*\listoverridetable{\listoverride\listid1\listoverridecount0\ls1}}
+\pard\ls1\ilvl0 nothing\par
+\pard\ls1\ilvl1 note\par
+}"#;
+    let d = import(rtf).unwrap();
+    let paras = d.body.iter().filter_map(|b| b.as_para()?.props.numbering);
+    let labels: Vec<_> = paras.filter_map(|n| d.numbering.level(n.num, n.level)).map(|l| (l.format, l.text.as_str())).collect();
+    assert_eq!(labels, [(NumFormat::None, ""), (NumFormat::None, "Note:")]);
+}
+
 /// A list table without level text or start numbers reads as it always did: numbered or not,
 /// starting at 1, with no label of its own; a paragraph of an unknown list is unnumbered.
 #[test]

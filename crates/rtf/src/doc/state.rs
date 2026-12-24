@@ -56,7 +56,8 @@ impl ListLevel {
     pub(super) fn label(&self) -> Option<craft_flow::Label> {
         use craft_wordmodel::section::NumFormat;
         let text = self.word_text();
-        if text.is_empty() || self.format == NumFormat::None {
+        // A level without a number shows its text, or nothing: not saying so would be a bullet.
+        if text.is_empty() && self.format != NumFormat::None {
             return None;
         }
         Some(craft_flow::Label::of_level(self.format, &text))

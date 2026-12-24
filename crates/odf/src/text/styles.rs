@@ -1104,7 +1104,7 @@ fn list_level(local: &str, a: &Attrs) -> ListLevel {
                 hanging: None,
                 align: None,
             };
-            ListLevel { ordered, label: ordered.then_some(label), start }
+            ListLevel { ordered, label: Some(label), start }
         }
         _ => {
             // A picture bullet shows as the default bullet.

@@ -391,4 +391,40 @@ mod tests {
         let got = items(&from_doc_with(&doc, FlowOpts { paras: true, ..Default::default() }).blocks);
         assert_eq!(got.iter().find(|r| r.0 == "Cont").map(|r| r.1), Some(Some(0)), "{got:?}");
     }
+
+    /// A list level that shows no label places its paragraphs and nothing more. LibreOffice has
+    /// one on every heading it writes into a DOCX, and each came out with a bullet.
+    #[test]
+    fn a_paragraph_whose_list_level_shows_nothing_is_no_list_item() {
+        use craft_wordmodel::section::NumFormat;
+        let mut doc = craft_wordmodel::Document::new();
+        let numbering = std::sync::Arc::make_mut(&mut doc.numbering);
+        let num = numbering.add_list(craft_wordmodel::ListKind::Numbered);
+        for (i, level) in numbering.abstracts.iter_mut().flat_map(|a| &mut a.levels).enumerate() {
+            // The first shows nothing, the second its text, the third the number of the level above.
+            level.format = NumFormat::None;
+            level.text = ["%1", "Note:", "%2"].get(i % 9).copied().unwrap_or_default().into();
+        }
+        let at = move |level: u8| move |p: &mut craft_wordmodel::ParaProps| p.numbering = Some(NumRef { num, level });
+        let (none, note, above) = (at(0), at(1), at(2));
+        let heading = move |p: &mut craft_wordmodel::ParaProps| {
+            p.style = Some("Heading1".into());
+            none(p);
+        };
+        let own = move |p: &mut craft_wordmodel::ParaProps| {
+            p.indent_left = Some(7.0);
+            none(p);
+        };
+        doc.body = doc_of(&[("Heading", &heading), ("None", &none), ("Own", &own), ("Note", &note), ("Above", &above)]).body;
+        let level = doc.numbering.level(num, 0).unwrap().indent;
+        let paras = |opts: FlowOpts| -> Vec<(bool, Option<f32>)> {
+            let flow = from_doc_with(&doc, opts);
+            flow.blocks.iter().filter_map(|b| if let FBlock::Para(p) = b { Some((p.list.is_some(), p.spacing.left)) } else { None }).collect()
+        };
+        let expected = [(false, Some(level)), (false, Some(level)), (false, Some(7.0)), (true, None), (true, None)];
+        assert_eq!(paras(FlowOpts::default()), expected);
+        assert_eq!(paras(FlowOpts { lists: true, numbered_headings: true, ..Default::default() }), expected, "HTML");
+        // ODT has such levels.
+        assert!(paras(FlowOpts { lists: true, ..Default::default() }).iter().all(|p| p.0));
+    }
 }
