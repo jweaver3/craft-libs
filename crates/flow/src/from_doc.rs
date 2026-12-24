@@ -298,12 +298,23 @@ pub fn tabs_from_indent(doc: &Document) -> bool {
 /// tracked flow (RTF's writer) holds the one thing of it that it needs, widow control off.
 fn flow_para_extra(doc: &Document, p: &craft_wordmodel::props::ParaProps, opts: FlowOpts) -> Option<Box<craft_wordmodel::props::ParaProps>> {
     if opts.paras {
-        para_extra(doc, p)
+        let mut x = para_extra(doc, p);
+        if plain_with_level(p) {
+            x.get_or_insert_default().style = Some("Normal".into());
+        }
+        x
     } else if opts.tracked && !doc.styles.resolve_para(p).widow_control {
         Some(Box::new(craft_wordmodel::props::ParaProps { widow_control: Some(false), ..Default::default() }))
     } else {
         None
     }
+}
+
+/// Whether `p` is a paragraph in the Normal style with an outline level of its own: a heading in
+/// the navigation pane and the table of contents that looks like text. The kind it gets is the
+/// level's heading; its [`Para::extra`] names Normal as its style.
+fn plain_with_level(p: &craft_wordmodel::props::ParaProps) -> bool {
+    p.outline_level.is_some() && p.style.as_deref().is_none_or(|s| s == "Normal")
 }
 
 /// The paragraph formatting only [`Para::extra`] holds that `p` sets itself; `None` when none.
@@ -634,7 +645,8 @@ fn flow_comment(doc: &Document, c: &craft_wordmodel::Comment, parent: Option<u32
 /// numbers with that list there. Past Heading 6 no such style gives the written outline a number.
 fn numbered_by_outline(doc: &Document, p: &Paragraph, li: &ListInfo) -> bool {
     use craft_wordmodel::props::NumRef;
-    p.props.outline_level == Some(li.level)
+    !plain_with_level(&p.props)
+        && p.props.outline_level == Some(li.level)
         && li.level < 6
         && doc.styles.para_style_props(&format!("Heading{}", li.level + 1)).0.numbering == Some(NumRef { num: li.list, level: li.level })
 }

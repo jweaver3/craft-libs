@@ -1733,6 +1733,16 @@ impl Styles {
         !(special(&lower(odt)) || s.display.as_deref().is_some_and(|d| special(&lower(d))))
     }
 
+    /// Whether paragraph style `name` is Standard or comes down to it (or to no style at all, the
+    /// same look), not to a style the file doesn't define.
+    pub(super) fn is_standard(&self, name: &str) -> bool {
+        let root = self
+            .chain(name)
+            .last()
+            .map_or(Some(name), |(n, s)| s.parent.as_deref().or((*n == "Standard").then_some("Standard")).or(s.auto.then_some("Standard")));
+        root == Some("Standard")
+    }
+
     /// Widow and orphan control the document states for every paragraph: in its default style,
     /// else in Standard; `None` when neither says.
     pub(super) fn stated_widows(&self) -> Option<bool> {
