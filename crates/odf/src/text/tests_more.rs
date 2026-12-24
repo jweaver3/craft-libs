@@ -1,5 +1,6 @@
 //! Tests for the ODT features added after the first reader and writer: one module per feature.
 
+mod back_to_normal;
 mod bookmarks;
 mod cell_formulas;
 mod char_styles;

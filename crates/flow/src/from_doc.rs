@@ -130,6 +130,10 @@ fn run_fmt(doc: &Document, para_style: Option<&str>, props: &CharProps, in_code:
     if kern != default {
         f.extra.get_or_insert_with(Default::default).kern = Some(if kern { 1.0 } else { 0.0 });
     }
+    if let Some(normal) = back_to_normal(&e, &doc.styles.resolve_char(para_style, &CharProps { style: custom.map(Into::into), ..Default::default() }))
+    {
+        f.extra.get_or_insert_with(Default::default).overlay(&normal);
+    }
     if let Some(id) = custom {
         let x = f.extra.get_or_insert_with(Default::default);
         x.style = Some(id.to_string());
@@ -228,6 +232,25 @@ pub fn with_char_style(styles: &craft_wordmodel::styles::StyleSheet, f: &Fmt) ->
         out.background = if no_highlight { styled.shading } else { base.background };
     }
     Some(out)
+}
+
+/// What `e` (a run's own properties) sets back to normal of the formatting `under` it, its
+/// styles', gives the text: letter spacing, width, position and effects. `None` when nothing.
+fn back_to_normal(e: &CharProps, under: &craft_wordmodel::resolve::ResolvedChar) -> Option<CharProps> {
+    let number = |own: Option<f32>, normal: f32, under: f32| own.filter(|v| *v == normal && under != normal);
+    let off = |own: Option<bool>, under: bool| own.filter(|v| !*v && under);
+    let x = CharProps {
+        spacing: number(e.spacing, 0.0, under.spacing),
+        scale: number(e.scale, 100.0, under.scale),
+        position: number(e.position, 0.0, under.position),
+        outline: off(e.outline, under.outline),
+        shadow: off(e.shadow, under.shadow),
+        emboss: off(e.emboss, under.emboss),
+        engrave: off(e.engrave, under.engrave),
+        hidden: off(e.hidden, under.hidden),
+        ..Default::default()
+    };
+    (x != CharProps::default()).then_some(x)
 }
 
 /// The formatting in `e` (effective character properties) that only [`Fmt::extra`] holds;

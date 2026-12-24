@@ -82,20 +82,19 @@ impl FmtDelta {
             x.overlay(&self.extra);
             if let Some(r) = self.raise {
                 let size = f.size.unwrap_or(12.0);
-                x.position = Some((r / 100.0 * size).clamp(-1584.0, 1584.0)).filter(|p| *p != 0.0);
+                x.position = Some((r / 100.0 * size).clamp(-1584.0, 1584.0));
             }
-            // An explicit "off" only cancels what a parent style set (capitals are kept: a
-            // paragraph's or span's style may set them too).
-            if self.strike == Some(false) {
+            // An explicit "off" of a double strike only cancels what a parent style set. The other
+            // effects stay said off: a paragraph's or span's style may set them too.
+            if self.strike == Some(false) || x.double_strike == Some(false) {
                 x.double_strike = None;
             }
-            for b in [&mut x.double_strike, &mut x.hidden, &mut x.outline, &mut x.shadow, &mut x.emboss, &mut x.engrave] {
-                if *b == Some(false) {
-                    *b = None;
-                }
+            // One relief at a time: the one there is says enough.
+            match (x.emboss, x.engrave) {
+                (Some(true), Some(false)) => x.engrave = None,
+                (Some(false), Some(true)) => x.emboss = None,
+                _ => {}
             }
-            x.spacing = x.spacing.filter(|s| *s != 0.0);
-            x.scale = x.scale.filter(|s| *s != 100.0);
             f.extra = (x != craft_wordmodel::props::CharProps::default()).then(|| Box::new(x));
         }
     }
