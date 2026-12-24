@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-odf: shapes stay in front of a coloured table cell in ODT files
+
+- A shape or a diagram in line with the text, or with text around it, shows in LibreOffice when its table cell or paragraph has a background colour. The colour covered it.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

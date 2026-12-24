@@ -39,6 +39,7 @@ mod rotation;
 mod rtl;
 mod ruby;
 mod settings;
+mod shape_layers;
 mod shapes;
 mod spacing;
 mod strokes;

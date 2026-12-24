@@ -199,7 +199,7 @@ impl Writer {
         };
         // Always placed by a style (see `image_frame`).
         let (anchor, props, xy) = placement(place, c.w, c.h);
-        let (anchor, style) = (anchor, format!(" draw:style-name=\"{}\"{xy}", self.graphic_style(props)));
+        let (anchor, style) = (anchor, format!(" draw:style-name=\"{}\"{xy}", self.graphic_style(format!("{props}{}", self.member_layer(place)))));
         let z = place.z_index(self.stacking);
         out.push_str(&format!(
             "<draw:frame draw:name=\"{}Chart{n}\"{style}{anchor} svg:width=\"{}\" svg:height=\"{}\" draw:z-index=\"{z}\">{inner}",
