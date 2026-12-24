@@ -90,7 +90,6 @@ struct Ctx<'a> {
     inline_media: HashMap<usize, Option<MediaId>>,
     /// The slides' outline numbering, by slide id and text type ([`doc::outline_numbering`]).
     numbering: HashMap<(u32, u32), Vec<Vec<text::Pf9>>>,
-    defaults: Props<'a>,
     /// Master shapes by master slide id and shape id, for slide shapes that inherit from one
     /// (`hspMaster`). Keyed by master too, so a shape id repeated in another master can't replace
     /// this master's shape.
@@ -124,7 +123,6 @@ pub fn convert<'a>(d: &Doc<'a>, pictures: &'a [u8], app: &'a dyn Defaults) -> Pr
         media: HashMap::new(),
         inline_media: HashMap::new(),
         numbering: doc::outline_numbering(&d.document),
-        defaults: draw::default_props(dgg),
         master_props: HashMap::new(),
         app,
         used_notes: HashSet::new(),
@@ -580,7 +578,10 @@ impl<'a> Ctx<'a> {
     }
 
     /// The shape's properties with what it inherits: its master shape's, then (for placeholders,
-    /// text boxes and picture frames) no fill and no line, then the drawing defaults.
+    /// text boxes and picture frames) no fill and no line. What neither says has its default in
+    /// [MS-ODRAW] (white, black, grey for a fill, a line and a shadow), not the properties of the
+    /// file's `OfficeArtDggContainer`: PowerPoint takes those for new shapes only, and writes them
+    /// into each shape that has them.
     fn props_of(&self, raw: &RawShape<'a>, scope: &Scope, unfilled: bool) -> Props<'a> {
         let mut props = raw.props.clone();
         let inherited =
@@ -591,7 +592,6 @@ impl<'a> Ctx<'a> {
         if unfilled {
             props.inherit(&no_fill_no_line());
         }
-        props.inherit(&self.defaults);
         props
     }
 
@@ -602,7 +602,7 @@ impl<'a> Ctx<'a> {
         let ph = raw.placeholder.filter(|p| p.kind != 0);
         let text_box = raw.shape_type == 202;
         // A picture frame (also an OLE object's frame) shows its picture with no fill or line of
-        // its own unless it says so; the drawing defaults' fill would cover a transparent picture.
+        // its own unless it says so; the default fill would cover a transparent picture.
         let picture_frame = raw.shape_type == PICTURE_FRAME;
         let props = self.props_of(raw, scope, ph.is_some() || text_box || picture_frame);
         let rot = props.fixed(prop::ROTATION).unwrap_or(0.0);
