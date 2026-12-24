@@ -483,6 +483,10 @@ pub struct FlowOpts {
     pub notes: bool,
     /// Comments as [`Inline::Comment`] and [`Inline::CommentEnd`] (otherwise left out).
     pub comments: bool,
+    /// Paragraphs in a text frame (Word's `w:framePr`) as a text box ([`Inline::Shape`], its width
+    /// 0 when the frame fits its text) in the paragraph after them, for formats whose paragraphs
+    /// have no frames. Otherwise they are paragraphs like the others.
+    pub frames: bool,
     /// Text boxes and drawing shapes as [`Inline::Shape`] (otherwise left out).
     pub boxes: bool,
     /// Character formatting beyond the [`Fmt`] fields ([`Fmt::extra`]), hidden text kept (as
