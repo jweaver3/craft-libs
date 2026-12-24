@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-odf: chapters in a heading style of their own keep their numbers in a DOCX
+
+- When an ODT file's chapters use a custom style with an outline level, the level of the headings' list is linked to that style, not to Heading 1. Without the link, the chapters had no number in the saved DOCX, and sections were counted from the wrong chapter.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
