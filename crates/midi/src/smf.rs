@@ -212,6 +212,8 @@ pub const MAX_WARNINGS: usize = 32;
 ///   short is not believed when the track's End of Track says otherwise: the next chunk is looked
 ///   for where the track's events ended;
 /// - bytes that are no chunk are skipped up to the next `MTrk`, and trailing bytes are ignored;
+/// - a velocity, controller value or the like past 127 is read as 127 if its track makes sense to the
+///   end behind it;
 /// - past [`MAX_TRACKS`] tracks the rest is left out; this and the event limit set
 ///   [`LenientRead::over_limit`], as does exceeding either SysEx limit;
 /// - lyrics are counted in a warning (they are not kept); a format-2 file gets a warning that its
@@ -350,6 +352,12 @@ fn read(bytes: &[u8], mut warnings: Option<&mut Vec<String>>) -> Result<(Smf, Ex
         let read = read_track(body, body_at, conv, &mut globals, &mut event_budget, &mut sysex_budget);
         lyrics += read.lyrics;
         end = end.max(read.end);
+        if let Some(e) = read.past_range.first {
+            if !lenient {
+                return Err(e);
+            }
+            warn(&mut warnings, format!("track {seen}: values past 127 were read as 127 ({})", read.past_range.count));
+        }
         match read.stop {
             Some(e) if !lenient => return Err(e),
             Some(e) => {
@@ -443,7 +451,15 @@ struct TrackRead {
     used: usize,
     /// Why its events stopped making sense, if they did.
     stop: Option<MidiError>,
+    past_range: PastRange,
     lyrics: usize,
+}
+
+/// Values past 127 in a track that makes sense all the same: how many, and the first as an error.
+#[derive(Default)]
+struct PastRange {
+    count: usize,
+    first: Option<MidiError>,
 }
 
 /// The state of a track being read.
@@ -454,13 +470,22 @@ struct TrackState {
     open: OpenNotes,
     tick: i64,
     lyrics: usize,
+    past_range: PastRange,
 }
 
 fn read_track(body: &[u8], base: usize, conv: TickConv, g: &mut Globals, budget: &mut usize, sysex_budget: &mut SysexBudget) -> TrackRead {
     let mut cur = Cursor { data: body, pos: 0, base };
-    let mut st = TrackState { name: None, instrument: None, seq: Sequence::default(), open: vec![VecDeque::new(); 16 * 128], tick: 0, lyrics: 0 };
+    let mut st = TrackState {
+        name: None,
+        instrument: None,
+        seq: Sequence::default(),
+        open: vec![VecDeque::new(); 16 * 128],
+        tick: 0,
+        lyrics: 0,
+        past_range: PastRange::default(),
+    };
     let result = track_events(&mut cur, conv, g, budget, sysex_budget, &mut st);
-    let TrackState { name, instrument, mut seq, mut open, tick, lyrics } = st;
+    let TrackState { name, instrument, mut seq, mut open, tick, lyrics, past_range } = st;
     // Close hanging notes at the end of the track (or where its events stopped).
     for (key, stack) in open.iter_mut().enumerate() {
         let channel = u8::try_from(key / 128).unwrap_or(0);
@@ -476,7 +501,7 @@ fn read_track(body: &[u8], base: usize, conv: TickConv, g: &mut Globals, budget:
         Ok(ended) => (ended, None),
         Err(e) => (false, Some(e)),
     };
-    TrackRead { track, instrument: instrument.unwrap_or_default(), end: tick, ended, used: cur.pos, stop, lyrics }
+    TrackRead { track, instrument: instrument.unwrap_or_default(), end: tick, ended, used: cur.pos, stop, past_range, lyrics }
 }
 
 /// Reads a track's events; `Ok(true)` when an End of Track ends them, `Ok(false)` when the data does.
@@ -571,15 +596,7 @@ fn track_events(
                     return Err(MidiError::Invalid { offset: event_at, reason: "status byte where a data byte was expected" });
                 }
                 let needs_two = !matches!(status & 0xF0, 0xC0 | 0xD0);
-                let d2 = if needs_two {
-                    let d = cur.u8()?;
-                    if d & 0x80 != 0 {
-                        return Err(MidiError::Invalid { offset: event_at, reason: "status byte where a data byte was expected" });
-                    }
-                    d
-                } else {
-                    0
-                };
+                let d2 = if needs_two { second_data_byte(cur, status, event_at, &mut st.past_range)? } else { 0 };
                 let seq = &mut st.seq;
                 match status & 0xF0 {
                     0x80 => close_note(&mut st.open, &mut seq.notes, channel, d1, tick, d2),
@@ -604,6 +621,61 @@ fn track_events(
         }
     }
     Ok(false)
+}
+
+/// The second data byte of a channel message. A value past 127 is a status byte out of place, unless
+/// the track reads on to its end behind it: then it is a wrong value, read as 127 and noted in `past`.
+fn second_data_byte(cur: &mut Cursor, status: u8, event_at: usize, past: &mut PastRange) -> Result<u8, MidiError> {
+    let byte = cur.u8()?;
+    if byte & 0x80 == 0 {
+        return Ok(byte);
+    }
+    let error = MidiError::Invalid { offset: event_at, reason: "status byte where a data byte was expected" };
+    // Once is enough: the look ahead reads later values past 127 the same way.
+    if past.count == 0 && !reads_to_its_end(cur, status) {
+        return Err(error);
+    }
+    past.count += 1;
+    past.first.get_or_insert(error);
+    Ok(127)
+}
+
+/// Whether the events from `cur` on, `running` being the status before them, all make sense up to an
+/// End of Track that ends the data. A second data byte may be any value.
+fn reads_to_its_end(cur: &Cursor, running: u8) -> bool {
+    let mut cur = Cursor { data: cur.data, pos: cur.pos, base: cur.base };
+    let mut events = || -> Result<bool, MidiError> {
+        let mut running = running;
+        loop {
+            cur.vlq()?;
+            let status = if cur.peek()? & 0x80 == 0 { running } else { cur.u8()? };
+            match status {
+                0xFF => {
+                    let kind = cur.u8()?;
+                    let len = cur.vlq()?;
+                    cur.bytes(usize::try_from(len).unwrap_or(usize::MAX))?;
+                    if kind == 0x2F {
+                        return Ok(cur.is_empty());
+                    }
+                }
+                0xF0 | 0xF7 => {
+                    let len = cur.vlq()?;
+                    cur.bytes(usize::try_from(len).unwrap_or(usize::MAX))?;
+                }
+                0x80..=0xEF => {
+                    running = status;
+                    if cur.u8()? & 0x80 != 0 {
+                        return Ok(false);
+                    }
+                    if !matches!(status & 0xF0, 0xC0 | 0xD0) {
+                        cur.u8()?;
+                    }
+                }
+                _ => return Ok(false),
+            }
+        }
+    };
+    events().unwrap_or(false)
 }
 
 // ---------------------------------------------------------------------------------------------
