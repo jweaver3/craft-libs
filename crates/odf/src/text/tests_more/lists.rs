@@ -136,10 +136,13 @@ fn hostile_list_styles_are_bounded() {
 
 #[test]
 fn a_word_before_the_number_is_kept() {
-    let d = doc(&number("C", "1", "Chapter ", ":", ""), &list("C", &["x"], ""));
-    assert_eq!(items(&d)[0].3, "Chapter %1:");
-    let back = import(&export(&d).unwrap()).unwrap();
-    assert_eq!(items(&back)[0].3, "Chapter %1:");
+    for (prefix, suffix) in [("Chapter ", ":"), ("Paragraph (", ")"), ("Приложение ", "."), ("", "番目の項目")] {
+        let label = format!("{prefix}%1{suffix}");
+        let d = doc(&number("C", "1", prefix, suffix, ""), &list("C", &["x"], ""));
+        assert_eq!(items(&d)[0].3, label);
+        let back = import(&export(&d).unwrap()).unwrap();
+        assert_eq!(items(&back)[0].3, label);
+    }
 }
 
 #[test]
