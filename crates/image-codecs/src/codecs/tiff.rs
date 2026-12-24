@@ -268,6 +268,7 @@ pub fn encode_plain_rgba16(width: u32, height: u32, samples: &[u16]) -> Result<V
 mod bands;
 mod decode;
 mod encode;
+mod old_jpeg;
 mod tags;
 mod ycbcr;
 

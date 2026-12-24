@@ -7,6 +7,9 @@ use crate::common::tiffgen::*;
 use craft_image_codecs::*;
 
 const COMPRESSION: u16 = 259;
+const STRIP_OFFSETS: u16 = 273;
+const STRIP_BYTE_COUNTS: u16 = 279;
+const INTERCHANGE: u16 = 513;
 const SUBSAMPLING: u16 = 530;
 const YCBCR_COEFFICIENTS: u16 = 529;
 const REFERENCE_BLACK_WHITE: u16 = 532;
@@ -61,6 +64,42 @@ fn jpeg_compressed_ycbcr_with_subsampled_chroma_reads_as_rgb() {
     let want = image::load_from_memory_with_format(&stream, image::ImageFormat::Jpeg).unwrap().to_rgb8().into_raw();
     let worst = rgb(&img).iter().zip(&want).map(|(g, o)| g.abs_diff(*o)).max().unwrap();
     assert!(worst <= 2, "largest difference from the oracle: {worst}");
+}
+
+/// Old-style JPEG (Compression 6) as scanners write it: each strip a whole JPEG stream, or one
+/// strip that starts past the headers of the stream JPEGInterchangeFormat points at.
+#[test]
+fn old_style_jpeg_reads_as_the_new_style_does() {
+    let (w, h) = (32, 32);
+    let (top, bottom) = (jpeg(&card(w, h), w, h), jpeg(&card(w, h).into_iter().rev().collect::<Vec<_>>(), w, h));
+    let two_strips = |c: u64| {
+        let mut dir = compressed(strips(w, h * 2, 8, 3, 6, h, &top), c).tag(SUBSAMPLING, SHORT, &[2, 2]);
+        dir.chunks = vec![top.clone(), bottom.clone()];
+        build(true, false, &[dir], &[0]).bytes
+    };
+    let old = decode(&two_strips(6)).unwrap();
+    assert_eq!(rgb(&old), rgb(&decode(&two_strips(7)).unwrap()));
+
+    for little in [true, false] {
+        let one_strip = |c: u64| {
+            let mut dir = compressed(strips(w, h, 8, 3, 6, h, &top), c).tag(SUBSAMPLING, SHORT, &[2, 2]).tag(INTERCHANGE, LONG, &[0]);
+            dir.chunks = vec![top.clone()];
+            build(little, false, &[dir], &[0])
+        };
+        let want = decode(&one_strip(7).bytes).unwrap();
+        // The strip holds the scan only; the stream's start is in JPEGInterchangeFormat.
+        let mut file = one_strip(6);
+        let start = file.bytes.windows(top.len()).position(|b| b == top).unwrap() as u64;
+        let headers = top.windows(2).position(|m| m == [0xFF, 0xDA]).unwrap() as u64;
+        patch_value(&mut file, little, false, 0, INTERCHANGE, 0, start);
+        patch_value(&mut file, little, false, 0, STRIP_OFFSETS, 0, start + headers);
+        patch_value(&mut file, little, false, 0, STRIP_BYTE_COUNTS, 0, top.len() as u64 - headers);
+        assert_eq!(rgb(&decode(&file.bytes).unwrap()), rgb(&want), "little endian: {little}");
+
+        // Without the stream, the strip can't be read alone: refused, not shown wrong.
+        patch_value(&mut file, little, false, 0, INTERCHANGE, 0, 0);
+        assert!(matches!(decode(&file.bytes), Err(CodecError::Unsupported { .. })), "little endian: {little}");
+    }
 }
 
 #[test]
