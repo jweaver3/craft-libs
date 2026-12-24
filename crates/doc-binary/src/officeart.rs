@@ -342,6 +342,12 @@ pub(crate) struct Props {
     /// `fLayoutInCell` of the Group Shape Boolean Properties, when its use bit is set: Layout in
     /// table cell (None = the default, on).
     pub(crate) layout_in_cell: Option<bool>,
+    /// The shape is a horizontal rule (`fHorizRule`), and how it sits on its line: `pctHR` in
+    /// tenths of a percent, `alignHR` (left, center, right) and `fStandardHR`.
+    pub(crate) hr: bool,
+    pub(crate) hr_pct: Option<u32>,
+    pub(crate) hr_align: u32,
+    pub(crate) hr_standard: bool,
     /// `wzDescription`: the alternative text.
     pub(crate) alt: String,
 }
@@ -394,9 +400,16 @@ impl Props {
                 0x0390 => self.posrelh = Some(op),
                 0x0391 => self.posv = Some(op),
                 0x0392 => self.posrelv = Some(op),
-                // Group Shape Boolean Properties: fLayoutInCell (bit 15) is valid when
-                // fUsefLayoutInCell (bit 31) is set.
-                0x03BF if op & (1 << 31) != 0 => self.layout_in_cell = Some(op & (1 << 15) != 0),
+                0x0393 => self.hr_pct = Some(op),
+                0x0394 => self.hr_align = op,
+                0x03BF => {
+                    // Group Shape Boolean Properties: each bit is valid when the one 16 above it
+                    // is set.
+                    let flag = |bit: u32| (op & (1 << (bit + 16)) != 0).then_some(op & (1 << bit) != 0);
+                    self.layout_in_cell = flag(15).or(self.layout_in_cell);
+                    self.hr_standard = flag(13).unwrap_or(self.hr_standard);
+                    self.hr = flag(11).unwrap_or(self.hr);
+                }
                 _ => {}
             }
         }

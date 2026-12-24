@@ -306,6 +306,51 @@ fn png() -> Vec<u8> {
 }
 
 #[test]
+fn horizontal_rules_round_trip() {
+    use craft_wordmodel::connector::{HorizontalRule, ShapeExtra};
+    use craft_wordmodel::fill::Fill;
+    use craft_wordmodel::para::ShapeKind;
+    use craft_wordmodel::props::{Align, Rgb};
+    let rule = |w: f32, hr: HorizontalRule| InlineObject::Shape {
+        kind: ShapeKind::Rectangle,
+        w,
+        h: 1.5,
+        fill: Some(Fill::solid(Rgb(0xA0, 0xA0, 0xA0))),
+        stroke: None,
+        stroke_width: 0.75,
+        float: Default::default(),
+        story: None,
+        freeform: None,
+        effects: Default::default(),
+        extra: ShapeExtra { hr: Some(hr), ..Default::default() },
+    };
+    let rules = [
+        // As wide as its line, which Word writes in a DOCX without a width.
+        (0.0, HorizontalRule { pct: 100.0, align: Align::Center, standard: true }),
+        (0.0, HorizontalRule { pct: 40.0, align: Align::Right, standard: false }),
+        (200.0, HorizontalRule { pct: 0.0, align: Align::Left, standard: false }),
+    ];
+    let mut d = Document::new();
+    d.body = rules
+        .iter()
+        .map(|(w, hr)| {
+            let mut p = para("");
+            p.insert_object(0, rule(*w, *hr), &CharProps::default()).unwrap();
+            para_block(p)
+        })
+        .collect();
+    let r = round(&d);
+    for (i, (w, hr)) in rules.iter().enumerate() {
+        let Some(InlineObject::Shape { w: got_w, h, fill, stroke, extra, .. }) = r.body[i].as_para().and_then(|p| p.objects.first()) else {
+            panic!("rule {i} is lost: {:?}", r.body[i])
+        };
+        assert_eq!((extra.hr, *h, fill.clone(), *stroke), (Some(*hr), 1.5, Some(Fill::solid(Rgb(0xA0, 0xA0, 0xA0))), None));
+        // Readers that know no rules draw the shape itself, so it has a width.
+        assert!(if *w > 0.0 { *got_w == *w } else { *got_w > 100.0 }, "{got_w}");
+    }
+}
+
+#[test]
 fn inline_pictures_round_trip() {
     let mut d = Document::new();
     let bytes = png();

@@ -3,6 +3,8 @@
 //! picture's place in the BLIP store, crop, alt text) and the `OfficeArtFBSE` with the BLIP
 //! embedded in it. The character 0x01 in the text points here through `sprmCPicLocation`.
 
+use craft_wordmodel::connector::HorizontalRule;
+use craft_wordmodel::props::{Align, Rgb};
 use md4::Digest;
 
 /// `PICF.cbHeader`.
@@ -20,10 +22,14 @@ const SP_CONTAINER: u16 = 0xF004;
 const FSP: u16 = 0xF00A;
 const FOPT: u16 = 0xF00B;
 const FBSE: u16 = 0xF007;
+const CLIENT_ANCHOR: u16 = 0xF010;
+const TERTIARY_FOPT: u16 = 0xF122;
 const BLIP_EMF: (u16, u16) = (0xF01A, 0x3D4);
 const BLIP_WMF: (u16, u16) = (0xF01B, 0x216);
 const BLIP_JPEG: (u16, u16) = (0xF01D, 0x46A);
 const BLIP_PNG: (u16, u16) = (0xF01E, 0x6E0);
+/// `msosptRectangle`.
+const SPT_RECTANGLE: u16 = 1;
 /// `msosptPictureFrame`.
 const SPT_PICTURE_FRAME: u16 = 75;
 
@@ -189,7 +195,49 @@ impl Pictures {
         sp.extend_from_slice(&fopt);
         let sp = rec(0xF, 0, SP_CONTAINER, &sp);
 
-        let lcb = usize::from(CB_HEADER) + sp.len() + fbse.len();
+        self.store(gw, gh, &[&sp, &fbse])
+    }
+
+    /// Add a horizontal rule `w` × `h` points, as Word stores its own: an inline rectangle whose
+    /// Group Shape properties make it a rule. The offset of its `PICF`, as [`Self::add`] gives.
+    pub(crate) fn add_rule(&mut self, w: f32, h: f32, color: Option<Rgb>, hr: &HorizontalRule) -> Option<u32> {
+        let (w, h) = (w.clamp(0.0, 1584.0), h.clamp(0.0, 1584.0));
+        let mut fsp = 1025u32.to_le_bytes().to_vec();
+        fsp.extend_from_slice(&0x0A00u32.to_le_bytes());
+        let mut look: Vec<(u16, u32)> = Vec::new();
+        if let Some(Rgb(r, g, b)) = color {
+            look.push((0x0181, u32::from_le_bytes([r, g, b, 0])));
+        }
+        // fFilled and fLine, each with its use bit.
+        look.push((0x01BF, 0x0010_0000 | if color.is_some() { 0x10 } else { 0 }));
+        look.push((0x01FF, 0x0008_0000));
+        let mut rule: Vec<(u16, u32)> = Vec::new();
+        let pct = if hr.pct.is_finite() { hr.pct.clamp(0.0, 100.0) } else { 0.0 };
+        if pct < 100.0 {
+            rule.push((0x0393, (pct * 10.0).round() as u32));
+        }
+        let align = match hr.align {
+            Align::Center => 1,
+            Align::Right => 2,
+            _ => 0,
+        };
+        rule.push((0x0394, align));
+        rule.push((0x0395, u32::from(super::grpprl::twips(h).unsigned_abs())));
+        rule.push((0x0396, u32::from(super::grpprl::twips(w).unsigned_abs())));
+        // fHorizRule and fStandardHR, each with its use bit.
+        rule.push((0x03BF, 0x2800_0800 | if hr.standard { 0x2000 } else { 0 }));
+        let table = |typ: u16, props: &[(u16, u32)]| {
+            let body: Vec<u8> = props.iter().flat_map(|(pid, v)| pid.to_le_bytes().into_iter().chain(v.to_le_bytes())).collect();
+            rec(3, props.len() as u16, typ, &body)
+        };
+        let anchor = rec(0, 0, CLIENT_ANCHOR, &0x8000_0000u32.to_le_bytes());
+        let sp = [rec(2, SPT_RECTANGLE, FSP, &fsp), table(FOPT, &look), table(TERTIARY_FOPT, &rule), anchor].concat();
+        self.store(w, h, &[&rec(0xF, 0, SP_CONTAINER, &sp)])
+    }
+
+    /// Add a `PICF` of a shape `gw` × `gh` points, followed by `parts`: its offset.
+    fn store(&mut self, gw: f32, gh: f32, parts: &[&[u8]]) -> Option<u32> {
+        let lcb = usize::from(CB_HEADER) + parts.iter().map(|p| p.len()).sum::<usize>();
         let at = self.data.len();
         if at.checked_add(lcb)? > MAX_DATA {
             return None;
@@ -204,8 +252,9 @@ impl Pictures {
         picf[32..34].copy_from_slice(&1000u16.to_le_bytes());
         picf[34..36].copy_from_slice(&1000u16.to_le_bytes());
         self.data.extend_from_slice(&picf);
-        self.data.extend_from_slice(&sp);
-        self.data.extend_from_slice(&fbse);
+        for part in parts {
+            self.data.extend_from_slice(part);
+        }
         u32::try_from(at).ok()
     }
 }
