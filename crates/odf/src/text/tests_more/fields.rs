@@ -213,6 +213,37 @@ fn fields_round_trip() {
 }
 
 #[test]
+fn a_fields_options_are_kept() {
+    let codes = ["FILENAME", "FILENAME \\p", "NUMPAGES \\* ROMAN", "PAGE \\* alphabetic"];
+    let mut d = Document::new();
+    d.body = vec![field_para(&codes.map(|c| (c, Some("x"))))];
+    let saved = export(&d).unwrap();
+    let xml = crate::text::tests::content_of(&saved);
+    // Without this said, a reader shows the file's whole path.
+    assert!(xml.contains(r#"<text:file-name text:display="name-and-extension">"#), "{xml}");
+    let back: Vec<String> = fields(&import(&saved).unwrap()).into_iter().map(|(c, _)| c).collect();
+    assert_eq!(back, codes);
+}
+
+#[test]
+fn a_property_field_showing_another_text_keeps_it() {
+    // Its element would show the property as it is.
+    for (code, live) in [
+        ("AUTHOR", true),
+        ("AUTHOR \\* MERGEFORMAT", true),
+        ("AUTHOR  \\* Upper  \\* MERGEFORMAT", false),
+        ("TITLE \\* MERGEFORMAT \\* caps", false),
+        ("AUTHOR \"Jane Doe\"", false),
+    ] {
+        let mut d = Document::new();
+        d.body = vec![field_para(&[("By ", None), (code, Some("JANE DOE"))])];
+        let back = import(&export(&d).unwrap()).unwrap();
+        assert_eq!(fields(&back).len(), usize::from(live), "{code}");
+        assert_eq!(back.body[0].as_para().unwrap().plain_text(), "By JANE DOE", "{code}");
+    }
+}
+
+#[test]
 fn a_field_odf_has_no_element_for_keeps_its_result_as_text() {
     let mut d = Document::new();
     d.body = vec![field_para(&[("x ", None), ("SECTIONPAGES", Some("7")), (" y", None)])];
