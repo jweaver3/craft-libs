@@ -54,6 +54,28 @@ fn character_styles_round_trip() {
 }
 
 #[test]
+fn a_link_that_names_no_style_looks_like_the_documents_links() {
+    let styles = format!(
+        r##"<office:document-styles {NS_T}><office:styles><style:style style:name="Internet_20_link" style:display-name="Internet link" style:family="text"><style:text-properties fo:color="#000080" style:text-underline-style="solid"/></style:style><style:style style:name="Quiet" style:family="text"><style:text-properties fo:font-style="italic"/></style:style></office:styles></office:document-styles>"##
+    );
+    let content = format!(
+        r#"<office:document-content {NS_T}><office:body><office:text><text:p>see <text:a xlink:href="https://example.com/">unstyled</text:a>, <text:a xlink:href="https://example.com/" text:style-name="Quiet">quiet</text:a>, <text:a>nowhere</text:a></text:p></office:text></office:body></office:document-content>"#
+    );
+    let d = import(&package(&content, Some(&styles))).unwrap();
+    let p = d.body[0].as_para().unwrap();
+    let look = |word: &str| {
+        let (_, props) = p.run_ranges().find(|(r, _)| p.text.get(r.clone()).is_some_and(|t| t.contains(word))).unwrap();
+        let c = d.styles.resolve_char(p.props.style.as_deref(), props);
+        (c.color, c.underline)
+    };
+    let text = look("see");
+    let link = look("unstyled");
+    assert!(link.0 != text.0 && link.1 != text.1, "{link:?} in {text:?}");
+    // A link with a style of its own has that look; without an address it is no link.
+    assert_eq!([look("quiet"), look("nowhere")], [text; 2]);
+}
+
+#[test]
 fn what_a_character_style_turns_off_stays_off() {
     // "Plain" is based on the bold, italic "Loud" and turns both off.
     let styles = format!(

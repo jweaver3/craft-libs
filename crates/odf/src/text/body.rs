@@ -1918,10 +1918,13 @@ impl Body<'_> {
             }
             "a" => {
                 let mut fmt = self.cur_fmt();
-                if let Some(href) = get(a, "xlink:href").filter(|href| !href.is_empty()) {
+                let href = get(a, "xlink:href").filter(|href| !href.is_empty());
+                if let Some(href) = href {
                     fmt.link = model::kept_link(href);
                 }
-                if let Some(style) = get(a, "text:style-name") {
+                // A link that names no style looks like the document's "Internet link", as in
+                // OpenOffice and LibreOffice.
+                if let Some(style) = get(a, "text:style-name").or(href.map(|_| "Internet_20_link")) {
                     fmt = self.styles.text_fmt(style, &fmt);
                 }
                 self.fmt.push(fmt);
