@@ -1032,6 +1032,12 @@ impl<'a> Body<'a> {
     }
 }
 
+/// Whether element `q` is a table: ODF's, or the one LibreOffice writes for a table in the text of
+/// a shape (its own `loext` namespace, with the parts named alike).
+fn is_table(q: &str) -> bool {
+    matches!(q, "table:table" | "loext:table")
+}
+
 impl Body<'_> {
     /// Whether what is read goes in the body's top level, a text box's or a table cell's (not a
     /// note's or a comment's): where sections are kept around the blocks.
@@ -1536,7 +1542,7 @@ impl Body<'_> {
                     if local(q) == "h" { Some(get(a, "text:outline-level").and_then(|v| v.trim().parse::<u8>().ok()).unwrap_or(1)) } else { None };
                 self.start_para(get(a, "text:style-name"), h);
             }
-            "table" if q.starts_with("table:") => {
+            "table" if is_table(q) => {
                 // Drawings waiting for a paragraph get their own before a table.
                 if !self.loose.is_empty() && self.tables.is_empty() {
                     self.start_para(None, None);
@@ -2183,7 +2189,7 @@ impl Body<'_> {
                     }
                 }
             }
-            "table" if q.starts_with("table:") => {
+            "table" if is_table(q) => {
                 self.end_para();
                 if let Some(t) = self.tables.pop()
                     && !t.rows.is_empty()
