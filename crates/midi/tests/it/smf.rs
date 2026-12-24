@@ -274,6 +274,23 @@ fn sysex_skipped() {
     assert_eq!(smf.tracks[0].sequence.notes.len(), 1);
 }
 
+/// Cakewalk ends a file with blocks marked `$$`, their lengths little-endian and padded, so the
+/// last one looks like a chunk far longer than the file. The song before them is whole.
+#[test]
+fn cakewalks_blocks_after_the_last_track_do_not_spoil_the_song() {
+    let body = |pitch| vec![0x00, 0x90, pitch, 100, 0x10, 0x80, pitch, 0];
+    let song = file(1, 96, &[body(60), body(64)]);
+    let mut cakewalk = song.clone();
+    cakewalk.extend(b"$$\x00\x10\x00\x00\x00\x00$$\x00\x05\x00\x20\x00\x00\x00\x00\x00\x00");
+    assert_eq!(read_smf(&cakewalk), read_smf(&song));
+    assert_eq!(craft_midi::read_smf_lenient(&cakewalk), craft_midi::read_smf_lenient(&song), "no warning about them");
+    // Before the last track it is damage: a track would be missing.
+    let one = header(1, 2, 96).into_iter().chain(track(&body(60)));
+    assert!(read_smf(&one.chain(cakewalk[song.len()..].iter().copied()).collect::<Vec<_>>()).is_err());
+    // So is a further track the header does not count, behind those blocks.
+    assert!(read_smf(&[&cakewalk[..], &track(&body(67))].concat()).is_err());
+}
+
 #[test]
 fn malformed_inputs_are_errors() {
     assert!(matches!(read_smf(b""), Err(MidiError::NotSmf)));

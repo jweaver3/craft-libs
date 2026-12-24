@@ -191,6 +191,7 @@ struct Globals {
 /// - Unknown chunks and meta events are skipped. Any malformed structure (bad header, truncated
 ///   chunk, VLQ longer than 4 bytes, data byte without running status, ...) returns an error.
 ///   [`read_smf_lenient`] reads such files as far as they make sense instead.
+/// - The blocks of its own that Cakewalk puts after the last track, which are no chunks, are skipped.
 pub fn read_smf(bytes: &[u8]) -> Result<Smf, MidiError> {
     read(bytes, None).map(|(smf, _)| smf)
 }
@@ -255,6 +256,13 @@ fn warn(warnings: &mut Option<&mut Vec<String>>, what: String) {
     }
 }
 
+/// Whether `rest`, what follows the last track the header counts, is the blocks Cakewalk ends its
+/// files with: `$$`, a big-endian block number, a little-endian length and the data. Read as a
+/// chunk, one can claim far more bytes than the file has.
+fn is_cakewalk_tail(rest: &[u8]) -> bool {
+    rest.starts_with(b"$$\0") && !rest.windows(4).any(|w| w == b"MTrk")
+}
+
 /// Strict (`warnings` is `None`): any damage is an error. Lenient: damage is a warning.
 fn read(bytes: &[u8], mut warnings: Option<&mut Vec<String>>) -> Result<(Smf, Extra), MidiError> {
     let lenient = warnings.is_some();
@@ -277,7 +285,7 @@ fn read(bytes: &[u8], mut warnings: Option<&mut Vec<String>>) -> Result<(Smf, Ex
     };
     let mut hc = Cursor { data: header, pos: 0, base: 8 };
     let mut format = hc.u16()?;
-    let _ntrks = hc.u16()?;
+    let declared = usize::from(hc.u16()?);
     let division = hc.u16()?;
     if format > 2 {
         if !lenient {
@@ -297,6 +305,9 @@ fn read(bytes: &[u8], mut warnings: Option<&mut Vec<String>>) -> Result<(Smf, Ex
 
     while !cur.is_empty() {
         let chunk_at = cur.at();
+        if seen >= declared.max(1) && is_cakewalk_tail(bytes.get(cur.pos..).unwrap_or_default()) {
+            break;
+        }
         let head = cur.bytes(4).and_then(|id| Ok((id, cur.u32()?)));
         let (id, len) = match head {
             Ok(head) => head,
