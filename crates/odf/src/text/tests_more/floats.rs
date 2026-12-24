@@ -214,6 +214,24 @@ fn without_a_wrap_text_runs_on_both_sides() {
     assert_eq!((f.wrap, f.wrap_text), (Wrap::Square, WrapText::Largest));
 }
 
+/// The page numbers of Word's gallery are centred in the bottom margin, not on the page.
+#[test]
+fn a_shape_keeps_its_place_in_the_top_or_bottom_margin() {
+    for (area, name) in [(Anchor::TopMargin, "page-content-top"), (Anchor::BottomMargin, "page-content-bottom")] {
+        let mut d = open("", r#"text:anchor-type="paragraph""#);
+        let craft_wordmodel::Block::Para(p) = std::sync::Arc::make_mut(&mut d.body[0]) else { panic!("a paragraph") };
+        let f = p.objects[0].float_mut().unwrap();
+        (f.wrap, f.v_rel, f.v_align) = (Wrap::Square, area, Some(FloatAlign::Center));
+        let saved = crate::text::tests::export_model(&d).unwrap();
+        assert!(crate::text::tests::content_of(&saved).contains(&format!("loext:vertical-rel=\"{name}\"")), "{name}");
+        let back = float(&import(&saved).unwrap());
+        assert_eq!((back.v_rel, back.v_align), (area, Some(FloatAlign::Center)));
+        // ODF 1.4's own attribute.
+        let read = float(&open(&format!(r#"style:vertical-pos="middle" style:vertical-rel="{name}""#), r#"text:anchor-type="paragraph""#));
+        assert_eq!(read.v_rel, area);
+    }
+}
+
 #[test]
 fn an_inline_frame_keeps_its_place_on_the_baseline() {
     // A frame in line with the text, hanging from the baseline (`from-top` 0, as LibreOffice

@@ -4,6 +4,12 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-odf: a shape in the top or bottom margin stays there in ODT
+
+- A picture, shape or text box placed relative to the top or bottom margin is written so, and read
+  back. It was placed relative to the page, so a page number centred in the bottom margin came to
+  the middle of the page.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
