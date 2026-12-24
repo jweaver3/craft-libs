@@ -502,7 +502,7 @@ pub fn import<K: Kind>(svg: &str, name: &str) -> Result<Imported<K>, Error> {
     if svg.len() > MAX_SVG_BYTES {
         return Err(svg_error(path_name, "SVG exceeds the 16 MiB import limit"));
     }
-    let xml = roxmltree::Document::parse(svg).map_err(|e| svg_error(path_name, &format!("invalid XML: {e}")))?;
+    let xml = parse_xml(svg, path_name)?;
     let root = xml.root_element();
     let (width_mm, height_mm, viewport) = viewport_transform(root, path_name)?;
 
@@ -982,6 +982,19 @@ fn label(node: roxmltree::Node<'_, '_>) -> String {
         Some(id) => format!("<{tag} id={:?}>", id.chars().take(64).collect::<String>()),
         None => format!("<{tag}>"),
     }
+}
+
+/// The document's XML. A document type is read, as Illustrator and CorelDRAW write one; its
+/// entities may only stand for text, and no more of it than a file may hold.
+fn parse_xml<'a>(svg: &'a str, path_name: &str) -> Result<roxmltree::Document<'a>, Error> {
+    if crate::guard::entity_holds_markup(svg) {
+        return Err(svg_error(path_name, "the document type declares an entity holding markup"));
+    }
+    if crate::guard::entities_expand_past(svg, MAX_SVG_BYTES) {
+        return Err(svg_error(path_name, "SVG entities expand past the 16 MiB import limit"));
+    }
+    let options = roxmltree::ParsingOptions { allow_dtd: true, ..Default::default() };
+    roxmltree::Document::parse_with_options(svg, options).map_err(|e| svg_error(path_name, &format!("invalid XML: {e}")))
 }
 
 /// The colour a shape is stroked in, as written, or `None` for no stroke or a paint server
@@ -2785,6 +2798,24 @@ mod tests {
         // A short run of siblings still matches.
         let got = read(r#"<svg><style>a ~ path{data-kind:engrave}</style><a/><path d="M0 0L1 1"/></svg>"#);
         assert_eq!(got.shapes[0].kind, Tag::Engrave);
+    }
+
+    #[test]
+    fn a_document_type_is_read_and_its_entities_stay_bounded() {
+        // As Illustrator writes one: namespaces and colours as entities.
+        let got = read(
+            r##"<?xml version="1.0"?>
+<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd" [
+  <!ENTITY ns_svg "http://www.w3.org/2000/svg">
+  <!ENTITY red "#ff0000">
+]>
+<svg xmlns="&ns_svg;"><path stroke="&red;" d="M0 0L1 1"/></svg>"##,
+        );
+        assert_eq!(got.shapes.len(), 1);
+        assert_eq!(got.shapes[0].stroke.as_deref(), Some("#ff0000"));
+        fails(r#"<!DOCTYPE svg [<!ENTITY p "<path d='M0 0L1 1'/>">]><svg>&p;</svg>"#, "entity holding markup");
+        let bomb = format!(r#"<!DOCTYPE svg [<!ENTITY a "{}">]><svg><desc>{}</desc></svg>"#, "a".repeat(1 << 20), "&a;".repeat(17));
+        fails(&bomb, "entities expand");
     }
 
     #[test]
