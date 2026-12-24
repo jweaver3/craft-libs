@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-captions: an EBU STL file with times relative to its programme keeps them
+
+- Cues that all come before the programme's start time are taken as counted from it. They were cut to zero length at the beginning.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
