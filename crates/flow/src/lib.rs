@@ -110,6 +110,22 @@ mod tests {
         assert!(first_row_header(None, true), "Repeat as header row");
     }
 
+    /// Many Word templates base Heading 2 on Heading 1: it is still a second-level heading.
+    #[test]
+    fn a_heading_style_based_on_another_keeps_its_level() {
+        let mut doc = craft_wordmodel::Document::from_text("Second level\nIn a style of its own");
+        let sheet = std::sync::Arc::make_mut(&mut doc.styles);
+        sheet.get_mut("Heading2").unwrap().based_on = Some("Heading1".into());
+        let custom = craft_wordmodel::styles::Style { id: "Clause".into(), based_on: Some("Heading2".into()), ..Default::default() };
+        sheet.styles.push(custom);
+        for (i, style) in ["Heading2", "Clause"].into_iter().enumerate() {
+            let p = doc.para_mut(craft_wordmodel::StoryRef::Body, &craft_wordmodel::Path::top(i)).unwrap();
+            p.props.style = Some(style.into());
+        }
+        let kinds: Vec<Kind> = from_doc(&doc).blocks.iter().filter_map(|b| if let FBlock::Para(p) = b { Some(p.kind) } else { None }).collect();
+        assert_eq!(kinds, [Kind::Heading(2), Kind::Heading(2)]);
+    }
+
     #[test]
     fn percent_decode_requires_hex_digits() {
         assert_eq!(percent_decode("%+A"), b"%+A".to_vec());

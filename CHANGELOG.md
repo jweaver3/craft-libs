@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-flow: a heading style based on another keeps its level
+
+- Documents whose Heading 2 is based on Heading 1 keep second-level headings in ODT, HTML, RTF, Markdown and LaTeX files. All headings came out as level 1, and numbered ones had the wrong numbers.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

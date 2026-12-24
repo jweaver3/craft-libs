@@ -364,9 +364,14 @@ fn props_kind(doc: &Document, props: &ParaProps, blank: bool) -> (Kind, Option<L
     let rp = doc.styles.resolve_para(props);
     let style = props.style.as_deref().unwrap_or("Normal");
     // A heading's kind is its style's (Heading 2 looks as Heading 2 whatever its outline level,
-    // which the paragraph may set apart); else its outline level's.
-    let style_level =
-        doc.styles.chain(style).iter().find_map(|s| s.id.strip_prefix("Heading").and_then(|n| n.parse::<u8>().ok()).filter(|n| (1..=9).contains(n)));
+    // which the paragraph may set apart); else its outline level's. The nearest one: a document's
+    // Heading 2 may be based on its Heading 1.
+    let style_level = doc
+        .styles
+        .chain(style)
+        .iter()
+        .rev()
+        .find_map(|s| s.id.strip_prefix("Heading").and_then(|n| n.parse::<u8>().ok()).filter(|n| (1..=9).contains(n)));
     let kind = if let Some(l) = style_level.filter(|_| rp.outline_level.is_some()) {
         Kind::Heading(l.min(6))
     } else if let Some(l) = rp.outline_level {
