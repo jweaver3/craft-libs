@@ -157,6 +157,10 @@ fn run_fmt(doc: &Document, para_style: Option<&str>, props: &CharProps, in_code:
             x.hidden = hidden;
         }
     }
+    // An automatic colour over the paragraph style's own colour is noted too.
+    if e.color == Some(TextColor::Auto) && matches!(doc.styles.resolve_char(para_style, &CharProps::default()).color, TextColor::Rgb(_)) {
+        f.extra.get_or_insert_with(Default::default).color = Some(TextColor::Auto);
+    }
     // A size stated without a complex-script size leaves the complex size to what is above it
     // (a style's, or this size where none says one): said where it isn't this size, since a
     // writer that gives every script the one size would otherwise change it.
