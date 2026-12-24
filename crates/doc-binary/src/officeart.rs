@@ -12,6 +12,8 @@ use image::ImageEncoder;
 
 use craft_wordmodel::props::Rgb;
 
+use crate::freeform::Geometry;
+
 /// Deepest container nesting walked (groups inside groups…).
 const MAX_DEPTH: usize = 12;
 /// Most records walked in one drawing tree or BLIP store.
@@ -344,6 +346,8 @@ pub(crate) struct Props {
     pub(crate) layout_in_cell: Option<bool>,
     /// `wzDescription`: the alternative text.
     pub(crate) alt: String,
+    /// What a freeform's or a preset shape's outline is made from.
+    pub(crate) geometry: Box<Geometry>,
 }
 
 impl Props {
@@ -358,7 +362,17 @@ impl Props {
             let pid = opid & 0x3FFF;
             if opid & 0x8000 != 0 {
                 let start = complex_at;
-                complex_at = complex_at.saturating_add(op as usize);
+                let mut len = op as usize;
+                if matches!(pid, 0x0145..=0x0157) {
+                    len = crate::freeform::array_len(body.get(start..).unwrap_or(&[]), len);
+                }
+                complex_at = complex_at.saturating_add(len);
+                let data = body.get(start..complex_at.min(body.len())).unwrap_or(&[]);
+                match pid {
+                    0x0145 => self.geometry.set_vertices(data),
+                    0x0146 => self.geometry.set_segments(data),
+                    _ => {}
+                }
                 if pid == 0x0381 {
                     let end = complex_at.min(body.len());
                     if let Some(data) = body.get(start..end) {
@@ -379,6 +393,9 @@ impl Props {
                     self.crop[slot] = if v.is_finite() { v.clamp(0.0, 0.99) } else { 0.0 };
                 }
                 0x0104 => self.pib = Some(op),
+                0x0140..=0x0143 => self.geometry.bounds[(pid - 0x0140) as usize] = Some(op as i32),
+                0x0144 => self.geometry.shape_path = Some(op),
+                0x0147 | 0x0148 => self.geometry.adjust[(pid - 0x0147) as usize] = Some(op as i32),
                 0x0181 => self.fill_color = color(op),
                 // fFilled (bit 4) is valid when fUsefFilled (bit 20) is set.
                 0x01BF if op & (1 << 20) != 0 => self.filled = Some(op & (1 << 4) != 0),
