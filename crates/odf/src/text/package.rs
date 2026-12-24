@@ -1143,6 +1143,7 @@ fn export_as(doc: &Document, mime: &str) -> Result<Vec<u8>, String> {
     // The file's master pages are written as read: what was kept may start them.
     w.kept_pages = kept.is_some_and(|k| k.pages_as_read(doc));
     w.accents.clone_from(&accents);
+    w.sheet = doc.styles.clone();
     w.conn_kinds = conn_kinds(&flow.blocks);
     w.sources = doc.sources.iter().map(|s| (s.tag.clone(), s.clone())).collect();
     w.custom_props = doc.custom_props.iter().filter(|p| p.kind != "raw").map(|p| p.name.clone()).collect();
@@ -1268,6 +1269,7 @@ fn export_as(doc: &Document, mime: &str) -> Result<Vec<u8>, String> {
     hw.read_names = std::sync::Arc::clone(&w.read_names);
     hw.stacking = w.stacking;
     hw.accents = accents;
+    hw.sheet = doc.styles.clone();
     hw.variables.clone_from(&w.variables);
     let parts: Vec<PageParts> = pages.iter().map(|(_, sec)| page_parts(doc, sec, &mut hw)).collect();
     // A custom style kept paragraphs name is written from the model (as edited), not as read.

@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-odf: a paragraph with one changed margin keeps its style's others
+
+- In ODT files, a paragraph that sets only its space before or only its space after now shows the other one too in LibreOffice. LibreOffice showed no space there, whatever the paragraph's style said.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
