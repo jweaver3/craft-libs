@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-odf: numbers in a nested list stay numbers
+
+- A list level its style doesn't define takes the label of the nearest defined level above it. It was always a bullet, so numbered lists that Pandoc nests in bulleted ones lost their numbers.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

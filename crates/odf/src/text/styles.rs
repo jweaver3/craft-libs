@@ -1086,6 +1086,21 @@ fn level_position(slot: &mut ListLevel, local: &str, a: &Attrs) {
     }
 }
 
+/// The levels of a list style, one it doesn't define labelled as the nearest defined one above
+/// it. (Pandoc defines a numbered list's first level only, however deep in others the list is.)
+/// Its place is left unsaid: the other's is for another depth.
+fn whole_list(levels: Vec<Option<ListLevel>>) -> Vec<ListLevel> {
+    let mut above = ListLevel::default();
+    levels
+        .into_iter()
+        .map(|level| {
+            let level = level.unwrap_or(above);
+            above = ListLevel { label: level.label.map(|l| model::Label { indent: None, hanging: None, ..l }), ..level };
+            level
+        })
+        .collect()
+}
+
 /// A `text:list-level-style-number`/`-bullet`/`-image` element's level.
 fn list_level(local: &str, a: &Attrs) -> ListLevel {
     let shown = get(a, "text:display-levels").and_then(|v| v.trim().parse::<u8>().ok()).unwrap_or(1).clamp(1, 9);
@@ -1192,7 +1207,7 @@ impl Styles {
         // In a table column's or row's `style:default-style`: the properties element it reads.
         let mut in_table_default: Option<&str> = None;
         let mut dates = DateStyles::default();
-        let mut list: Option<(String, Vec<ListLevel>)> = None;
+        let mut list: Option<(String, Vec<Option<ListLevel>>)> = None;
         // The list or outline level being read.
         let mut level_at: Option<usize> = None;
         let mut outline_at: Option<usize> = None;
@@ -1262,7 +1277,7 @@ impl Styles {
                 }
                 // Dashes and gradients; and the part's root, whose version they depend on.
                 "stroke-dash" | "gradient" | "document-styles" | "document-content" | "document" => self.defs.element(&q, &a),
-                "list-style" => list = get(&a, "style:name").map(|n| (n.to_string(), vec![ListLevel::default(); 10])),
+                "list-style" => list = get(&a, "style:name").map(|n| (n.to_string(), vec![None; 10])),
                 "outline-style" => self.outline = Some(vec![ListLevel::default(); 10]),
                 "outline-level-style" => {
                     let lv = get(&a, "text:level").and_then(|l| l.trim().parse::<usize>().ok()).unwrap_or(1).clamp(1, 10);
@@ -1275,14 +1290,14 @@ impl Styles {
                     if let Some((_, v)) = &mut list {
                         let lv = get(&a, "text:level").and_then(|l| l.trim().parse::<usize>().ok()).unwrap_or(1).clamp(1, 10);
                         if let Some(slot) = v.get_mut(lv - 1) {
-                            *slot = list_level(local(&q), &a);
+                            *slot = Some(list_level(local(&q), &a));
                         }
                         level_at = Some(lv - 1);
                     }
                 }
                 "list-level-properties" | "list-level-label-alignment" => {
                     let slot = match (&mut list, level_at) {
-                        (Some((_, v)), Some(i)) => v.get_mut(i),
+                        (Some((_, v)), Some(i)) => v.get_mut(i).and_then(Option::as_mut),
                         _ => self.outline.as_mut().zip(outline_at).and_then(|(o, i)| o.get_mut(i)),
                     };
                     if let Some(slot) = slot {
@@ -1303,7 +1318,7 @@ impl Styles {
                 }
                 "list-style" => {
                     if let Some((n, v)) = list.take() {
-                        self.lists.insert(n, v);
+                        self.lists.insert(n, whole_list(v));
                     }
                 }
                 "list-level-style-number" | "list-level-style-bullet" | "list-level-style-image" => level_at = None,
