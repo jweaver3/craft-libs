@@ -363,7 +363,7 @@ impl Props {
             if opid & 0x8000 != 0 {
                 let start = complex_at;
                 let mut len = op as usize;
-                if matches!(pid, 0x0145..=0x0156) {
+                if matches!(pid, 0x0145..=0x0157) {
                     len = crate::freeform::array_len(body.get(start..).unwrap_or(&[]), len);
                 }
                 complex_at = complex_at.saturating_add(len);
