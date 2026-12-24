@@ -53,9 +53,10 @@ impl TextFrames {
 }
 
 /// The text frame `b` is in: a paragraph's own or its style's, or the one that the first paragraph
-/// of each of a table's cells is in. A paragraph ending a section stays in the text.
+/// of each of a table's cells is in. A paragraph ending a section stays in the text, and so does
+/// one whose frame places it nowhere.
 fn frame_of(doc: &Document, b: &Block) -> Option<TextFrame> {
-    let own = |p: &Paragraph| doc.styles.resolve_para(&p.props).frame;
+    let own = |p: &Paragraph| doc.styles.resolve_para(&p.props).frame.filter(|f| f.x != 0.0 || f.x_align.is_some() || !level_with_text(f));
     match b {
         Block::Para(p) => own(p).filter(|_| p.section.is_none()),
         Block::Table(t) => {
@@ -63,6 +64,12 @@ fn frame_of(doc: &Document, b: &Block) -> Option<TextFrame> {
             cells.next()?.filter(|f| cells.all(|c| c.as_ref() == Some(f)))
         }
     }
+}
+
+/// Whether `f` is as far down as its text: Word's vertical offset 0 is "in line", whatever the
+/// anchor (it writes 1 twentieth of a point for an offset of 0).
+fn level_with_text(f: &TextFrame) -> bool {
+    f.y == 0.0 && f.y_align.is_none()
 }
 
 /// Frame `f` with the paragraphs `blocks` as a text box: without margins, fill or line of its own,
@@ -94,7 +101,7 @@ fn text_box(f: &TextFrame, blocks: Vec<FBlock>) -> Inline {
             _ => Wrap::Square,
         },
         h_rel: anchor(&f.h_anchor, Anchor::Column),
-        v_rel: anchor(&f.v_anchor, Anchor::Paragraph),
+        v_rel: if level_with_text(f) { Anchor::Paragraph } else { anchor(&f.v_anchor, Anchor::Paragraph) },
         x: f.x,
         y: f.y,
         h_align: align(&f.x_align),

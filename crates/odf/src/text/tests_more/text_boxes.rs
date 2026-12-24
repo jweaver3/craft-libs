@@ -45,10 +45,12 @@ fn paragraphs_in_a_text_frame_are_in_a_text_box() {
         craft_wordmodel::para_block(p)
     };
     let mut d = Document::new();
-    // Two paragraphs in one frame and one in another, before the paragraph they are placed by; a
-    // last one with nothing after it.
-    let blocks = [para("One", Some(right("text"))), para("Two", Some(right("text"))), para("Top", Some(right("page"))), para("Text", None)];
-    d.body = blocks.into_iter().chain([para("End", Some(right("text")))]).collect();
+    // A frame placed nowhere; two paragraphs in one frame and one in another, before the paragraph
+    // they are placed by; a last one, level with its text whatever its anchor, with nothing after.
+    let unplaced = TextFrame { h_anchor: "page".into(), v_anchor: "page".into(), ..Default::default() };
+    let top = TextFrame { y: 36.0, ..right("page") };
+    let framed = [("Unplaced", unplaced), ("One", right("text")), ("Two", right("text")), ("Top", top)];
+    d.body = framed.into_iter().map(|(text, f)| para(text, Some(f))).chain([para("Text", None), para("End", Some(right("page")))]).collect();
     let bytes = export(&d).unwrap();
     let c = crate::text::tests::content_of(&bytes);
     // They fit their text: no width of their own.
@@ -70,7 +72,8 @@ fn paragraphs_in_a_text_frame_are_in_a_text_box() {
         })
         .collect();
     let held = [("One|Two".to_string(), Anchor::Paragraph), ("Top".into(), Anchor::Page)];
-    assert_eq!(read, [("Text".to_string(), held.to_vec()), (String::new(), vec![("End".into(), Anchor::Paragraph)])]);
+    let end = vec![("End".to_string(), Anchor::Paragraph)];
+    assert_eq!(read, [("Unplaced".to_string(), vec![]), ("Text".to_string(), held.to_vec()), (String::new(), end)]);
 }
 
 #[test]
