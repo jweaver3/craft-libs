@@ -4,6 +4,13 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-odf: cropped and tightly wrapped pictures show whole in ODT files
+
+- ODF measures a picture's crop (`fo:clip`) and wrap outline (`draw:contour-polygon`) in the picture's own size. craft-odf took every picture to have 96 pixels per inch, so a cropped photo that states another resolution showed the wrong part, or nothing at all, in LibreOffice, and a crop made in LibreOffice was read wrong. The resolution in the picture's JFIF, `pHYs` or BMP header now counts, in both directions.
+- The outline was written in the size the picture is shown at, so LibreOffice cut the picture down to part of itself. It is now written in the picture's own size, on the whole picture.
+- A picture with tight or through wrapping and no outline of its own is written with its rectangle. LibreOffice traces one that has none and hides what it doesn't find.
+- craft-odf's `text` feature now depends on craft-image-codecs (without its default features) for the resolution.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
