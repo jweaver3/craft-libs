@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-flow, craft-html: a merged cell of an HTML table keeps its bottom border
+- A cell merged over several rows (`rowspan`) of an opened HTML page keeps its borders and
+  background in each of those rows, so its bottom edge is drawn with its own line.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

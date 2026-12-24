@@ -1104,6 +1104,27 @@ impl FTable {
                 ci += 1;
             }
         }
+        self.dress_covered();
+    }
+
+    /// Give each cell [`Self::insert_covered`] added the borders and shading of the merged cell it
+    /// is part of, from the row above: the edges of a merged cell in a row are drawn as that row's
+    /// cell says.
+    fn dress_covered(&mut self) {
+        // By grid column.
+        let mut above = Vec::new();
+        for row in &mut self.rows {
+            let mut looks = Vec::new();
+            for c in row {
+                if c.synthetic_covered
+                    && let Some(look) = above.get(looks.len())
+                {
+                    (c.borders, c.shading) = *look;
+                }
+                looks.extend(std::iter::repeat_n((c.borders, c.shading), c.colspan.clamp(1, 63) as usize));
+            }
+            above = looks;
+        }
     }
 }
 
