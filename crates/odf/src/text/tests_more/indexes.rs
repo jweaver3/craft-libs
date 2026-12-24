@@ -137,6 +137,38 @@ fn hostile_indexes_do_not_panic() {
 }
 
 #[test]
+fn an_indexs_own_columns_are_read_and_written() {
+    let content = format!(
+        r#"<office:document-content {NS_T}><office:automatic-styles><style:style style:name="Sect1" style:family="section"><style:section-properties><style:columns fo:column-count="2" fo:column-gap="0.5in"/></style:section-properties></style:style></office:automatic-styles><office:body><office:text><text:p>Before.</text:p><text:alphabetical-index text:style-name="Sect1" text:name="Index"><text:alphabetical-index-source/><text:index-body><text:p text:style-name="Index_20_1">apple, 1</text:p><text:p text:style-name="Index_20_1">pear, 2</text:p></text:index-body></text:alphabetical-index><text:p>After.</text:p></office:text></office:body></office:document-content>"#
+    );
+    let styles = format!(
+        r#"<office:document-styles {NS_T}><office:styles><style:style style:name="Index_20_1" style:display-name="Index 1" style:family="paragraph"/></office:styles></office:document-styles>"#
+    );
+    let open = |content: &str| import(&package(content, Some(&styles))).unwrap();
+    let mut d = open(&content);
+    // The columns of each section, with the text of its last paragraph.
+    let sections = |d: &Document| -> Vec<(String, u32)> {
+        let ends = d.body.iter().filter_map(|b| b.as_para()).filter_map(|p| Some((p.text.replace(OBJ, ""), p.section.as_ref()?.columns.count)));
+        ends.chain([("end".into(), d.last_section.columns.count)]).collect()
+    };
+    let read = [("Before.".to_string(), 1), ("pear, 2".into(), 2), ("end".into(), 1)];
+    assert_eq!(sections(&d), read);
+    // Unchanged, the index is written as it was, with no section around it to set columns again.
+    let bytes = export(&d).unwrap();
+    let c = content_of(&bytes);
+    assert!(c.contains(r#"<text:alphabetical-index text:style-name="Sect1""#) && !c.contains("<text:section"), "{c}");
+    assert_eq!(sections(&import(&bytes).unwrap()), read);
+    // With an entry changed, it is written anew and still in its columns.
+    let craft_wordmodel::Block::Para(p) = std::sync::Arc::make_mut(&mut d.body[1]) else { panic!("a paragraph") };
+    let end = p.text.len();
+    p.insert_text(end, "0", &Default::default()).unwrap();
+    assert_eq!(sections(&import(&export(&d).unwrap()).unwrap()), read);
+    // First in the text, the page isn't set in its columns.
+    let first = open(&content.replace("<text:p>Before.</text:p>", ""));
+    assert_eq!(sections(&import(&export(&first).unwrap()).unwrap()), read[2..]);
+}
+
+#[test]
 fn index_marks_are_xe_fields_and_written_back() {
     // An entry at a point (`text:alphabetical-index-mark`, its keys the levels above it) and one
     // over text (`-mark-start` … `-mark-end`, the entry being the marked text).

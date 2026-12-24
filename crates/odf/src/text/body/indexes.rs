@@ -29,7 +29,17 @@ impl Body<'_> {
             // A table of contents or another index (§8), read as its entries and the field it
             // stands for.
             if self.index.is_none() && self.note.is_none() && self.del.is_none() && !self.in_tc && self.frame.is_none() {
+                self.end_para();
+                // In columns of its own on a page without (an index is a section too). Not at the
+                // start of the text, where they would be the page's.
+                if self.containers.first().is_some_and(|body| !body.is_empty()) {
+                    self.start_columns(a, |c, open| c.count > 1 && open.count == 1);
+                }
                 self.start_index(name);
+                let from = self.container().len();
+                if let Some(k) = &mut self.kept_index {
+                    k.done = from;
+                }
             }
         } else if name.ends_with("-source") {
             // What it is generated from: its levels or caption name; its templates aren't read.
