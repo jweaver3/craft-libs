@@ -68,6 +68,15 @@ fn links_code_escapes() {
 }
 
 #[test]
+fn links_look_like_links_in_the_document() {
+    let d = import("A [link](https://a.example/), <https://b.example/> and [ref].\n\n[ref]: https://c.example/\n");
+    let p = d.body[0].as_para().unwrap();
+    let links: Vec<_> = p.run_ranges().map(|(_, props)| d.styles.resolve_char(None, props)).filter(|c| c.link.is_some()).collect();
+    assert_eq!(links.len(), 3);
+    assert!(links.iter().all(|c| c.underline != craft_wordmodel::props::Underline::None && c.color != craft_wordmodel::props::TextColor::Auto));
+}
+
+#[test]
 fn numeric_references_respect_commonmark_digit_limits() {
     for (input, expected) in [
         ("&#4294967296;", "&#4294967296;"),

@@ -4,6 +4,11 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-html, craft-markdown, craft-flow: links look like links in Word and OpenDocument files
+
+- A link read from HTML or Markdown is in the document's Hyperlink style, blue and underlined as in a browser. It had no look at all, so it was plain black text in a Word file. A colour or `text-decoration` of its own goes over the style's.
+- craft-flow: new `Fmt::show_as_link`, for a format whose links look like links without saying it.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

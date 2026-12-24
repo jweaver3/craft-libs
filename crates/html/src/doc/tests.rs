@@ -209,6 +209,31 @@ fn styles_and_links() {
 }
 
 /// The paragraphs of every cell of the first table, row by row.
+/// Each run of `d`'s first paragraph that is a link: its text, colour and whether it is underlined,
+/// as shown.
+fn links_shown(d: &craft_wordmodel::Document) -> Vec<(String, craft_wordmodel::props::TextColor, bool)> {
+    let p = d.body[0].as_para().unwrap();
+    p.run_ranges()
+        .map(|(r, props)| (p.text[r].to_string(), d.styles.resolve_char(p.props.style.as_deref(), props)))
+        .filter(|(_, c)| c.link.is_some())
+        .map(|(text, c)| (text, c.color, c.underline != craft_wordmodel::props::Underline::None))
+        .collect()
+}
+
+#[test]
+fn a_link_looks_like_one_unless_its_css_says_otherwise() {
+    use craft_wordmodel::props::TextColor;
+    let d = import(
+        r#"<p>Text <a href="https://a.example/">plain</a> <a href="https://a.example/" style="color:#cc0000;text-decoration:none">red <u>line</u></a></p>"#,
+    );
+    let shown = links_shown(&d);
+    let texts: Vec<(&str, bool)> = shown.iter().map(|(t, _, u)| (t.as_str(), *u)).collect();
+    assert_eq!(texts, [("plain", true), ("red ", false), ("line", true)]);
+    let red = TextColor::Rgb(craft_wordmodel::Rgb(0xCC, 0, 0));
+    assert!(shown[0].1 != TextColor::Auto && shown[0].1 != red, "{shown:?}");
+    assert!(shown[1..].iter().all(|(_, c, _)| *c == red), "{shown:?}");
+}
+
 fn cell_paras(f: &Flow) -> Vec<Vec<Vec<Para>>> {
     let Some(FBlock::Table(t)) = f.blocks.iter().find(|b| matches!(b, FBlock::Table(_))) else { panic!("no table") };
     t.rows
