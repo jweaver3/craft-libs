@@ -7,10 +7,10 @@ use craft_wordmodel::props::ParaProps;
 use craft_wordmodel::styles::{Style, StyleKind};
 
 use crate::text::import;
-use crate::text::tests::{content_of, export_model};
+use crate::text::tests::{content_of, export_model, styles_of};
 
 /// LibreOffice takes a paragraph's two margins and its contextual spacing as one: with one of
-/// them stated, the others are none, whatever the style says.
+/// them stated, the others are the document's defaults, whatever the style says.
 #[test]
 fn a_paragraph_with_a_margin_of_its_own_states_all_of_them() {
     let mut d = Document::from_text("Above\nBelow\nApart\nIndented\nIn a heading");
@@ -55,4 +55,30 @@ fn a_paragraph_with_a_margin_of_its_own_states_all_of_them() {
             .collect::<Vec<_>>()
     };
     assert_eq!(looks(&import(&file).unwrap()), looks(&d));
+}
+
+/// The same goes for a style and the one it is based on.
+#[test]
+fn a_style_with_a_margin_of_its_own_states_all_of_them() {
+    let mut d = Document::from_text("Child");
+    let sheet = Arc::make_mut(&mut d.styles);
+    let parent = ParaProps { space_before: Some(24.0), space_after: Some(18.0), contextual_spacing: Some(true), ..Default::default() };
+    let child = ParaProps { space_after: Some(3.0), ..Default::default() };
+    for (id, based_on, para) in [("Parent", "Normal", parent), ("Child", "Parent", child)] {
+        sheet.styles.push(Style {
+            id: id.into(),
+            name: id.into(),
+            kind: StyleKind::Paragraph,
+            based_on: Some(based_on.into()),
+            para,
+            ..Default::default()
+        });
+    }
+    let craft_wordmodel::Block::Para(p) = Arc::make_mut(&mut d.body[0]) else { panic!("a paragraph") };
+    p.props.style = Some("Child".into());
+    let styles = styles_of(&export_model(&d).unwrap());
+    let child = styles.split("style:name=\"Child\"").nth(1).unwrap().split("</style:style>").next().unwrap();
+    for stated in ["fo:margin-top=\"24pt\"", "fo:margin-bottom=\"3pt\"", "style:contextual-spacing=\"true\""] {
+        assert!(child.contains(stated), "{child}");
+    }
 }

@@ -1,21 +1,33 @@
 //! The space above and below a paragraph.
 
 use craft_wordmodel::props::ParaProps;
+use craft_wordmodel::styles::StyleSheet;
 
 use super::{Kind, Para, Writer, model};
 
+/// `spacing` and `contextual` (no space between paragraphs of one style) of something based on
+/// the paragraph style `parent`, as they are written. LibreOffice takes `fo:margin-top`,
+/// `fo:margin-bottom` and `style:contextual-spacing` as one: when a style states only some, the
+/// others are the document's defaults, not its parent's (observed). So with one of them all are
+/// stated, those not set here as the parent has them.
+pub(in crate::text) fn margins(
+    sheet: &StyleSheet,
+    parent: &str,
+    mut spacing: model::Spacing,
+    contextual: Option<bool>,
+) -> (model::Spacing, Option<bool>) {
+    if spacing.before.is_none() && spacing.after.is_none() && contextual.is_none() {
+        return (spacing, contextual);
+    }
+    let under = sheet.resolve_para(&ParaProps { style: Some(parent.into()), ..Default::default() });
+    spacing.before.get_or_insert(under.space_before);
+    spacing.after.get_or_insert(under.space_after);
+    (spacing, contextual.or(under.contextual_spacing.then_some(true)))
+}
+
 impl Writer {
-    /// The spacing `p` states itself, and whether it leaves out the space between paragraphs of
-    /// its style. LibreOffice takes a paragraph's `fo:margin-top`, `fo:margin-bottom` and
-    /// `style:contextual-spacing` as one: when only some are there, the others are none, whatever
-    /// the paragraph's style says (observed). So a paragraph with one of them has all of them,
-    /// those it doesn't set itself as its style does.
-    pub(super) fn margins(&self, p: &Para) -> (model::Spacing, Option<bool>) {
-        let mut spacing = p.spacing;
-        let contextual = p.extra.as_ref().and_then(|x| x.contextual_spacing);
-        if spacing.before.is_none() && spacing.after.is_none() && contextual.is_none() {
-            return (spacing, contextual);
-        }
+    /// The [`margins`] of a paragraph.
+    pub(super) fn para_margins(&self, p: &Para) -> (model::Spacing, Option<bool>) {
         let named = p.extra.as_ref().and_then(|x| x.style.clone());
         let style = named.unwrap_or_else(|| match (p.kind, self.note_parent) {
             (Kind::Normal, Some(note)) => format!("{note}Text"),
@@ -25,9 +37,6 @@ impl Writer {
             (Kind::Code, _) => model::CODE_STYLE.into(),
             (Kind::Normal | Kind::Rule, _) => "Normal".into(),
         });
-        let under = self.sheet.resolve_para(&ParaProps { style: Some(style), ..Default::default() });
-        spacing.before.get_or_insert(under.space_before);
-        spacing.after.get_or_insert(under.space_after);
-        (spacing, contextual.or(under.contextual_spacing.then_some(true)))
+        margins(&self.sheet, &style, p.spacing, p.extra.as_ref().and_then(|x| x.contextual_spacing))
     }
 }

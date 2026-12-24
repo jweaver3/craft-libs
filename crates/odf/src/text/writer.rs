@@ -15,6 +15,7 @@ use drawing::Place;
 pub(super) use drawing::WATERMARK_NAME;
 use indexes::index_at;
 pub(super) use indexes::{IndexKind, index_instr};
+pub(super) use margins::margins;
 use notes::annotation_name;
 pub(super) use props::{
     align_attr, border_attrs, generated_style, generating_style, is_script, lang_attrs, odf_border, odf_name, props_text, script_attrs,
@@ -336,7 +337,7 @@ pub(super) struct Writer {
     pub(super) forms_allowed: bool,
     /// The theme's accent colours, which charts' series are drawn in.
     pub(super) accents: Vec<craft_wordmodel::Rgb>,
-    /// The document's styles, for what a paragraph's style gives it (see `margins`).
+    /// The document's styles, for what a paragraph's style gives it (see `margins::margins`).
     pub(super) sheet: std::sync::Arc<craft_wordmodel::styles::StyleSheet>,
     /// `text:changed-region` elements written so far.
     pub(super) regions: Vec<String>,
@@ -416,7 +417,7 @@ impl Writer {
         if p.keep_next {
             props.push_str(" fo:keep-with-next=\"always\"");
         }
-        let (spacing, contextual) = self.margins(p);
+        let (spacing, contextual) = self.para_margins(p);
         props.push_str(&spacing_props(&spacing));
         // Child elements of the paragraph properties: tab stops (§17.8), a drop cap (§17.9).
         let mut children = String::new();

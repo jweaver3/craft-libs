@@ -145,7 +145,7 @@ fn custom_styles(doc: &Document, named: &std::collections::BTreeSet<String>, on_
             todo.push(b.to_string());
         }
         let pp = &st.para;
-        let mut attrs = spacing_props(&model::Spacing {
+        let spacing = model::Spacing {
             before: pp.space_before,
             after: pp.space_after,
             line: pp.line_spacing,
@@ -153,12 +153,15 @@ fn custom_styles(doc: &Document, named: &std::collections::BTreeSet<String>, on_
             right: pp.indent_right,
             first: pp.indent_first,
             ..Default::default()
-        });
+        };
+        let parent = st.based_on.as_deref().unwrap_or("Normal");
+        let (spacing, contextual) = super::writer::margins(&doc.styles, parent, spacing, pp.contextual_spacing);
+        let mut attrs = spacing_props(&spacing);
         attrs.push_str(align_attr(pp.align));
         if pp.keep_next == Some(true) {
             attrs.push_str(" fo:keep-with-next=\"always\"");
         }
-        if let Some(c) = pp.contextual_spacing {
+        if let Some(c) = contextual {
             attrs.push_str(&format!(" style:contextual-spacing=\"{c}\""));
         }
         if pp.bidi == Some(true) {

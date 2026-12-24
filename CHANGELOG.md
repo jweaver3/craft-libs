@@ -6,7 +6,7 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ### craft-odf: a paragraph with one changed margin keeps its style's others
 
-- In ODT files, a paragraph that sets only its space before or only its space after now shows the other one too in LibreOffice. LibreOffice showed no space there, whatever the paragraph's style said.
+- In ODT files, a paragraph or a style that sets only its space before or only its space after now shows the other one too in LibreOffice. LibreOffice used the document's default there, whatever the paragraph's style or the parent style said.
 
 ### craft-pathops: a point inside a thin curved wall
 
