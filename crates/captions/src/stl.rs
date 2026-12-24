@@ -9,7 +9,8 @@
 //!
 //! - **Frame rates:** `STL25.01` is 25 fps; `STL30.01` is read and written as 29.97 fps with
 //!   non-drop-frame timecode labels (how it is used in practice). Timecodes are made relative to
-//!   the start-of-programme timecode (TCP).
+//!   the start-of-programme timecode (TCP), unless they all come before it: they are then taken
+//!   as relative already.
 //! - **Text:** character code table `00` (Latin, ISO/IEC 6937): ASCII, the 0xA0–0xFF specials and
 //!   accented letters as a non-spacing diacritic (0xC1–0xCF) followed by the base letter. Other
 //!   tables are read as Latin. Characters with no 6937 code are written as `?`.
@@ -327,6 +328,10 @@ pub fn parse(bytes: &[u8]) -> Result<Document> {
     } else {
         0
     };
+    // A file whose cues all come before the programme starts counts them from that start already.
+    let shown = |blk: &&[u8; TTI]| blk[3] != 0xfe && blk[15] == 0;
+    let absolute = bytes[GSI..].as_chunks::<TTI>().0.iter().filter(shown).any(|blk| tc_frames(&blk[5..9], rate).is_some_and(|t| t >= start));
+    let start = if absolute { start } else { 0 };
     let mut doc = Document::default();
     let mut cur: Option<Pending> = None;
     let finish = |c: Option<Pending>, doc: &mut Document| {
@@ -627,5 +632,25 @@ mod tests {
         b[GSI + 9] = 10;
         let back = parse(&b).unwrap();
         assert_eq!(back.cues[0].start, FrameRate::FPS_25.tick_of(250));
+    }
+
+    #[test]
+    fn cues_counted_from_the_programme_start_keep_their_times() {
+        let cue = |from: i64, text: &str| Cue {
+            start: FrameRate::FPS_25.tick_of(from),
+            end: FrameRate::FPS_25.tick_of(from + 50),
+            text: text.into(),
+            ..Default::default()
+        };
+        let doc = Document { cues: vec![cue(250, "A"), cue(500, "B")], ..Default::default() };
+        let mut b = write(&doc, None, "test");
+        // The programme starts at 10:00:00:00, but the cues say 00:00:10:00 and 00:00:20:00.
+        b[256..264].copy_from_slice(b"10000000");
+        assert_eq!(parse(&b).unwrap().cues, doc.cues);
+        // With one cue inside the programme they are absolute, and the one before it is cut.
+        b[GSI + TTI + 5] = 10;
+        b[GSI + TTI + 9] = 10;
+        let starts: Vec<Tick> = parse(&b).unwrap().cues.iter().map(|c| c.start).collect();
+        assert_eq!(starts, [Tick::default(), doc.cues[1].start]);
     }
 }
