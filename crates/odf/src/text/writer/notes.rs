@@ -1,7 +1,7 @@
 //! Notes and comments written (ODF 1.3 §6.3, §14.1): their citations, authors, dates, replies and
 //! content, the paragraph being written put aside meanwhile.
 
-use super::{FBlock, Fmt, Writer, model, x};
+use super::{FBlock, Fmt, Inline, Writer, model, x};
 
 /// The `office:name` of comment `id` written by a writer with names prefixed `prefix`.
 pub(in crate::text) fn annotation_name(prefix: &str, id: u32) -> String {
@@ -68,7 +68,8 @@ impl Writer {
         let (class, parent) = if endnote { ("endnote", "Endnote") } else { ("footnote", "Footnote") };
         let saved = (std::mem::take(&mut self.cur_style), std::mem::take(&mut self.chain), self.part, self.note_parent.replace(parent));
         let mut body = String::new();
-        self.blocks(blocks, &mut body, 1);
+        let spaced = self.note_space.then(|| after_number(blocks, custom)).flatten();
+        self.blocks(spaced.as_deref().unwrap_or(blocks), &mut body, 1);
         self.close_ins(&mut body);
         (self.cur_style, self.chain, self.part, self.note_parent) = saved;
         if body.is_empty() {
@@ -93,4 +94,20 @@ impl Writer {
             self.open_ins(&m, out);
         }
     }
+}
+
+/// A note's `blocks` with the space Word has between a note's number (or its mark `custom`) and its
+/// text, which a flow leaves out; `None` where the text starts with a tab, or after its mark with
+/// a space, of its own.
+fn after_number(blocks: &[FBlock], custom: &str) -> Option<Vec<FBlock>> {
+    let Some(FBlock::Para(p)) = blocks.first().filter(|b| matches!(b, FBlock::Para(p) if p.list.is_none() && !p.is_empty())) else { return None };
+    let own = |t: &str| t.starts_with('\t') || (!custom.is_empty() && t.starts_with(' '));
+    if matches!(p.inlines.first(), Some(Inline::Text(t, _)) if own(t)) {
+        return None;
+    }
+    let mut blocks = blocks.to_vec();
+    if let Some(FBlock::Para(p)) = blocks.first_mut() {
+        p.inlines.insert(0, Inline::Text(" ".into(), Fmt::default()));
+    }
+    Some(blocks)
 }

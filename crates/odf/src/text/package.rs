@@ -1135,6 +1135,8 @@ fn export_as(doc: &Document, mime: &str) -> Result<Vec<u8>, String> {
         let o = doc.note_options(&doc.last_section, endnote);
         (o.num_fmt, o.num_start)
     }));
+    let settings = settings_xml(doc);
+    w.note_space = settings.contains("config:name=\"NoGapAfterNoteNumber\" config:type=\"boolean\">true<");
     w.kept_defs = std::sync::Arc::new(kept.map(|k| k.defs.clone()).unwrap_or_default());
     w.reserved = std::sync::Arc::new(kept.map(|k| k.files.keys().cloned().collect()).unwrap_or_default());
     let ours = |id: &str| super::writer::odf_name(id);
@@ -1363,12 +1365,9 @@ fn export_as(doc: &Document, mime: &str) -> Result<Vec<u8>, String> {
     let content = super::xml::remap_orders(content.as_bytes(), |raw| orders.file_order(raw))?;
     let styles = super::xml::remap_orders(styles.as_bytes(), |raw| orders.file_order(raw))?;
     // The manifest lists every file already: the writer adds the files only.
-    for (name, data) in [
-        ("content.xml", content.as_ref()),
-        ("styles.xml", styles.as_ref()),
-        ("meta.xml", meta.as_bytes()),
-        ("settings.xml", settings_xml(doc).as_bytes()),
-    ] {
+    for (name, data) in
+        [("content.xml", content.as_ref()), ("styles.xml", styles.as_ref()), ("meta.xml", meta.as_bytes()), ("settings.xml", settings.as_bytes())]
+    {
         z.file(name, "", data);
     }
     for (dir, xml, _) in &w.objects {

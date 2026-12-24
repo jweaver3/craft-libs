@@ -230,6 +230,9 @@ pub(super) struct Writer {
     notes: usize,
     footnotes: u32,
     endnotes: u32,
+    /// A note's text starts with a space: the document's settings have no gap after its number
+    /// (`NoGapAfterNoteNumber`, a Word document's), as Word's notes have the space in their text.
+    pub(super) note_space: bool,
     /// The footnotes' and endnotes' number format and first number (see `writer::notes`); unset,
     /// LibreOffice's defaults.
     pub(super) note_numbers: Option<[(craft_wordmodel::section::NumFormat, u32); 2]>,
