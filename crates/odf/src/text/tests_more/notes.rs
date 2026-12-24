@@ -126,6 +126,32 @@ fn a_note_inside_a_table_cell_is_kept() {
     assert_eq!(ends[0].blocks[0].as_para().unwrap().text.replace(OBJ, "").trim(), "cell note");
 }
 
+/// The number a note's text starts with looks as in the document, raised by default; LibreOffice
+/// shows it full size when no style says so.
+#[test]
+fn a_notes_number_keeps_its_look_beside_the_notes_text() {
+    let mut d = import(&body(NOTES)).unwrap();
+    let mark = |d: &mut Document, props: CharProps| {
+        let part = d.parts.values_mut().find(|p| p.kind == PartKind::Endnote).unwrap();
+        let Block::Para(p) = std::sync::Arc::make_mut(&mut part.blocks[0]) else { panic!("a paragraph") };
+        p.runs[0].props = props;
+    };
+    mark(&mut d, CharProps { bold: Some(true), ..Default::default() });
+    let styles = crate::text::tests::styles_of(&crate::text::tests::export_model(&d).unwrap());
+    let number = |class: &str| {
+        let config = styles.split("<text:notes-configuration ").skip(1).find(|c| c.contains(&format!("\"{class}\""))).unwrap();
+        let name = config.split("/>").next()?.split("text:citation-style-name=\"").nth(1)?.split('"').next()?;
+        styles.split(&format!("<style:style style:name=\"{name}\"")).nth(1)?.split("</style:style>").next()
+    };
+    assert!(number("footnote").unwrap().contains("style:text-position=\"super"), "{styles}");
+    let endnote = number("endnote").unwrap();
+    assert!(endnote.contains("fo:font-weight=\"bold\"") && !endnote.contains("super"), "{endnote}");
+    // An ordinary number needs no style.
+    mark(&mut d, CharProps::default());
+    let styles = crate::text::tests::styles_of(&crate::text::tests::export_model(&d).unwrap());
+    assert_eq!(styles.matches("text:citation-style-name").count(), 1);
+}
+
 #[test]
 fn citations_number_footnotes_and_endnotes_apart() {
     let d = import(&body(NOTES)).unwrap();
