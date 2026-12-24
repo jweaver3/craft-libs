@@ -4,9 +4,9 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
-### craft-odf: a narrow table keeps its width in ODT
+### craft-odf: a table keeps its width in ODT
 
-- A table that is as wide as its columns and names no alignment, as most Word tables, is saved with that width. It was stretched to fill the page.
+- A table that is as wide as its columns and names no alignment, as most Word tables, is saved with that width. It was stretched to fill the page, or squeezed between the margins when it was wider than the text.
 
 ### craft-pathops: a point inside a thin curved wall
 

@@ -301,6 +301,7 @@ struct PageParts {
 /// empty element, so the page shows nothing there rather than the default one.
 fn page_parts(doc: &Document, sec: &SectionProps, w: &mut Writer) -> PageParts {
     let mut out = PageParts::default();
+    w.table_room = sec.text_width();
     let even = doc.settings.even_odd_headers;
     // A watermark is a shape in every header (one written for it alone when there is none).
     let wm = doc.settings.watermark.as_ref().filter(|w| !w.text.trim().is_empty());
@@ -1131,7 +1132,6 @@ fn export_as(doc: &Document, mime: &str) -> Result<Vec<u8>, String> {
     let kept = doc.kept.of("odt");
     let mut w = if kept.is_some() { Writer::with_prefix(KEPT_PREFIX) } else { Writer::default() };
     w.stacking = super::frames::stacking(doc)?;
-    w.table_room = doc.sections().iter().map(|(_, s)| s.text_width()).fold(f32::MAX, f32::min);
     w.note_numbers = Some([false, true].map(|endnote| {
         let o = doc.note_options(&doc.last_section, endnote);
         (o.num_fmt, o.num_start)
@@ -1203,6 +1203,7 @@ fn export_as(doc: &Document, mime: &str) -> Result<Vec<u8>, String> {
             ));
             body.push_str(&format!("<text:section text:style-name=\"Sect{n}\" text:name=\"Section{n}\">"));
         }
+        w.table_room = sec.text_width();
         w.blocks(flow.blocks.get(range.clone()).unwrap_or(&[]), &mut body, 0);
         // A kept section doesn't cross a page or column section's edge.
         w.close_sections(&mut body);
@@ -1268,7 +1269,6 @@ fn export_as(doc: &Document, mime: &str) -> Result<Vec<u8>, String> {
     hw.reserved = std::sync::Arc::clone(&w.reserved);
     hw.read_names = std::sync::Arc::clone(&w.read_names);
     hw.stacking = w.stacking;
-    hw.table_room = w.table_room;
     hw.accents = accents;
     hw.variables.clone_from(&w.variables);
     let parts: Vec<PageParts> = pages.iter().map(|(_, sec)| page_parts(doc, sec, &mut hw)).collect();

@@ -249,9 +249,10 @@ pub(super) struct Writer {
     list_xml: HashMap<u32, String>,
     /// Table styles: (name, column widths).
     tables: Vec<Vec<f32>>,
-    /// Each table's alignment, relative width (percent) and whether it is narrower than its room.
+    /// Each table's alignment, relative width (percent) and whether it has a width of its own, not
+    /// its room's.
     table_looks: Vec<(Option<Align>, Option<f32>, bool)>,
-    /// The width a table written now can fill, points: the narrowest section's text, or its cell.
+    /// The width a table written now can fill, points: its section's text, or its cell.
     /// 0 when not known.
     pub(super) table_room: f32,
     /// Each table's whether it starts a page (its first paragraph does).
@@ -1207,11 +1208,11 @@ impl Writer {
                 }
                 None => (String::new(), String::new()),
             };
-            // Aligned, or narrower than the text: as wide as its columns, with its relative width.
-            let (align, pct, narrow) = self.table_looks.get(i).copied().unwrap_or_default();
+            // Aligned, or not as wide as the text: as wide as its columns, with its relative width.
+            let (align, pct, own) = self.table_looks.get(i).copied().unwrap_or_default();
             let brk = if self.table_breaks.get(i).copied().unwrap_or(false) { " fo:break-before=\"page\"" } else { "" };
             let rtl = self.table_dirs.get(i).copied().unwrap_or(false);
-            let align = tables::odf_align(align, narrow || pct.is_some(), rtl);
+            let align = tables::odf_align(align, own || pct.is_some(), rtl);
             let rel = pct.map(|p| format!(" style:rel-width=\"{}%\"", (p * 100.0).round() / 100.0)).unwrap_or_default();
             let space: String = ["fo:margin-top", "fo:margin-bottom"]
                 .iter()

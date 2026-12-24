@@ -167,9 +167,14 @@ impl Writer {
         } else {
             vec![468.0 / cols as f32; cols]
         };
-        // One that says nothing of its width but its columns' is as wide as they are.
-        let narrow = widths == t.widths && widths.iter().sum::<f32>() + 1.0 < self.table_room;
-        let look = |x: &model::TableExtra| (x.align, x.width_pct.filter(|p| *p < 100.0), narrow && x.width_pct.is_none());
+        // One that says nothing of its width but its columns' is as wide as they are. (Wider than
+        // the text only when it says so: Word fits one whose columns fit their content.)
+        let total: f32 = widths.iter().sum();
+        let own = |x: &model::TableExtra| {
+            let wide = depth == 0 && total > self.table_room + 1.0 && (x.fixed || x.width.is_some());
+            widths == t.widths && x.width_pct.is_none() && (wide || total + 1.0 < self.table_room)
+        };
+        let look = |x: &model::TableExtra| (x.align, x.width_pct.filter(|p| *p < 100.0), own(x));
         self.table_looks.push(t.extra.as_deref().map(look).unwrap_or_default());
         self.tables.push(widths);
         // Its first paragraph starting a page: the table does (§20.191).
