@@ -17,7 +17,7 @@ pub struct Footage {
     /// The height in pixels (`u32` at byte 34 of `sspc`).
     pub height: u32,
     /// The display name stored in `opti` (the item's own `Utf8` name is empty for footage): at byte
-    /// 26 for a solid and at byte 58 for a file.
+    /// 26 for a solid, at byte 10 for a placeholder and at byte 58 for a file.
     pub name: Option<String>,
     /// True for a solid (tag `Soli` at the start of `opti`).
     pub is_solid: bool,
@@ -389,6 +389,14 @@ impl<'f, 'a> Item<'f, 'a> {
         let sspc = pin.child(b"sspc")?.bytes()?;
         let opti = pin.child(b"opti")?.bytes()?;
         let is_solid = opti.get(..4) == Some(&b"Soli"[..]);
+        // After the tag, a version and the record's size comes what the tag stands for. A placeholder
+        // (no tag, no file type) has its name there; a solid has its colour before the name.
+        let file_type = cstr(sspc, 22, 4)?;
+        let name_at = match opti.get(..4) {
+            Some(b"Soli") => 26,
+            Some([0, 0, 0, 0]) if file_type.is_empty() => 10,
+            _ => 58,
+        };
         // `sequence_info` uses the same alias choice. A partial `Als2` must not pick up a
         // different file's path or folder flag from `Alas`.
         let (path, is_sequence) = if let Some(als2) = pin.child_list(b"Als2") {
@@ -400,10 +408,10 @@ impl<'f, 'a> Item<'f, 'a> {
         };
         let solid_argb = if is_solid { Some([be_f32(opti, 10)?, be_f32(opti, 14)?, be_f32(opti, 18)?, be_f32(opti, 22)?]) } else { None };
         Some(Footage {
-            file_type: cstr(sspc, 22, 4)?,
+            file_type,
             width: be_u32(sspc, 30)?,
             height: be_u32(sspc, 34)?,
-            name: cstr(opti, if is_solid { 26 } else { 58 }, 256).filter(|n| !n.is_empty()),
+            name: cstr(opti, name_at, 256).filter(|n| !n.is_empty()),
             is_solid,
             solid_argb,
             path,
