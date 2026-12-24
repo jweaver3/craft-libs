@@ -318,6 +318,7 @@ fn para_extra(doc: &Document, p: &craft_wordmodel::props::ParaProps) -> Option<B
         }
         tabs
     });
+    let of_style = doc.styles.resolve_para(&craft_wordmodel::props::ParaProps { style: p.style.clone(), ..Default::default() });
     let style = p.style.clone().filter(|id| is_custom_style(doc, id));
     // Its own, else its custom style's: the kind doesn't say (it stops at Heading 6, and is the
     // heading style's where the style is based on one).
@@ -329,6 +330,8 @@ fn para_extra(doc: &Document, p: &craft_wordmodel::props::ParaProps) -> Option<B
         shading_auto: shading.shading_auto,
         style,
         contextual_spacing: p.contextual_spacing,
+        // Off where its style keeps it with the next one; on is [`Para::keep_next`].
+        keep_next: p.keep_next.filter(|k| !*k && of_style.keep_next),
         bidi: p.bidi.filter(|b| *b),
         drop_cap: p.drop_cap.filter(|l| *l > 1),
         drop_cap_distance: p.drop_cap_distance.filter(|_| p.drop_cap.is_some_and(|l| l > 1)),

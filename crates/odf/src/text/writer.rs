@@ -412,6 +412,8 @@ impl Writer {
 
         if p.keep_next {
             props.push_str(" fo:keep-with-next=\"always\"");
+        } else if p.extra.as_ref().and_then(|x| x.keep_next) == Some(false) {
+            props.push_str(" fo:keep-with-next=\"auto\"");
         }
         props.push_str(&spacing_props(&p.spacing));
         // Child elements of the paragraph properties: tab stops (§17.8), a drop cap (§17.9).

@@ -919,6 +919,33 @@ fn keep_with_next_survives_import_and_export() {
     assert_eq!(flags(&again), [Some(true), None, None]);
 }
 
+/// A table whose cells' style keeps its paragraphs with the next moved to the next page as one
+/// when the cells' own "not kept" was lost.
+#[test]
+fn a_paragraph_not_kept_with_the_next_over_its_style_stays_so() {
+    let mut d = Document::from_text("As its style\nNot kept\nA heading\nNo style");
+    let sheet = std::sync::Arc::make_mut(&mut d.styles);
+    let keeps = craft_wordmodel::props::ParaProps { keep_next: Some(true), ..Default::default() };
+    sheet.styles.push(craft_wordmodel::styles::Style {
+        id: "Kept".into(),
+        name: "Kept".into(),
+        kind: craft_wordmodel::styles::StyleKind::Paragraph,
+        based_on: Some("Normal".into()),
+        para: keeps,
+        ..Default::default()
+    });
+    for (i, (style, keep)) in [("Kept", None), ("Kept", Some(false)), ("Heading1", Some(false)), ("Normal", Some(false))].into_iter().enumerate() {
+        let craft_wordmodel::Block::Para(p) = std::sync::Arc::make_mut(&mut d.body[i]) else { panic!("a paragraph") };
+        p.props = craft_wordmodel::props::ParaProps { style: Some(style.into()), keep_next: keep, ..Default::default() };
+    }
+    let file = export_model(&d).unwrap();
+    // Said only where the style says otherwise.
+    assert_eq!(content_of(&file).matches("fo:keep-with-next=\"auto\"").count(), 2);
+    let back = import(&file).unwrap();
+    let kept: Vec<bool> = back.body.iter().map(|b| back.styles.resolve_para(&b.as_para().unwrap().props).keep_next).collect();
+    assert_eq!(kept, [true, false, false, false]);
+}
+
 // --- Tracked changes (ODF 1.3 Part 3 §5.5) -------------------------------------------------
 
 const NS_TC: &str = r#"xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" xmlns:dc="http://purl.org/dc/elements/1.1/""#;
