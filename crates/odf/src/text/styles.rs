@@ -476,6 +476,8 @@ pub(super) struct ParaLook {
     /// paragraph is in, by its ODF name; the formatting above is then only what the automatic
     /// styles over it add.
     pub(super) named: Option<String>,
+    /// A common style that isn't based on Standard, which has a look of its own.
+    pub(super) apart: bool,
     /// The paragraph's left indent over its whole style chain, points: where tab stops are
     /// measured from when they are measured from the indent.
     pub(super) tab_origin: f32,
@@ -1661,6 +1663,36 @@ impl Styles {
         self.chain(name).iter().find_map(|(_, s)| s.cell_direction).unwrap_or_default()
     }
 
+    /// What Standard says of text and alignment besides the document's defaults (its font, size,
+    /// colour and languages, read by the methods above): the look of the document's Normal style.
+    pub(super) fn standard_look(&self) -> (craft_wordmodel::props::CharProps, Option<Align>) {
+        let mut fmt = Fmt::default();
+        let mut align = None;
+        for (_, s) in self.chain("Standard").iter().rev().filter(|(_, s)| !s.auto) {
+            s.fmt.apply(&mut fmt);
+            align = s.align.or(align);
+        }
+        let chr = craft_wordmodel::props::CharProps {
+            font: None,
+            font_ea: None,
+            font_cs: None,
+            size: None,
+            size_cs: None,
+            color: None,
+            kern: None,
+            lang: None,
+            lang_ea: None,
+            lang_bidi: None,
+            ..craft_flow::char_props(&fmt)
+        };
+        (chr, align)
+    }
+
+    /// Whether Standard has a look that a style not based on it must be kept from taking.
+    fn standard_has_look(&self) -> bool {
+        self.standard_look() != Default::default()
+    }
+
     /// Paragraph kind, alignment, page break, rule, keep-with-next and base formatting. The text formatting of
     /// every style in the chain applies (automatic and common, ODF 1.3 §16.2 inheritance), except
     /// the style that gives the paragraph its kind and that style's ancestors: their formatting
@@ -1686,7 +1718,9 @@ impl Styles {
         found
             .into_iter()
             .map(|(kind, _, name)| {
-                let chain: Vec<_> = self.chain(name).into_iter().filter(|(n, _)| *n != "Standard").collect();
+                let chain = self.chain(name);
+                let apart = self.standard_has_look() && !chain.iter().any(|(n, _)| *n == "Standard");
+                let chain: Vec<_> = chain.into_iter().filter(|(n, _)| *n != "Standard").collect();
                 let mut fmt = Fmt::default();
                 let mut spacing = Spacing::default();
                 for (_, s) in chain.iter().rev() {
@@ -1706,6 +1740,7 @@ impl Styles {
                 (
                     kind,
                     ParaLook {
+                        apart,
                         kind,
                         align,
                         keep_next,
@@ -1797,6 +1832,7 @@ impl Styles {
             }
         }
         let look = ParaLook {
+            apart: s.parent.is_none() && self.standard_has_look(),
             align: s.align,
             keep_next: s.keep_next == Some(true),
             fmt,
@@ -1905,6 +1941,7 @@ impl Styles {
             shading: shading.flatten(),
             shading_auto: shading == Some(None),
             named,
+            apart: false,
             contextual,
             rtl,
             tab_origin,

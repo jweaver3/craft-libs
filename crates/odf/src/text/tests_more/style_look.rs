@@ -86,6 +86,31 @@ fn relative_size_uses_a_common_parent_in_the_same_family() {
 }
 
 #[test]
+fn text_looks_as_the_default_paragraph_style_says() {
+    // LibreOffice's Default Paragraph Style (Standard) changed to bold and centered, a style
+    // based on it, one that isn't, and a paragraph with text that isn't bold.
+    let styles = format!(
+        r#"<office:document-styles {NS_T}><office:styles><style:style style:name="Standard" style:family="paragraph"><style:paragraph-properties fo:text-align="center"/><style:text-properties fo:font-weight="bold" fo:letter-spacing="2pt"/></style:style><style:style style:name="Based" style:family="paragraph" style:parent-style-name="Standard"/><style:style style:name="Apart" style:family="paragraph"/></office:styles></office:document-styles>"#
+    );
+    let content = format!(
+        r#"<office:document-content {NS_T}><office:automatic-styles><style:style style:name="T1" style:family="text"><style:text-properties fo:font-weight="normal"/></style:style></office:automatic-styles><office:body><office:text><text:p text:style-name="Standard">plain</text:p><text:p text:style-name="Based">based</text:p><text:p text:style-name="Apart">apart</text:p><text:p text:style-name="Standard"><text:span text:style-name="T1">light</text:span></text:p></office:text></office:body></office:document-content>"#
+    );
+    let d = import(&package(&content, Some(&styles))).unwrap();
+    let shown = |i: usize| {
+        let p = d.body[i].as_para().unwrap();
+        let c = d.styles.resolve_char(p.props.style.as_deref(), &p.runs[0].props);
+        (c.bold, c.spacing > 0.0, d.styles.resolve_para(&p.props).align)
+    };
+    use craft_wordmodel::Align::{Center, Left};
+    assert_eq!(shown(0), (true, true, Center));
+    assert_eq!(shown(1), (true, true, Center), "a style takes it from the one it is based on");
+    assert_eq!(shown(2), (false, false, Left), "and one based on nothing doesn't");
+    assert_eq!(shown(3), (false, true, Center));
+    // It is the style's look, not formatting of the text.
+    assert!(d.body[0].as_para().unwrap().runs.iter().all(|r| r.props.bold.is_none()));
+}
+
+#[test]
 fn heading_styles_round_trip() {
     // A new document's headings (WordCraft's look) keep it through an ODT save.
     let mut d = Document::new();
