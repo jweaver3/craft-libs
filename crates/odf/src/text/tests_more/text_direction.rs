@@ -93,6 +93,35 @@ fn turned_text_boxes_open_and_save_turned() {
 }
 
 #[test]
+fn text_in_the_middle_or_at_the_bottom_of_a_shape_stays_there() {
+    use craft_wordmodel::props::VAlign;
+    let style = |attrs: &str, n: &str, a: &str| {
+        format!(r#"<style:style style:name="{n}" style:family="graphic"{attrs}><style:graphic-properties {a}/></style:style>"#)
+    };
+    let styles = [
+        style("", "middle", r#"draw:textarea-vertical-align="middle""#),
+        style("", "bottom", r#"draw:textarea-vertical-align="bottom""#),
+        style("", "unsaid", ""),
+        style(r#" style:parent-style-name="middle""#, "inherited", ""),
+    ]
+    .concat();
+    let size = r#"text:anchor-type="as-char" svg:width="1in" svg:height="2in""#;
+    let frame = |s: &str| format!(r#"<draw:frame draw:style-name="{s}" {size}><draw:text-box><text:p>{s}</text:p></draw:text-box></draw:frame>"#);
+    let rect = |s: &str| format!(r#"<draw:rect draw:style-name="{s}" {size}><text:p>{s}</text:p></draw:rect>"#);
+    let names = ["middle", "bottom", "unsaid", "inherited"];
+    let d = open(&styles, &format!("<text:p>{}{}</text:p>", names.map(frame).concat(), names.map(rect).concat()));
+    let anchors = |d: &Document| -> Vec<VAlign> {
+        let shapes = d.body.iter().filter_map(|b| b.as_para()).flat_map(|p| p.objects.iter());
+        shapes.filter_map(|o| if let InlineObject::Shape { story, .. } = o { *story } else { None }).map(|id| d.parts[&id].body.anchor).collect()
+    };
+    let want = [VAlign::Center, VAlign::Bottom, VAlign::Top, VAlign::Center].repeat(2);
+    assert_eq!(anchors(&d), want);
+    for saved in [export(&d).unwrap(), export_model(&d).unwrap()] {
+        assert_eq!(anchors(&import(&saved).unwrap()), want);
+    }
+}
+
+#[test]
 fn unknown_writing_modes_run_across() {
     let styles =
         r#"<style:style style:name="X" style:family="table-cell"><style:table-cell-properties style:writing-mode="sideways-??"/></style:style>"#;
