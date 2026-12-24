@@ -37,6 +37,9 @@ fn an_encrypted_package_opens_with_its_password_only() {
     ] {
         assert!(manifest.contains(want), "{want} in {manifest}");
     }
+    // Without the password it is refused, not opened as an empty document.
+    let refused = import(&enc).unwrap_err();
+    assert!(refused.contains("password"), "{refused}");
     assert_eq!(decrypt(&enc, "wrong"), Err(CryptError::WrongPassword));
     let opened = import(&decrypt(&enc, "pässword").unwrap()).unwrap();
     assert_eq!(text(&opened), "Top secret words.");
