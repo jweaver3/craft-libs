@@ -434,8 +434,12 @@ fn read_cube(text: &str, mode: CubeMode) -> Result<CubeRows, LutError> {
 }
 
 /// Adobe / Resolve `.cube`. 1D LUTs (`LUT_1D_SIZE`) are expanded to a 33³ table.
+/// A 1D shaper ahead of a 3D table is resampled together with it into one table.
 pub fn parse_cube(text: &str) -> Result<LutFile, LutError> {
     let p = read_cube(text, CubeMode::Baked)?;
+    if p.size1 >= 2 && p.size3 >= 2 && p.rows.len() != p.size3.pow(3) {
+        return bake_tables(&parse_cube_tables(text)?);
+    }
     let (title, size3, size1, dmin, dmax) = (p.title.unwrap_or_default(), p.size3, p.size1, p.min, p.max);
     let rows: Vec<f32> = p.rows.into_iter().flatten().collect();
     let domain_ok = (0..3).all(|k| dmin[k] < dmax[k] && dmin[k].is_finite() && dmax[k].is_finite());
@@ -504,6 +508,75 @@ pub fn parse_cube(text: &str) -> Result<LutFile, LutError> {
         return l.check();
     }
     err("no LUT_3D_SIZE in .cube file")
+}
+
+/// One table for a `.cube` file that puts a 1D shaper ahead of its 3D table, as log camera looks
+/// do. An input reads the shaper over its own range, and the result reads the 3D table over its
+/// range (0..1 unless `LUT_3D_INPUT_RANGE` says otherwise), both linearly and saturating outside.
+///
+/// The two are resampled together on the coarsest grid that keeps the look, and a file no grid up to
+/// [`MAX_SIZE`] can hold is refused.
+fn bake_tables(t: &CubeTables) -> Result<LutFile, LutError> {
+    let (shaper, cube) = t.rows.split_at_checked(t.size_1d).ok_or_else(|| LutError("the 1D table is cut off".into()))?;
+    let cube = LutFile {
+        title: t.title.clone().unwrap_or_default(),
+        size: t.size_3d,
+        data: cube.iter().flatten().copied().collect(),
+        domain_min: [0.0; 3],
+        domain_max: [1.0; 3],
+    }
+    .check()?;
+    let (lo, hi) = t.input_range_1d.map_or((t.domain_min, t.domain_max), |[lo, hi]| ([lo; 3], [hi; 3]));
+    let [cube_lo, cube_hi] = t.input_range_3d.unwrap_or([0.0, 1.0]);
+    let last = shaper.len().saturating_sub(1);
+    let shaped = |ch: usize, v: f32| {
+        let x = ((v - lo[ch]) / (hi[ch] - lo[ch])).clamp(0.0, 1.0) * last as f32;
+        let i = (x as usize).min(last.saturating_sub(1));
+        let at = |i: usize| shaper.get(i).map_or(0.0, |row| row[ch]);
+        let y = at(i) + (at(i + 1) - at(i)) * (x - i as f32);
+        (y - cube_lo) / (cube_hi - cube_lo)
+    };
+    let look = |c: [f32; 3]| sample(&cube, [shaped(0, c[0]), shaped(1, c[1]), shaped(2, c[2])]);
+
+    // Two RGB8 levels may be lost, as for a 1D table (#8913). Log curves bend hardest in a few
+    // near-black spots, so one probe in a hundred may lose up to 16. A table past 1 may lose more.
+    let level = cube.data.iter().fold(1.0f32, |a, v| a.max(v.abs())) / 255.0;
+    let holds = |baked: &LutFile| {
+        let (mut probes, mut off) = (0usize, 0usize);
+        for c in bake_probes() {
+            let lost = sample(baked, c).iter().zip(look(c)).fold(0.0f32, |worst, (a, b)| worst.max((a - b).abs()));
+            if lost > 16.0 * level {
+                return false;
+            }
+            probes += 1;
+            off += usize::from(lost > 2.0 * level);
+        }
+        off * 100 <= probes
+    };
+    for size in [33, 65, MAX_SIZE] {
+        let m = (size - 1) as f32;
+        let mut data = Vec::with_capacity(size * size * size * 3);
+        for b in 0..size {
+            for g in 0..size {
+                for r in 0..size {
+                    data.extend(look([r as f32 / m, g as f32 / m, b as f32 / m]));
+                }
+            }
+        }
+        let baked = LutFile { size, data, ..cube.clone() }.check()?;
+        if holds(&baked) {
+            return Ok(baked);
+        }
+    }
+    err(format!("the 1D table in this .cube file bends more sharply than a {MAX_SIZE}-point grid can hold; export the look as a 3D LUT"))
+}
+
+/// Colours to compare a resampled table at: the grays, and each channel swept while the others are
+/// held at five levels.
+fn bake_probes() -> impl Iterator<Item = [f32; 3]> {
+    let sweep = || (0..=512u16).map(|k| f32::from(k) / 512.0);
+    let held = || (0..=4u8).map(|k| f32::from(k) / 4.0);
+    sweep().map(|v| [v; 3]).chain(held().flat_map(move |h| sweep().flat_map(move |v| [[v, h, h], [h, v, h], [h, h, v]])))
 }
 
 /// Lustre `.3dl`: an optional `3DMESH` magic and `Mesh <inBits> <outBits>` line, an optional
@@ -1315,6 +1388,38 @@ mod tests {
         assert_eq!(back.domain_min, [0.0, 0.0, 0.5]);
         assert_eq!(back.domain_max, [1.0; 3]);
         assert!(!write_cube(&LutFile::identity(2).unwrap()).contains("DOMAIN"));
+    }
+
+    /// A look as the two stages of a `.cube` file: a square-root shaper of `n` points over `range`,
+    /// then a 3³ table that swaps red and blue over 0..2.
+    fn shaped_cube(n: usize, range: [f32; 2]) -> String {
+        let mut s = format!("LUT_1D_SIZE {n}\nLUT_1D_INPUT_RANGE {} {}\nLUT_3D_SIZE 3\nLUT_3D_INPUT_RANGE 0 2\n", range[0], range[1]);
+        for k in 0..n {
+            let v = (k as f32 / (n - 1) as f32).sqrt();
+            s.push_str(&format!("{v} {v} {v}\n"));
+        }
+        for (r, g, b) in (0..27).map(|i| (i % 3, i / 3 % 3, i / 9)) {
+            s.push_str(&format!("{} {} {}\n", b as f32 / 2.0, g as f32 / 2.0, r as f32 / 2.0));
+        }
+        s
+    }
+
+    #[test]
+    fn a_cube_file_with_a_shaper_applies_both_tables() {
+        let l = parse("log.cube", shaped_cube(17, [0.0, 1.0]).as_bytes()).unwrap();
+        assert!(l.domain_is_default());
+        for c in [[0.0, 0.25, 1.0], [0.0625, 0.5625, 0.25], [1.0; 3]] {
+            // The 3D table spans 0..2, so what the shaper gives is halved.
+            let want = [c[2], c[1], c[0]].map(|v: f32| v.sqrt() / 2.0);
+            let got = sample(&l, c);
+            assert!(got.iter().zip(want).all(|(g, w)| (g - w).abs() < 2.0 / 255.0), "{c:?} gives {got:?}, not {want:?}");
+        }
+    }
+
+    #[test]
+    fn a_shaper_too_steep_for_a_table_is_refused() {
+        let e = parse_cube(&shaped_cube(17, [0.5, 0.505])).unwrap_err();
+        assert!(e.0.contains("1D table"), "{e}");
     }
 
     #[test]
