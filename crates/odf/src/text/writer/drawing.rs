@@ -62,7 +62,10 @@ pub(in crate::text) fn fill_attrs(
             };
             format!("{} draw:fill=\"solid\" draw:fill-color=\"{c}\"{opacity}", background(&c))
         }
-        None => format!("{} draw:fill=\"none\"", background("transparent")),
+        // LibreOffice paints a frame without a fill white over what is behind it, unless its
+        // background is transparent by this too.
+        None if frame => format!("{} style:background-transparency=\"100%\" draw:fill=\"none\"", background("transparent")),
+        None => " draw:fill=\"none\"".to_string(),
     }
 }
 
