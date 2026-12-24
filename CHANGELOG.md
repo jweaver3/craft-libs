@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-cms: open `.cube` LUTs that have a shaper curve ahead of the 3D table
+
+- `lutfile::parse` and `parse_cube` read files with both `LUT_1D_SIZE` and `LUT_3D_SIZE`, as camera log looks have, and return one table for the two. They were refused with a wrong row count. A file whose curve is too steep for one table is refused with that reason.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
