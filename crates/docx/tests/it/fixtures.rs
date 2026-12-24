@@ -688,6 +688,33 @@ fn a_table_without_a_grid_takes_its_columns_from_the_cells() {
     assert_eq!(t.grid, vec![1.3, 150.0]);
 }
 
+/// A `w:tblGrid` with fewer columns than the rows have: LibreOffice 3.5 wrote the first row's, one
+/// for a cell over two columns. Each further column was an inch, and the table that much too wide.
+#[test]
+fn a_grid_short_of_columns_is_made_anew_from_the_cells() {
+    let grid = |second_row: &str| {
+        let d = read_body(&format!(
+            r#"<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="6000"/></w:tblGrid>
+ <w:tr><w:tc><w:tcPr><w:tcW w:w="6000" w:type="dxa"/><w:gridSpan w:val="2"/></w:tcPr><w:p/></w:tc></w:tr>
+ <w:tr>{second_row}</w:tr>
+</w:tbl><w:p/>"#
+        ));
+        let Block::Table(t) = &*d.body[0] else { panic!() };
+        t.grid.clone()
+    };
+    let sized =
+        r#"<w:tc><w:tcPr><w:tcW w:w="4000" w:type="dxa"/></w:tcPr><w:p/></w:tc><w:tc><w:tcPr><w:tcW w:w="2000" w:type="dxa"/></w:tcPr><w:p/></w:tc>"#;
+    assert_eq!(grid(sized), [200.0, 100.0]);
+    // With no widths there, the row over both columns still says how wide they are together.
+    assert_eq!(grid("<w:tc><w:p/></w:tc><w:tc><w:p/></w:tc>").iter().sum::<f32>(), 300.0);
+    // A column no cell sizes keeps the width the grid has for it.
+    let d = read_body(
+        r#"<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="6000"/></w:tblGrid><w:tr><w:tc><w:p/></w:tc><w:tc><w:tcPr><w:tcW w:w="2000" w:type="dxa"/></w:tcPr><w:p/></w:tc></w:tr></w:tbl><w:p/>"#,
+    );
+    let Block::Table(t) = &*d.body[0] else { panic!() };
+    assert_eq!(t.grid, [300.0, 100.0]);
+}
+
 /// Spanning cells of a table without `w:tblGrid`, against the grid Word saves for the same cells
 /// (points; Word also merges columns no cell edge separates, which draws the same).
 #[test]

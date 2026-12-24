@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-docx: a table grid short of columns is made anew from the cells
+
+- A table whose `w:tblGrid` has fewer columns than its rows, as LibreOffice 3.5 wrote for a first row with merged cells, takes its columns from the cells' widths. Each column the grid lacked was an inch wide, beyond the table's own width.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
