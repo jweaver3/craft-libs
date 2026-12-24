@@ -325,6 +325,8 @@ fn streams_with_notes(
     fbse[1] = 6;
     fbse[20..24].copy_from_slice(&(pictures.len() as u32).to_le_bytes());
     let bstore = container(rt::BSTORE, 1, &[atom(rt::FBSE, 6, &fbse)]);
+    // The look of new shapes, as PowerPoint writes it: the scheme's fill, text and shadow colours.
+    let new_shape_look = fopt(&[(prop::FILL_COLOR, 0x0800_0004), (prop::LINE_COLOR, 0x0800_0001), (prop::SHADOW_COLOR, 0x0800_0002)]);
     let mut font = utf16("Arial");
     font.resize(68, 0);
     let mut wing = utf16("Wingdings");
@@ -356,7 +358,7 @@ fn streams_with_notes(
     let parts = [
         atom(rt::DOCUMENT_ATOM, 0, &doc_atom),
         container(rt::ENVIRONMENT, 0, &[container(rt::FONT_COLLECTION, 0, &[atom(rt::FONT_ENTITY, 0, &font), atom(rt::FONT_ENTITY, 1, &wing)])]),
-        container(rt::DRAWING_GROUP, 0, &[container(rt::DGG_CONTAINER, 0, &[bstore])]),
+        container(rt::DRAWING_GROUP, 0, &[container(rt::DGG_CONTAINER, 0, &[bstore, new_shape_look])]),
         container(
             rt::SLIDE_LIST_WITH_TEXT,
             1,
@@ -746,6 +748,22 @@ fn a_master_shape_id_is_looked_up_in_the_slides_own_master() {
     let (cu, doc, pics) = streams_of(0xE391_C05F, 1, slide, Some(title_master));
     let p = import(&build(&[("Current User", &cu), ("PowerPoint Document", &doc), ("Pictures", &pics)])).unwrap();
     assert_eq!(p.slides[0].shapes[0].fill, Some(Fill::solid(craft_pptx::ColorRef::rgb(Rgba::rgb(0, 0xCC, 0)))));
+}
+
+/// A shape that leaves its colours out has the format's own: white, black and grey. PowerPoint
+/// writes the colours of its new shapes (kept for the whole file) into each shape that has them.
+#[test]
+fn a_shape_without_colours_does_not_take_those_of_new_shapes() {
+    let on = [(prop::FILL_BOOLS, 0x0010_0010), (prop::LINE_BOOLS, 0x0008_0008), (prop::SHADOW_BOOLS, 0x0002_0002)];
+    let plain = container(rt::SP_CONTAINER, 0, &[fsp(202, 2049, 0xA00), fopt(&on), anchor(0, 0, 100, 100)]);
+    let slide = container(rt::SLIDE, 0, &[slide_atom(0, MASTER_ID, 0x7), drawing(None, &[plain])]);
+    let (cu, doc, pics) = streams_of(0xE391_C05F, 1, slide, None);
+    let p = import(&build(&[("Current User", &cu), ("PowerPoint Document", &doc), ("Pictures", &pics)])).unwrap();
+    let shape = &p.slides[0].shapes[0];
+    let rgb = |r, g, b| craft_pptx::ColorRef::rgb(Rgba::rgb(r, g, b));
+    assert_eq!(shape.fill, Some(Fill::solid(rgb(0xFF, 0xFF, 0xFF))));
+    assert_eq!(shape.line.as_ref().unwrap().fill, Some(Fill::solid(rgb(0, 0, 0))));
+    assert_eq!(shape.effects.as_ref().unwrap().outer_shadow.as_ref().unwrap().color, rgb(0x80, 0x80, 0x80));
 }
 
 /// A run's shadow bit (TextCFException fontStyle bit 4) gives the run a shadow in the colour
