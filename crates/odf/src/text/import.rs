@@ -787,6 +787,8 @@ struct Parsed {
     color: Option<craft_wordmodel::props::Rgb>,
     /// Default/Standard paragraph background, retaining an explicit transparent value.
     shading: Option<Option<craft_wordmodel::props::Rgb>>,
+    /// The document's tab stops, measured as the file says.
+    tabs: Option<Vec<craft_wordmodel::props::TabStop>>,
     /// The custom paragraph styles the paragraphs use, parents included, parents first.
     named: Vec<super::styles::NamedStyle>,
     /// Their ODF names, alongside.
@@ -1020,6 +1022,7 @@ fn parse_tracked(bytes: &[u8], paper: (f32, f32)) -> Result<Parsed, String> {
         size: styles.doc_size(),
         color: styles.doc_color(),
         shading: styles.doc_shading(),
+        tabs: styles.doc_tabs(),
         spacing: styles.doc_spacing(),
         looks: styles.kind_looks(),
         named,
@@ -1067,6 +1070,7 @@ pub fn import_on(bytes: &[u8], page: &SectionProps) -> Result<Document, String> 
         size,
         color,
         shading,
+        tabs,
         spacing,
         looks,
         named,
@@ -1152,6 +1156,10 @@ pub fn import_on(bytes: &[u8], page: &SectionProps) -> Result<Document, String> 
         d.shading = bg;
         d.shading_auto = bg.is_none();
     }
+    // From the margin, as Word measures them.
+    let indent = if tabs_from_indent { spacing.left.unwrap_or(0.0) } else { 0.0 };
+    d.tabs =
+        tabs.map(|tabs| tabs.into_iter().map(|t| craft_wordmodel::props::TabStop { pos: (t.pos + indent).clamp(-1584.0, 1584.0), ..t }).collect());
     for (kind, look) in &looks {
         apply_look(&mut doc, *kind, look);
     }

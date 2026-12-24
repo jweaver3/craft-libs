@@ -89,11 +89,20 @@ fn normal_look(doc: &Document) -> (craft_wordmodel::props::CharProps, Option<cra
     (chr, normal.para.align)
 }
 
+/// The tab stops of Normal, the document's own included, as ODF's `style:tab-stops` (nothing when
+/// there are none): Standard's, since LibreOffice takes none from the default style.
+fn normal_tabs(doc: &Document) -> String {
+    let normal = doc.styles.resolve_para(&Default::default());
+    let indent = if model::tabs_from_indent(doc) { normal.indent_left } else { 0.0 };
+    let tabs: Vec<_> = normal.tabs.iter().map(|t| craft_wordmodel::props::TabStop { pos: (t.pos - indent).clamp(-1584.0, 1584.0), ..*t }).collect();
+    if tabs.is_empty() { String::new() } else { super::writer::tab_stops(&tabs) }
+}
+
 /// `style:parent-style-name` of the style `id` is written as: `parent`, or none where that is
 /// Standard, Standard has a look of its own and `id` isn't based on Normal, so doesn't take it.
 fn parent_attr(doc: &Document, id: &str, parent: &str) -> String {
     let apart = parent == "Standard"
-        && normal_look(doc) != Default::default()
+        && (normal_look(doc) != Default::default() || doc.styles.get("Normal").is_some_and(|n| n.para.tabs.is_some()))
         && doc.styles.get(id).is_some()
         && !doc.styles.chain(id).iter().any(|s| s.id == "Normal");
     if apart { String::new() } else { format!(" style:parent-style-name=\"{parent}\"") }
@@ -459,11 +468,13 @@ fn styles_xml(
         scripts = super::writer::script_attrs(&doc.styles.default_chr)
     ));
     s.push_str("<style:style style:name=\"Standard\" style:family=\"paragraph\" style:class=\"text\"");
-    match normal_look(doc) {
-        look if look == Default::default() => s.push_str("/>"),
-        (chr, align) => {
-            s.push_str(&format!("><style:paragraph-properties{}/><style:text-properties{}/></style:style>", align_attr(align), props_text(&chr)))
-        }
+    match (normal_look(doc), normal_tabs(doc)) {
+        (look, tabs) if look == Default::default() && tabs.is_empty() => s.push_str("/>"),
+        ((chr, align), tabs) => s.push_str(&format!(
+            "><style:paragraph-properties{}>{tabs}</style:paragraph-properties><style:text-properties{}/></style:style>",
+            align_attr(align),
+            props_text(&chr)
+        )),
     }
     let mut on_outline = std::collections::BTreeSet::new();
     styles_numbered_by_own_level(&doc.body, 0, &mut on_outline);

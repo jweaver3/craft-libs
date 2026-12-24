@@ -1379,6 +1379,11 @@ impl Styles {
         sp
     }
 
+    /// The document's tab stops: the Standard paragraph style's.
+    pub(super) fn doc_tabs(&self) -> Option<Vec<TabStop>> {
+        self.map.get("Standard").filter(|s| !s.auto).and_then(|s| s.tabs.clone()).filter(|t| !t.is_empty())
+    }
+
     /// Standard overrides the default paragraph background, including an explicit clear.
     pub(super) fn doc_shading(&self) -> Option<Option<Rgb>> {
         self.map.get("Standard").filter(|s| !s.auto).and_then(|s| s.para_shading).or(self.default_shading)

@@ -11,6 +11,8 @@ All crates share the workspace version. See [the versioning policy](docs/version
   were, so plain text and every style based on Normal lost the rest.
 - A style that isn't based on Normal doesn't take its look, and text of automatic colour stays
   automatic in a style that has a colour.
+- The tab stops of Normal and of the document's defaults are written and read there too. Text in
+  tabbed columns fell back to the default tab interval.
 
 ### craft-pathops: a point inside a thin curved wall
 

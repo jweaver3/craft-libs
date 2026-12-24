@@ -147,6 +147,24 @@ fn definition<'a>(styles: &'a str, name: &str) -> &'a str {
 }
 
 #[test]
+fn text_takes_the_tab_stops_of_the_normal_style() {
+    use craft_wordmodel::props::{TabAlign, TabStop};
+    let stop = |pos, align| TabStop { pos, align, leader: Default::default() };
+    // One of the document's defaults and one of Normal's.
+    let mut d = with_normal_look();
+    let sheet = std::sync::Arc::make_mut(&mut d.styles);
+    sheet.default_para.tabs = Some(vec![stop(85.0, TabAlign::Left)]);
+    sheet.get_mut("Normal").unwrap().para.tabs = Some(vec![stop(400.0, TabAlign::Right)]);
+    let bytes = export(&d).unwrap();
+    let styles = crate::text::tests::styles_of(&bytes);
+    assert_eq!(definition(&styles, "Standard").matches("<style:tab-stop ").count(), 2);
+
+    let back = import(&bytes).unwrap();
+    let plain = back.styles.resolve_para(&back.body[0].as_para().unwrap().props);
+    assert_eq!(plain.tabs, [stop(85.0, TabAlign::Left), stop(400.0, TabAlign::Right)]);
+}
+
+#[test]
 fn text_takes_the_look_of_the_normal_style() {
     let bytes = export(&with_normal_look()).unwrap();
     let styles = crate::text::tests::styles_of(&bytes);
