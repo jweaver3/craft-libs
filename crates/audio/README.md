@@ -518,6 +518,7 @@ match craft_audio::decode(&bytes, None) {
 |---|---|---|
 | WAV, BWF, RF64/BW64 | native | native |
 | AIFF, AIFF-C | native | native |
+| Sun / NeXT audio (AU, SND) | native: integer 8–32-bit, float 32/64-bit, A-law, µ-law | — |
 | FLAC | symphonia | native |
 | AAC-LC | native | native; M4A through `encode` / `FileEncoder`, packets through `aac::Encoder` |
 | HE-AAC v1 | native (SBR) | — |
@@ -528,7 +529,7 @@ match craft_audio::decode(&bytes, None) {
 | Opus | native | native, packets (`opus::Encoder`; no file writer) |
 | AC-3, E-AC-3 | native | native; `.ac3` / `.eac3` through `encode` / `FileEncoder`, packets through `ac3::encoder::Encoder` |
 | Vorbis | native in Ogg; symphonia in Matroska | native, Ogg Vorbis files (`encode_ogg_vorbis`) |
-| ADPCM, A-law, µ-law | symphonia | — |
+| ADPCM, A-law, µ-law (A-law and µ-law in AU: native) | symphonia | — |
 
 | Container | Demuxer | Timing |
 |---|---|---|

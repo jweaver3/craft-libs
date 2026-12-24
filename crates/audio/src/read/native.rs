@@ -86,8 +86,9 @@ enum Packets<'a> {
     },
     /// Frames of a raw stream: `(offset, length, decoded frames)`.
     Raw { frames: Vec<(u64, u32, u32)>, src: Src<'a>, next: usize },
-    /// Interleaved PCM in `start..start + frames * frame_bytes` (WAV, AIFF).
-    Pcm { src: Src<'a>, start: u64, frames: u64, frame_bytes: u64, next_frame: u64 },
+    /// Interleaved PCM in `start..start + frames * frame_bytes` (WAV, AIFF, AU). `expand` turns each
+    /// byte of a G.711 file into a big-endian 16-bit sample.
+    Pcm { src: Src<'a>, start: u64, frames: u64, frame_bytes: u64, next_frame: u64, expand: Option<super::au::Expand> },
 }
 
 impl Packets<'_> {
@@ -115,7 +116,7 @@ impl Packets<'_> {
                 *next += 1;
                 Some(src.read(at, len as usize).map(whole))
             }
-            Packets::Pcm { src, start, frames, frame_bytes, next_frame } => {
+            Packets::Pcm { src, start, frames, frame_bytes, next_frame, expand } => {
                 let n = (*frames - *next_frame).min(PCM_PACKET_FRAMES);
                 if n == 0 {
                     return None;
@@ -123,7 +124,11 @@ impl Packets<'_> {
                 let at = *start + *next_frame * *frame_bytes;
                 *next_frame += n;
                 // A truncated file holds fewer bytes than its header says: decode what is there.
-                Some(src.read_upto(at, usize::try_from(n * *frame_bytes).unwrap_or(0)).map(whole))
+                let data = src.read_upto(at, usize::try_from(n * *frame_bytes).unwrap_or(0));
+                Some(data.map(|data| match expand {
+                    Some(expand) => whole(data.iter().flat_map(|&b| expand(b).to_be_bytes()).collect()),
+                    None => whole(data),
+                }))
             }
             Packets::Mkv { demux, track, rate, pending, .. } => match pending.take() {
                 Some(p) => Some(Ok(p)),
@@ -423,6 +428,7 @@ impl<'a> Native<'a> {
             (_, opened) => opened,
         };
         match sniffed.or(detected) {
+            Some(Container::Au) if super::au::is_au(&head) => single(Some(open_au(src))),
             Some(Container::Wav) if wav::is_wav(&head) => single(open_wav(src)),
             Some(Container::Aiff) if aiff::is_aiff(&head) => single(open_aiff(src)),
             Some(Container::Ogg) if ogg::sniff(body) => open_ogg(src, track),
@@ -678,11 +684,22 @@ fn pcm_track<'a>(
         PcmFormat::int(bits, !unsigned, big_endian)
     });
     let frames = len.checked_div(frame_bytes).unwrap_or(0).min(info.frames);
-    let packets = Packets::Pcm { src: src.clone(), start, frames, frame_bytes, next_frame: 0 };
+    let packets = Packets::Pcm { src: src.clone(), start, frames, frame_bytes, next_frame: 0, expand: None };
     let mut n = native(container, packets, &params, &[], 0, None, Some(frames))?;
     // The file's own description wins: its layout (an extensible mask) and stored sample format.
     n.info = AudioInfo { frames, ..info };
     Some(Ok(n))
+}
+
+/// A Sun audio file. No other reader knows them, so one this cannot read is an error.
+fn open_au<'a>(src: &Src<'a>) -> Result<Native<'a>> {
+    let au = super::au::parse(src)?;
+    let mut n = pcm_track(src, Container::Au, au.info, au.kind, au.data_start, u64::MAX)
+        .unwrap_or_else(|| Err(AudioError::Unsupported("the samples of this Sun audio file".into())))?;
+    if let Packets::Pcm { frame_bytes, expand, .. } = &mut n.packets {
+        (*frame_bytes, *expand) = (au.frame_bytes, au.expand);
+    }
+    Ok(n)
 }
 
 /// Reads a raw stream in windows, for [`raw_frames`].

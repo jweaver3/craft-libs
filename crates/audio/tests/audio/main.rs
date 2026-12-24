@@ -9,5 +9,6 @@ mod mp4_length;
 mod raw_pcm;
 mod roundtrip;
 mod stream;
+mod sun_au;
 mod wav_empty_data;
 mod wav_ixml;
