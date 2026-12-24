@@ -145,7 +145,8 @@ impl Graphic {
             hpos: s("style:horizontal-pos"),
             hrel: s("style:horizontal-rel"),
             vpos: s("style:vertical-pos"),
-            vrel: s("style:vertical-rel"),
+            // LibreOffice's own attribute holds what ODF 1.3 has no value for.
+            vrel: s("loext:vertical-rel").or_else(|| s("style:vertical-rel")),
             margins: [m("fo:margin-left"), m("fo:margin-right"), m("fo:margin-top"), m("fo:margin-bottom")],
             line: ["fo:border", "fo:border-top", "fo:border-left"]
                 .iter()
@@ -364,6 +365,8 @@ pub(super) fn float_of(anchor: Option<&str>, x: Option<&str>, y: Option<&str>, g
     };
     let v_rel = match g.vrel.as_deref() {
         Some("page") => Anchor::Page,
+        Some("page-content-top") => Anchor::TopMargin,
+        Some("page-content-bottom") => Anchor::BottomMargin,
         Some("page-content") => Anchor::Margin,
         Some("paragraph-content") if page => Anchor::Margin,
         Some("paragraph" | "char" | "text" | "line" | "baseline") if page => Anchor::Margin,
@@ -665,7 +668,11 @@ pub(super) fn frame_of(f: &Float, w: f32, h: f32) -> (&'static str, String, Stri
         _ => "paragraph",
     };
     let vrel = match f.v_rel {
-        Anchor::Page | Anchor::TopMargin | Anchor::BottomMargin => "page",
+        Anchor::Page => "page",
+        // In the top or bottom margin: values of ODF 1.4, which LibreOffice writes in an attribute
+        // of its own; without it, on the page.
+        Anchor::TopMargin => "page\" loext:vertical-rel=\"page-content-top",
+        Anchor::BottomMargin => "page\" loext:vertical-rel=\"page-content-bottom",
         Anchor::Margin => "page-content",
         Anchor::Line => "line",
         _ => "paragraph",
