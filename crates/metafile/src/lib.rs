@@ -275,9 +275,10 @@ pub(crate) fn parse_nested(bytes: &[u8], depth: u8) -> Result<Picture, Error> {
     } else if wmf::is_wmf(b) {
         // A WMF converted from an EMF can carry the original in MFCOMMENT escapes; Office draws
         // the WMF's own records (its dx rounding shows), so the copy is used only when the outer
-        // WMF produces no drawing items of its own.
+        // WMF produces no drawing items of its own, or when the conversion lost a picture.
         let mut parsed = wmf::parse(b)?;
-        if parsed.cv.items.is_empty() {
+        let nothing_drawn = parsed.cv.items.is_empty();
+        if nothing_drawn || lost_a_blended_picture(&parsed) {
             if parsed.embedded_emf_capped {
                 parsed.cv.truncated_inside = true;
             } else if let Some(emf_bytes) = parsed.embedded_emf.as_deref()
@@ -285,7 +286,9 @@ pub(crate) fn parse_nested(bytes: &[u8], depth: u8) -> Result<Picture, Error> {
             {
                 if depth >= MAX_NESTED_DEPTH {
                     parsed.cv.truncated_inside = true;
-                } else if let Ok(mut pic) = parse_nested(emf_bytes, depth + 1) {
+                } else if let Ok(mut pic) = parse_nested(emf_bytes, depth + 1)
+                    && (nothing_drawn || pic.items.iter().any(|item| matches!(item, Item::Bitmap { .. })))
+                {
                     pic.skipped_records = pic.skipped_records.saturating_add(parsed.cv.skipped);
                     pic.truncated |= parsed.cv.full() || parsed.cv.truncated_inside;
                     pic.dropped_images = pic.dropped_images.saturating_add(parsed.cv.dropped_images);
@@ -305,6 +308,15 @@ pub(crate) fn parse_nested(bytes: &[u8], depth: u8) -> Result<Picture, Error> {
     let (dropped_images, ignored_clips, unplayed_raster_ops) = (cv.dropped_images, cv.ignored_clips, cv.unplayed_raster_ops);
     let pic = build(cv.items, frame);
     Ok(Picture { skipped_records: skipped, truncated, dropped_images, ignored_clips, unplayed_raster_ops, ..pic })
+}
+
+/// Whether the EMF a WMF was converted from has a picture that the WMF is missing. A WMF has no record
+/// for a picture with alpha (`EMR_ALPHABLEND`), and the conversion leaves it out: the icon of an
+/// embedded file in a Word document, of which only the caption is then left.
+fn lost_a_blended_picture(parsed: &wmf::ParsedWmf) -> bool {
+    !parsed.cv.items.iter().any(|item| matches!(item, canvas::Raw::Bitmap { .. }))
+        && parsed.cv.dropped_images == 0
+        && parsed.embedded_emf.as_deref().is_some_and(|emf| emf::has_alpha_blend(Bytes(emf)))
 }
 
 /// True when the bytes start like a WMF (placeable or plain header) or an EMF.
