@@ -58,6 +58,7 @@ const CANONICAL: craft_xml::Canonical<'static> = craft_xml::Canonical::new(&[
     ("tts10s", "http://www.w3.org/2006/10/ttaf1#styling"),
     ("tts04", "http://www.w3.org/2006/04/ttaf1#style"),
     ("tts04s", "http://www.w3.org/2006/04/ttaf1#styling"),
+    ("itunes", "http://music.apple.com/lyric-ttml-internal"),
 ]);
 
 /// The line (from 1) of the root element's start tag, for error messages.
@@ -404,6 +405,9 @@ fn gcd(a: i64, b: i64) -> i64 {
 /// Timing parameters from the root element.
 #[derive(Clone, Copy)]
 struct Timing {
+    /// Times count from the start of the document wherever they stand, as in Apple's lyrics
+    /// files, which say `itunes:timing` on their root element. TTML counts a time from the begin of the element around it.
+    absolute: bool,
     /// Effective frame rate (frameRate × multiplier).
     rate: FrameRate,
     /// Nominal frames per second for `HH:MM:SS:FF`.
@@ -544,7 +548,8 @@ fn timing(root: &El, line: usize) -> Result<Timing> {
         None if attr(root, "frameRate").is_some() => FrameRate::new(rate.num.checked_mul(sub).ok_or_else(|| invalid("subFrameRate"))?, rate.den),
         None => FrameRate::new(1, 1),
     };
-    Ok(Timing { rate, base, sub_frame_rate: sub, tick_rate })
+    let absolute = root.attr("itunes:timing").is_some();
+    Ok(Timing { absolute, rate, base, sub_frame_rate: sub, tick_rate })
 }
 
 /// Seconds as an exact decimal string → ticks.
@@ -561,11 +566,29 @@ fn decimal_ticks(int: &str, frac: &str, unit_ticks: i128) -> Option<i128> {
     Some(t)
 }
 
+/// The two SMIL clock values TTML left out, `3:58.640` (minutes, two-digit seconds) and a bare
+/// `19.764` (seconds). Apple's lyrics files use them.
+fn smil_clock(s: &str) -> Option<i128> {
+    let (minutes, seconds) = s.split_once(':').map_or((None, s), |(m, s)| (Some(m), s));
+    let digits = |s: &str, most: usize| (1..=most).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_digit());
+    let (whole, fraction) = seconds.split_once('.').unwrap_or((seconds, ""));
+    let minutes: i128 = match minutes {
+        Some(m) if digits(m, 6) && digits(whole, 2) && whole.len() == 2 && whole < "60" => m.parse().ok()?,
+        None if digits(whole, 15) => 0,
+        _ => return None,
+    };
+    let tps = i128::from(TICKS_PER_SECOND);
+    decimal_ticks(whole, fraction, tps)?.checked_add(minutes * 60 * tps)
+}
+
 /// Parse a TTML time expression into ticks.
 fn parse_time(s: &str, tm: Timing) -> Option<Tick> {
     let s = s.trim();
     if s.is_empty() {
         return None;
+    }
+    if let Some(t) = smil_clock(s) {
+        return i64::try_from(t).ok().map(Tick);
     }
     let tps = TICKS_PER_SECOND as i128;
     if s.contains(':') {
@@ -929,8 +952,9 @@ fn times(n: &El, parent: Scope, tm: Timing, doc: &mut Document) -> Times {
         }
         t
     };
-    let begin = p("begin", doc).map(|b| parent.begin + b);
-    let own_end = match (p("end", doc).map(|e| parent.begin + e), p("dur", doc).map(|d| begin.unwrap_or(parent.begin) + d)) {
+    let from = if tm.absolute { Tick::ZERO } else { parent.begin };
+    let begin = p("begin", doc).map(|b| from + b);
+    let own_end = match (p("end", doc).map(|e| from + e), p("dur", doc).map(|d| begin.unwrap_or(parent.begin) + d)) {
         (Some(e), Some(d)) => Some(e.min(d)),
         (e, d) => e.or(d),
     };
@@ -999,7 +1023,7 @@ mod tests {
     use super::*;
 
     fn tm(rate: FrameRate) -> Timing {
-        Timing { rate, base: rate.timecode_base(), sub_frame_rate: 1, tick_rate: FrameRate::new(1, 1) }
+        Timing { absolute: false, rate, base: rate.timecode_base(), sub_frame_rate: 1, tick_rate: FrameRate::new(1, 1) }
     }
 
     #[test]
@@ -1111,6 +1135,29 @@ mod tests {
         assert_eq!(parse_time("15000000t", ticks), Some(s(1.5)));
         assert_eq!(parse_time("bogus", t), None);
         assert_eq!(parse_time("1:2", t), None);
+    }
+
+    /// Times as Apple's lyrics files write them: no hours, no unit, and counted from the start of
+    /// the song in every element. In any other file a nested time is an offset.
+    #[test]
+    fn apple_lyrics_times_are_read() {
+        let lyrics = |namespace: &str| {
+            let xml = format!(
+                r#"<tt xmlns="http://www.w3.org/ns/ttml"{namespace}><body dur="3:58.640"><div begin="19.764" end="1:59.300"><p begin="19.764" end="21.9"><span begin="19.764" end="20.1">When</span> <span begin="20.1" end="21.9">you</span></p><p begin="1:07.5" end="1:10.25">Two</p></div></body></tt>"#
+            );
+            let doc = parse(&xml).unwrap();
+            assert_eq!(doc.warnings, Vec::<String>::new());
+            doc.cues.into_iter().map(|c| (c.start, c.end, c.text)).collect::<Vec<_>>()
+        };
+        let ms = |v: i64| Tick(v * (TICKS_PER_SECOND / 1000));
+        let want = |offset: i64| {
+            vec![(ms(19_764 + offset), ms(21_900 + offset), "When you".to_string()), (ms(67_500 + offset), ms(70_250 + offset), "Two".to_string())]
+        };
+        assert_eq!(lyrics(r#" xmlns:i="http://music.apple.com/lyric-ttml-internal" i:timing="Word""#), want(0));
+        assert_eq!(lyrics(""), want(19_764));
+        for bad in ["1:60", "1:5", ":05", "1:", ".5", "1:05.x", "-3", "1:05:"] {
+            assert_eq!(parse_time(bad, tm(FrameRate::FPS_25)), None, "{bad}");
+        }
     }
 
     #[test]
