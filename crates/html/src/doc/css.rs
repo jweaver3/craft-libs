@@ -508,6 +508,14 @@ pub(super) struct ParentStyle {
     pub(super) background: Option<Rgb>,
 }
 
+/// Underline `f` or not, over what a link's style says too ([`Fmt::show_as_link`]).
+pub(super) fn set_underline(f: &mut Fmt, on: bool) {
+    f.underline = on;
+    if let Some(x) = f.extra.as_deref_mut() {
+        x.underline = (!on).then_some(craft_wordmodel::props::Underline::None);
+    }
+}
+
 /// Apply CSS `style` declarations to formatting and block properties, updating character and block attributes.
 pub(super) fn apply_style(
     css: &str,
@@ -526,11 +534,11 @@ pub(super) fn apply_style(
             "font-style" => f.italic = lv == "italic" || lv == "oblique",
             "text-decoration" | "text-decoration-line" => {
                 if lv.contains("none") {
-                    f.underline = false;
+                    set_underline(f, false);
                     f.strike = false;
                 }
                 if lv.contains("underline") {
-                    f.underline = true;
+                    set_underline(f, true);
                 }
                 if lv.contains("line-through") {
                     f.strike = true;

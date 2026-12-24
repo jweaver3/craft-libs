@@ -1,4 +1,4 @@
-use super::css::{OwnBackground, ParentStyle, apply_style, css_len_pt, strip_important};
+use super::css::{OwnBackground, ParentStyle, apply_style, css_len_pt, set_underline, strip_important};
 use super::import::{PAGE_FONT, PAGE_HEADING_SIZES, collapse_ws};
 use super::{
     Align, Arc, Cell, FBlock, FTable, Flow, Fmt, Inline, Kind, LineSpacing, ListInfo, Meta, Para, Rgb, Spacing, VAlign, data_uri, make_img, model,
@@ -1193,7 +1193,7 @@ impl<'r> Builder<'r> {
             // A header cell is bold, as in browsers and Word, unless its own CSS says otherwise.
             "b" | "strong" | "th" => fmt.bold = true,
             "i" | "em" | "cite" | "var" | "dfn" | "address" => fmt.italic = true,
-            "u" | "ins" => fmt.underline = true,
+            "u" | "ins" => set_underline(&mut fmt, true),
             "s" | "strike" | "del" => fmt.strike = true,
             "code" | "kbd" | "tt" | "samp" => fmt.code = true,
             "sup" => fmt.sup = true,
@@ -1207,6 +1207,9 @@ impl<'r> Builder<'r> {
             "a" => {
                 if let Some(href) = attr(attrs, "href").filter(|h| craft_wordmodel::link::is_safe_href(h)) {
                     fmt.link = model::kept_link(href.trim());
+                    if fmt.link.is_some() {
+                        fmt.show_as_link();
+                    }
                 }
             }
             _ => {}
