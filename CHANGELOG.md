@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-odf: lists indented by their label's width keep their indents
+
+- A list level that gives `text:space-before` and `text:min-label-width`, as OpenOffice 2 and files made with odfpy do, is read with those indents. It got the default half inch a level.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

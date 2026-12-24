@@ -1065,11 +1065,14 @@ pub(super) fn num_format(f: &str) -> NumFormat {
     }
 }
 
-/// A level's `style:list-level-properties` (its label's alignment, `fo:text-align`) or
-/// `style:list-level-label-alignment` (its indent, `fo:margin-left`, and the label's hanging,
-/// `fo:text-indent`), ODF 1.3 §17.19–17.20, into `slot`'s label.
+/// A level's `style:list-level-properties` (its label's alignment, `fo:text-align`, and, unless
+/// it is in label-alignment mode, the label's place, `text:space-before`, and width,
+/// `text:min-label-width`, which the text follows) or `style:list-level-label-alignment` (its
+/// indent, `fo:margin-left`, and the label's hanging, `fo:text-indent`), ODF 1.3 §17.19–17.20,
+/// into `slot`'s label.
 fn level_position(slot: &mut ListLevel, local: &str, a: &Attrs) {
     let Some(label) = slot.label.as_mut() else { return };
+    let len = |k: &str| get(a, k).and_then(length).filter(|v| v.is_finite());
     if local == "list-level-properties" {
         label.align = match get(a, "fo:text-align").map(str::trim) {
             Some("end" | "right") => Some(Align::Right),
@@ -1077,9 +1080,21 @@ fn level_position(slot: &mut ListLevel, local: &str, a: &Attrs) {
             Some("start" | "left") => Some(Align::Left),
             _ => label.align,
         };
+        let (before, width) = (len("text:space-before"), len("text:min-label-width"));
+        if (before.is_some() || width.is_some()) && get(a, "text:list-level-position-and-space-mode").is_none_or(|m| m.trim() != "label-alignment") {
+            let width = width.unwrap_or(0.0).clamp(0.0, MAX_LEN);
+            // The model aligns a label at the point it hangs to, here it is aligned in its width:
+            // one at the end stops before the text, by at least a point so that a tab fits.
+            let hanging = match label.align {
+                Some(Align::Right) => len("text:min-label-distance").unwrap_or(0.0).max(1.0).min(width),
+                Some(Align::Center) => width / 2.0,
+                _ => width,
+            };
+            label.indent = model::Label::twips((before.unwrap_or(0.0) + width).clamp(-MAX_LEN, MAX_LEN));
+            label.hanging = model::Label::twips(hanging);
+        }
         return;
     }
-    let len = |k: &str| get(a, k).and_then(length).filter(|v| v.is_finite());
     if let Some(m) = len("fo:margin-left") {
         label.indent = model::Label::twips(m.clamp(-MAX_LEN, MAX_LEN));
         label.hanging = model::Label::twips((-len("fo:text-indent").unwrap_or(0.0)).clamp(-MAX_LEN, MAX_LEN));
