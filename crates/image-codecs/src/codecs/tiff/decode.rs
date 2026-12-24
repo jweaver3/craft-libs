@@ -1,6 +1,7 @@
 use std::borrow::Cow;
 
 use super::bands::{Tally, convert_ab, decode_bands, extra_sample_indices, refill_zeroed, split_extra_samples, zeroed};
+use super::old_jpeg::as_new_jpeg;
 use super::tags::{F, TAG_IMAGE_SOURCE_DATA, TAG_PHOTOSHOP, TAG_XMP, TEXT_TAGS, photoshop_tags};
 use super::ycbcr::YCbCr;
 use super::{
@@ -555,13 +556,15 @@ fn check_chunk_tables(f: &File<'_>, dir: &Ifd, (w, h): (u32, u32), spp: u64, pla
 }
 
 /// Byte patches the `tiff` crate reads through: the directory is seen as the last of its chain,
-/// and PhotometricInterpretation is handed over as black-is-zero (or RGB for Lab) when asked to.
+/// PhotometricInterpretation is handed over as black-is-zero (or RGB for Lab) when asked to, and
+/// the first value of each tag in `replace` as the value given.
 fn header_patches(
     f: &File<'_>,
     dir: &Ifd,
     photometric_entry: Option<ifd::Entry>,
     patch_photometric: bool,
     lab_only: bool,
+    replace: &[(u16, u64)],
 ) -> Result<Vec<(u64, Vec<u8>)>, CodecError> {
     let mut patches: Vec<(u64, Vec<u8>)> = Vec::new();
     let encode_u = |v: u64, len: usize| -> Vec<u8> {
@@ -585,6 +588,16 @@ fn header_patches(
             _ => return Err(err("malformed PhotometricInterpretation")),
         };
         patches.push((e.value_at, encode_u(if lab_only { 2 } else { 1 }, len)));
+    }
+    for &(tag, value) in replace {
+        let e = dir.get(tag).ok_or_else(|| err(format!("missing tag {tag}")))?;
+        let len = match e.ty {
+            3 if value <= u64::from(u16::MAX) => 2,
+            4 if value <= u64::from(u32::MAX) => 4,
+            16 => 8,
+            _ => return Err(err(format!("malformed tag {tag}"))),
+        };
+        patches.push((e.value_at, encode_u(value, len)));
     }
     Ok(patches)
 }
@@ -752,7 +765,9 @@ fn prepare(f: &File<'_>, dir: &Ifd, limits: &Limits, whole: bool) -> Result<Prep
     // asked (photometric patched to black-is-zero below); gray already comes back as multiband.
     let unused = !extra.is_empty() && (spp as usize) > color.saturating_add(usize::from(alpha_at.is_some()));
     let all_samples = palette.is_none() && matches!(photometric, 2 | 5 | 8 | 9) && (alpha_at.is_some_and(|a| a > 0) || (!planar && unused));
-    let patches = header_patches(f, dir, photometric_entry, invert || palette.is_some() || all_samples || lab, lab && !all_samples)?;
+    let replace = as_new_jpeg(f, dir, expected, (offsets_tag, counts_tag))?;
+    let patch_photometric = invert || palette.is_some() || all_samples || lab;
+    let patches = header_patches(f, dir, photometric_entry, patch_photometric, lab && !all_samples, &replace)?;
 
     let tl = {
         let mut l = tiff::decoder::Limits::default();
