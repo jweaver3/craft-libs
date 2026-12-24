@@ -491,7 +491,8 @@ pub(crate) const MAX_CSS_SELECTOR_CHECKS: usize = 5_000_000;
 ///
 /// Physical root dimensions accept unitless SVG px, `px`, `mm`, `cm`, `in`, `pt` and `pc`; a
 /// `viewBox` maps its user coordinates onto that physical viewport, following
-/// `preserveAspectRatio`. Without physical dimensions, `viewBox` units are read as millimetres,
+/// `preserveAspectRatio`; with one dimension alone, the other keeps the `viewBox`'s proportions.
+/// Without physical dimensions, `viewBox` units are read as millimetres,
 /// and so is a fragment without an SVG root. Local `<use>` references instantiate supported
 /// shapes, groups and `<symbol>` templates with viewBox sizing; external references and
 /// percentage lengths are not expanded.
@@ -1861,8 +1862,14 @@ fn viewport_transform(root: roxmltree::Node<'_, '_>, path_name: &str) -> Result<
     let height_attr = root.attribute("height").filter(absolute);
     let explicit_viewport = width_attr.is_some() || height_attr.is_some();
     let fallback = view_box.map(|(_, _, w, h)| (w, h)).unwrap_or((100.0, 150.0));
-    let width = width_attr.map(svg_length_mm).transpose().map_err(|e| svg_error(path_name, &format!("root width: {e}")))?.unwrap_or(fallback.0);
-    let height = height_attr.map(svg_length_mm).transpose().map_err(|e| svg_error(path_name, &format!("root height: {e}")))?.unwrap_or(fallback.1);
+    let width = width_attr.map(svg_length_mm).transpose().map_err(|e| svg_error(path_name, &format!("root width: {e}")))?;
+    let height = height_attr.map(svg_length_mm).transpose().map_err(|e| svg_error(path_name, &format!("root height: {e}")))?;
+    let (width, height) = match (width, height, view_box) {
+        // One side alone: the other keeps the viewBox's proportions, as viewers size it.
+        (Some(w), None, Some((_, _, vb_w, vb_h))) => (w, w * vb_h / vb_w),
+        (None, Some(h), Some((_, _, vb_w, vb_h))) => (h * vb_w / vb_h, h),
+        _ => (width.unwrap_or(fallback.0), height.unwrap_or(fallback.1)),
+    };
     if !width.is_finite() || !height.is_finite() || width <= 0.0 || height <= 0.0 || width > 1.0e9 || height > 1.0e9 {
         return Err(svg_error(path_name, "viewport dimensions must be positive, finite, and no larger than 1e9 mm"));
     }
@@ -2436,6 +2443,17 @@ mod tests {
             r##"<svg><defs><symbol id="zero" viewBox="0 0 4 4"><rect width="2" height="2"/></symbol></defs><use href="#zero" width="-1"/></svg>"##,
         ] {
             fails(svg, "");
+        }
+    }
+
+    #[test]
+    fn a_root_with_one_dimension_takes_the_other_from_its_viewbox() {
+        let sized = |attrs: &str| read(&format!(r#"<svg {attrs} viewBox="0 0 30 10"><path stroke="red" d="M0 0H30V10"/></svg>"#));
+        let both = sized(r#"width="60mm" height="20mm""#);
+        for one in [r#"width="60mm""#, r#"height="20mm""#, r#"width="60mm" height="100%""#] {
+            let got = sized(one);
+            assert_eq!((got.width_mm, got.height_mm), (both.width_mm, both.height_mm), "{one}");
+            assert_eq!(got.shapes, both.shapes, "{one}");
         }
     }
 
