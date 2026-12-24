@@ -18,6 +18,7 @@
 //! output's layout is decoded in place; anything else goes through one strip- or tile-sized
 //! scratch buffer per worker, so no second full-size buffer exists. Image data cut off by the
 //! end of the file leaves the missing chunks empty and adds a [`DecodeWarning::Truncated`].
+//! Strips and tiles whose bits are stored lowest first (FillOrder 2) are turned as they are read.
 //! [`TiffBands`] runs the same decode a group of bands at a time and hands each group to its
 //! caller, so a document can be filled without the image ever existing whole (#8169).
 //!
