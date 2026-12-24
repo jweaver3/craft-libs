@@ -164,6 +164,46 @@ mod tests {
         assert_eq!(parse_color("rgb(1)"), None);
     }
 
+    /// Word counts the items of every list made from one list definition together: after a list that
+    /// starts over, an item of the first list goes on from it.
+    #[test]
+    fn items_after_a_restarted_list_go_on_from_it() {
+        use craft_wordmodel::numbering::{ListKind, Num};
+        use craft_wordmodel::props::NumRef;
+        let mut empty = craft_wordmodel::Document::new();
+        let numbering = std::sync::Arc::make_mut(&mut empty.numbering);
+        let first = numbering.add_list(ListKind::Numbered);
+        let abstract_id = numbering.num(first).unwrap().abstract_id;
+        let mut own_level = numbering.level(first, 0).unwrap().clone();
+        own_level.format = craft_wordmodel::section::NumFormat::UpperRoman;
+        let (again, third, own) = (first + 1, first + 2, first + 3);
+        for (id, start_overrides, level_overrides) in
+            [(again, vec![(0, 1)], vec![]), (third, vec![(0, 5)], vec![]), (own, vec![], vec![(0, own_level)])]
+        {
+            numbering.nums.push(Num { id, abstract_id, start_overrides, level_overrides });
+        }
+        let lists = |nums: &[u32]| {
+            let mut doc = empty.clone();
+            doc.body = nums
+                .iter()
+                .map(|num| {
+                    let mut p = craft_wordmodel::Paragraph::with_text("item", Default::default());
+                    p.props.numbering = Some(NumRef { num: *num, level: 0 });
+                    craft_wordmodel::para_block(p)
+                })
+                .collect();
+            from_doc_with(&doc, FlowOpts { lists: true, ..Default::default() })
+                .blocks
+                .iter()
+                .filter_map(|b| if let FBlock::Para(p) = b { p.list.map(|l| l.list) } else { None })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(lists(&[again, first, again]), [again; 3]);
+        assert_eq!(lists(&[first, again, first, third, first, again]), [first, again, again, third, third, third]);
+        // A list that numbers its items another way stays apart.
+        assert_eq!(lists(&[again, own]), [again, first]);
+    }
+
     /// Word restarts a list with a num that overrides the start of level 0 only; its nested items
     /// belong to that same list, not to the one the restart left.
     #[test]

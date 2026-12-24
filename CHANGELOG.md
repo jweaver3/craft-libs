@@ -4,6 +4,12 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-flow: a list that goes on after a restarted one keeps counting
+
+- Word counts all lists made from one list definition together, so an item of the first list that
+  follows a list started over at 1 is number 2. In ODT, HTML and RTF files such an item was a list of
+  its own and showed 1 again, or went on from the count before the restart.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
