@@ -168,6 +168,55 @@ fn a_diagram_is_saved_as_a_group_of_its_drawing() {
     assert!(members.iter().any(|m| m.4 == "Plan"), "its text: {members:?}");
 }
 
+#[test]
+fn a_drawn_charts_bars_and_lines_are_saved() {
+    use craft_wordmodel::graphic::{Graphic, GraphicItem, GraphicKind, PathSeg::*};
+    use craft_wordmodel::props::Rgb;
+    let path = |segs: &[_], fill: Option<Rgb>| GraphicItem::Path {
+        segs: segs.to_vec(),
+        fill,
+        stroke: fill.is_none().then_some(Rgb(0, 0, 0)),
+        stroke_width: 1.0,
+    };
+    let red = Some(Rgb(200, 0, 0));
+    let graphic = Graphic {
+        kind: GraphicKind::Chart,
+        items: vec![
+            path(&[Move(10.0, 90.0), Line(90.0, 90.0)], None),
+            path(&[Move(10.0, 80.0), Line(90.0, 20.0)], None),
+            path(&[Move(20.0, 90.0), Line(20.0, 30.0), Line(40.0, 30.0), Line(40.0, 90.0), Close], red),
+            path(&[Move(50.0, 50.0), Line(70.0, 40.0), Line(90.0, 60.0)], None),
+            // A quarter of a pie.
+            path(&[Move(50.0, 50.0), Line(50.0, 0.0), Cubic(77.6, 0.0, 100.0, 22.4, 100.0, 50.0), Close], red),
+            path(&[Move(f32::NAN, 0.0), Line(1.0, 1.0)], None),
+        ],
+        w: 100.0,
+        h: 100.0,
+        ..Graphic::default()
+    };
+    let mut p = craft_wordmodel::Paragraph::new();
+    let obj = InlineObject::Graphic { w: 200.0, h: 100.0, alt: "Sales".into(), float: Default::default(), graphic: std::sync::Arc::new(graphic) };
+    p.insert_object(0, obj, &Default::default()).unwrap();
+    let mut d = Document::new();
+    d.body = vec![craft_wordmodel::para_block(p)];
+    let saved = export(&d).unwrap();
+    let c = content_of(&saved);
+    assert!(c.contains(r#"svg:x1="20pt" svg:y1="80pt" svg:x2="180pt" svg:y2="20pt""#), "the rising line: {c}");
+    let g = groups(&import(&saved).unwrap());
+    let drawn: Vec<_> = g[0].3.iter().skip(1).map(|m| (m.0, m.1, m.2)).collect();
+    assert_eq!(
+        drawn,
+        [
+            (ShapeKind::Line, (20.0, 90.0), (160.0, 0.0)),
+            (ShapeKind::Line, (20.0, 20.0), (160.0, 60.0)),
+            (ShapeKind::Freeform, (40.0, 30.0), (40.0, 60.0)),
+            (ShapeKind::Freeform, (100.0, 40.0), (80.0, 20.0)),
+            (ShapeKind::Freeform, (100.0, 0.0), (100.0, 50.0)),
+        ],
+        "each where the chart draws it, twice as wide"
+    );
+}
+
 /// A group anchored to a page stays on that page, and a number on another anchor says nothing.
 #[test]
 fn a_group_anchored_to_a_page_stays_on_that_page() {

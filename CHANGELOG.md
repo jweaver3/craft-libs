@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-flow, craft-odf: a drawn chart keeps its bars and lines in ODT
+
+- A chart or diagram saved to ODT as a drawing keeps its bars, lines, slices and grid. Only its boxes and texts were written.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
