@@ -17,7 +17,6 @@ const MAX_REF_NAME: usize = 1024;
 
 /// ODF element (local name) ↔ Word field code, for the fields that take no argument.
 const SIMPLE: &[(&str, &str)] = &[
-    ("page-count", "NUMPAGES"),
     ("date", "DATE"),
     ("time", "TIME"),
     ("title", "TITLE"),
@@ -27,13 +26,15 @@ const SIMPLE: &[(&str, &str)] = &[
     ("author-name", "USERNAME"),
     ("description", "COMMENTS"),
     ("keywords", "KEYWORDS"),
-    ("file-name", "FILENAME"),
     ("word-count", "NUMWORDS"),
     ("character-count", "NUMCHARS"),
     ("creation-date", "CREATEDATE"),
     ("modification-date", "SAVEDATE"),
     ("print-date", "PRINTDATE"),
 ];
+
+/// The Word fields showing a text of the document's.
+const TEXT_FIELDS: [&str; 8] = ["TITLE", "SUBJECT", "AUTHOR", "LASTSAVEDBY", "USERNAME", "COMMENTS", "KEYWORDS", "FILENAME"];
 
 /// The sender fields (§7.3.6 `text:sender-firstname` … §7.3.7 `text:sender-state-or-province`).
 const SENDER_PARTS: [&str; 18] = [
@@ -144,14 +145,7 @@ pub(super) fn instr_of(local: &str, a: &Attrs, picture: impl Fn(&str) -> Option<
         // Numbering figures, tables and the like (§7.4.13): Word's `SEQ` and its number format.
         "sequence" => {
             let seq = name("text:name")?;
-            let fmt = match get(a, "style:num-format").map(str::trim) {
-                Some("i") => "roman",
-                Some("I") => "ROMAN",
-                Some("a") => "alphabetic",
-                Some("A") => "ALPHABETIC",
-                _ => "ARABIC",
-            };
-            Some(format!("SEQ {seq} \\* {fmt}"))
+            Some(format!("SEQ {seq} \\* {}", number_switch(a).unwrap_or("ARABIC")))
         }
         // The chapter a page is in (§7.3.8): the nearest heading of its level, by name or number.
         "chapter" => {
@@ -172,15 +166,20 @@ pub(super) fn instr_of(local: &str, a: &Attrs, picture: impl Fn(&str) -> Option<
         // Only the current page's number: "previous" and "next" have no Word equivalent.
         "page-number" => (get(a, "text:select-page").is_none_or(|v| v.trim() == "current")).then(|| {
             // Its own number format, over the page style's (Word's `\*` format switch).
-            match get(a, "style:num-format").map(str::trim) {
-                Some("1") => "PAGE \\* Arabic".to_string(),
-                Some("i") => "PAGE \\* roman".to_string(),
-                Some("I") => "PAGE \\* ROMAN".to_string(),
-                Some("a") => "PAGE \\* alphabetic".to_string(),
-                Some("A") => "PAGE \\* ALPHABETIC".to_string(),
-                _ => "PAGE".to_string(),
+            match number_switch(a) {
+                Some(f) => format!("PAGE \\* {f}"),
+                None if get(a, "style:num-format").map(str::trim) == Some("1") => "PAGE \\* Arabic".to_string(),
+                None => "PAGE".to_string(),
             }
         }),
+        "page-count" => Some(number_switch(a).map_or_else(|| "NUMPAGES".to_string(), |f| format!("NUMPAGES \\* {f}"))),
+        // With its folder, for Word's `\p` (`text:display`). The folder alone has no
+        // Word field.
+        "file-name" => match get(a, "text:display").map(str::trim) {
+            Some("full") => Some("FILENAME \\p".to_string()),
+            Some("path") => None,
+            _ => Some("FILENAME".to_string()),
+        },
         "bookmark-ref" => {
             let name =
                 get(a, "text:ref-name").map(str::trim).filter(|n| !n.is_empty() && n.len() <= MAX_REF_NAME && !n.contains(char::is_whitespace))?;
@@ -231,13 +230,7 @@ pub(super) fn element(instr: &str, result: &str, data_style: Option<&str>) -> Op
         }
         "SEQ" => {
             let seq = words.next().filter(|n| !n.starts_with('\\') && n.len() <= MAX_REF_NAME)?;
-            let fmt = match switch_arg(instr, '*').as_deref() {
-                Some("roman") => "i",
-                Some("ROMAN") => "I",
-                Some("alphabetic") => "a",
-                Some("ALPHABETIC") => "A",
-                _ => "1",
-            };
+            let fmt = num_format(instr).unwrap_or("1");
             let seq = x(seq);
             Some(format!("<text:sequence text:name=\"{seq}\" text:formula=\"ooow:{seq}+1\" style:num-format=\"{fmt}\">{result}</text:sequence>"))
         }
@@ -251,15 +244,20 @@ pub(super) fn element(instr: &str, result: &str, data_style: Option<&str>) -> Op
             Some(format!("<text:chapter text:display=\"{display}\" text:outline-level=\"{level}\">{result}</text:chapter>"))
         }
         "PAGE" => {
-            let fmt = match switch_arg(instr, '*').as_deref() {
-                Some(f) if f.eq_ignore_ascii_case("arabic") => " style:num-format=\"1\"",
-                Some("roman") => " style:num-format=\"i\"",
-                Some("ROMAN") => " style:num-format=\"I\"",
-                Some("alphabetic") => " style:num-format=\"a\"",
-                Some("ALPHABETIC") => " style:num-format=\"A\"",
-                _ => "",
-            };
+            let arabic = || switch_arg(instr, '*').is_some_and(|f| f.eq_ignore_ascii_case("arabic")).then_some("1");
+            let fmt = num_format(instr).or_else(arabic).map(|f| format!(" style:num-format=\"{f}\"")).unwrap_or_default();
             Some(format!("<text:page-number{fmt} text:select-page=\"current\">{result}</text:page-number>"))
+        }
+        "NUMPAGES" => {
+            let fmt = num_format(instr).map(|f| format!(" style:num-format=\"{f}\"")).unwrap_or_default();
+            Some(format!("<text:page-count{fmt}>{result}</text:page-count>"))
+        }
+        // The element would show the property as it is.
+        _ if TEXT_FIELDS.contains(&code.as_str()) && changes_text(instr) => None,
+        // Said, as the name with its folder is what a reader shows otherwise.
+        "FILENAME" => {
+            let display = if words.any(|w| w.eq_ignore_ascii_case("\\p")) { "full" } else { "name-and-extension" };
+            Some(format!("<text:file-name text:display=\"{display}\">{result}</text:file-name>"))
         }
         // An index entry: a mark at its place, its first levels the keys (§8.1.10).
         "XE" => {
@@ -499,6 +497,41 @@ pub(super) fn xe_instr(key1: Option<&str>, key2: Option<&str>, value: &str) -> O
     }
     let levels: Vec<String> = [key1, key2].into_iter().flatten().map(clean).filter(|k| !k.is_empty()).chain([value]).collect();
     Some(format!("XE \"{}\"", levels.join(":")))
+}
+
+/// Whether field code `instr`, one of [`TEXT_FIELDS`], shows another text than the document's: one
+/// the code gives (`AUTHOR "Jane Doe"`), or in another letter case (`\* Upper`).
+fn changes_text(instr: &str) -> bool {
+    let given = instr.split_whitespace().nth(1).is_some_and(|w| !w.starts_with('\\'));
+    let recased = |switch: &str| {
+        let format = switch.split_whitespace().next().unwrap_or("");
+        ["Upper", "Lower", "FirstCap", "Caps"].iter().any(|f| format.eq_ignore_ascii_case(f))
+    };
+    given || instr.split("\\*").skip(1).any(recased)
+}
+
+/// The `style:num-format` of field code `instr`'s number format switch, when it is one
+/// of letters.
+fn num_format(instr: &str) -> Option<&'static str> {
+    match switch_arg(instr, '*')?.as_str() {
+        "roman" => Some("i"),
+        "ROMAN" => Some("I"),
+        "alphabetic" => Some("a"),
+        "ALPHABETIC" => Some("A"),
+        _ => None,
+    }
+}
+
+/// The number format switch of a field element with attributes `a`: the other way round from
+/// [`num_format`].
+fn number_switch(a: &Attrs) -> Option<&'static str> {
+    match get(a, "style:num-format")?.trim() {
+        "i" => Some("roman"),
+        "I" => Some("ROMAN"),
+        "a" => Some("alphabetic"),
+        "A" => Some("ALPHABETIC"),
+        _ => None,
+    }
 }
 
 /// The argument of switch `\sw` in field code `instr` (quoted or one word).
