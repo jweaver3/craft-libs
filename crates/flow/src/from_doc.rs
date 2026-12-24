@@ -984,8 +984,8 @@ fn graphic_inline(
 }
 
 /// A graphic's drawing items ([`craft_wordmodel::graphic::GraphicItem`]) as a group `w` × `h`
-/// points: its shapes as shapes, its text as borderless text boxes centred on their places, its
-/// pictures as pictures. `None` when nothing in it can be drawn so (paths are left out).
+/// points: its shapes as shapes, its paths as lines and freeforms, its text as borderless text boxes
+/// centred on their places, its pictures as pictures. `None` when nothing in it can be drawn so.
 fn graphic_group(
     doc: &Document,
     (w, h): (f32, f32),
@@ -1020,6 +1020,14 @@ fn graphic_group(
                 let inline =
                     Inline::Shape { kind: *kind, w: rect[2] * sx, h: rect[3] * sy, float: None, blocks: Vec::new(), look, path: None, link: None };
                 Some(Member { link: None, x: rect[0] * sx, y: rect[1] * sy, inline })
+            }
+            GraphicItem::Path { segs, fill, stroke, stroke_width } => {
+                let look = BoxLook {
+                    fill: fill.map(|color| craft_wordmodel::fill::Fill::Solid { color, transparency: 0.0 }),
+                    line: stroke.filter(|_| stroke_width.is_finite() && *stroke_width > 0.0).map(|c| (c, stroke_width.min(12.0))),
+                    ..plain.clone()
+                };
+                (look.fill.is_some() || look.line.is_some()).then(|| path_member(segs, (sx, sy), look)).flatten()
             }
             GraphicItem::Text { rect, text, size, color, bold, align, font, .. } if finite(rect) && !text.trim().is_empty() => {
                 let size = if size.is_finite() { size.clamp(1.0, 400.0) } else { 11.0 };
@@ -1076,6 +1084,88 @@ fn graphic_group(
     let frame = Inline::Shape { kind: ShapeKind::Rectangle, w, h, float: None, blocks: Vec::new(), look: plain, path: None, link: None };
     let all = std::iter::once(Member { link: None, x: 0.0, y: 0.0, inline: frame }).chain(members).collect();
     Some(Inline::Group { w, h, float: kept_float(float), members: all, link: None })
+}
+
+/// Steps a curve of a graphic's path is followed by (a freeform has straight lines only).
+const CURVE_STEPS: u8 = 16;
+
+/// The lines through `segs`, scaled by `scale`: its curves by short steps, a part closed when it
+/// says so or is filled.
+fn path_lines(segs: &[craft_wordmodel::graphic::PathSeg], scale: (f32, f32), filled: bool) -> Vec<craft_wordmodel::freeform::FreePath> {
+    use craft_wordmodel::freeform::{FreePath, MAX_POINTS};
+    use craft_wordmodel::graphic::PathSeg;
+    let at = |x: f32, y: f32| [x * scale.0, y * scale.1];
+    let mut paths: Vec<FreePath> = Vec::new();
+    // Where the next line starts: a part closed goes on from its first point.
+    let mut from: Option<[f32; 2]> = None;
+    for seg in segs.iter().take(MAX_POINTS) {
+        let points = match *seg {
+            PathSeg::Move(x, y) => {
+                from = Some(at(x, y));
+                continue;
+            }
+            PathSeg::Close => {
+                if let (None, Some(last)) = (from, paths.last_mut()) {
+                    last.closed = true;
+                    from = last.pts.first().copied();
+                }
+                continue;
+            }
+            PathSeg::Line(x, y) => vec![at(x, y)],
+            PathSeg::Cubic(x1, y1, x2, y2, x, y) => {
+                let start = from.or_else(|| paths.last().and_then(|p| p.pts.last().copied())).unwrap_or(at(x1, y1));
+                let (c1, c2, end) = (at(x1, y1), at(x2, y2), at(x, y));
+                let point = |k: u8| {
+                    let t = f32::from(k) / f32::from(CURVE_STEPS);
+                    let u = 1.0 - t;
+                    let along = |a: f32, b: f32, c: f32, d: f32| u * u * u * a + 3.0 * u * u * t * b + 3.0 * u * t * t * c + t * t * t * d;
+                    [along(start[0], c1[0], c2[0], end[0]), along(start[1], c1[1], c2[1], end[1])]
+                };
+                (1..=CURVE_STEPS).map(point).collect()
+            }
+        };
+        if from.is_some() || paths.is_empty() {
+            paths.push(FreePath { pts: from.take().into_iter().collect(), closed: filled });
+        }
+        if let Some(last) = paths.last_mut() {
+            last.pts.extend(points);
+        }
+    }
+    paths
+}
+
+/// A path of a graphic as a member of its group: one straight line as a line, else a freeform as
+/// big as its points.
+fn path_member(segs: &[craft_wordmodel::graphic::PathSeg], scale: (f32, f32), look: BoxLook) -> Option<Member> {
+    use craft_wordmodel::freeform::Freeform;
+    use craft_wordmodel::para::{Float, ShapeKind};
+    let mut paths = path_lines(segs, scale, look.fill.is_some());
+    let all = || paths.iter().flat_map(|p| p.pts.iter());
+    if all().any(|[x, y]| !x.is_finite() || !y.is_finite()) {
+        return None;
+    }
+    let first = *all().next()?;
+    let [x0, y0] = all().fold(first, |[a, b], [x, y]| [a.min(*x), b.min(*y)]);
+    let [x1, y1] = all().fold(first, |[a, b], [x, y]| [a.max(*x), b.max(*y)]);
+    let (w, h) = (x1 - x0, y1 - y0);
+    let (kind, float, path) = match paths.as_slice() {
+        [line]
+            if !line.closed
+                && let [a, b] = line.pts.as_slice() =>
+        {
+            // From its box's top left to its bottom right, or mirrored when it rises.
+            let rises = (b[0] - a[0]) * (b[1] - a[1]) < 0.0;
+            (ShapeKind::Line, rises.then(|| Float { flip_v: true, ..Float::default() }), None)
+        }
+        _ => {
+            for [x, y] in paths.iter_mut().flat_map(|p| p.pts.iter_mut()) {
+                (*x, *y) = (*x - x0, *y - y0);
+            }
+            (ShapeKind::Freeform, None, Some(Arc::new(Freeform { w, h, paths, ..Freeform::default() }.sanitized())))
+        }
+    };
+    let inline = Inline::Shape { kind, w, h, float: float.map(Box::new), blocks: Vec::new(), look, path, link: None };
+    Some(Member { link: None, x: x0, y: y0, inline })
 }
 
 /// The mark formatting of `out`, the last piece of `p`, when it holds no text (its height, its
