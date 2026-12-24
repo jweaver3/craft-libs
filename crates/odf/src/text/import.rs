@@ -309,7 +309,7 @@ fn add_custom_styles(doc: &mut Document, named: &[super::styles::NamedStyle], od
             id: id.clone(),
             name,
             kind: craft_wordmodel::styles::StyleKind::Paragraph,
-            based_on: (based_on != id).then_some(based_on),
+            based_on: (based_on != id && !look.apart).then_some(based_on),
             para,
             chr: turned_off(model::char_props(&look.fmt), def.off),
             ..Default::default()
@@ -351,6 +351,9 @@ fn apply_look(doc: &mut Document, kind: model::Kind, look: &super::styles::ParaL
     };
     let Some(st) = Arc::make_mut(&mut doc.styles).get_mut(&id) else { return };
     st.chr = model::char_props(&look.fmt);
+    if look.apart {
+        st.based_on = None;
+    }
     let sp = &look.spacing;
     let p = &mut st.para;
     (p.space_before, p.space_after, p.line_spacing) = (sp.before, sp.after, sp.line);
@@ -801,6 +804,8 @@ struct Parsed {
     outline: Option<Vec<super::styles::ListLevel>>,
     /// How the file's heading, title, quotation and preformatted styles look.
     looks: Vec<(model::Kind, super::styles::ParaLook)>,
+    /// What Standard says of text and alignment besides the defaults above.
+    standard: (craft_wordmodel::props::CharProps, Option<craft_wordmodel::Align>),
     /// The document's default paragraph spacing.
     spacing: model::Spacing,
     /// Whether the document kerns pairs of letters by default.
@@ -1022,6 +1027,7 @@ fn parse_tracked(bytes: &[u8], paper: (f32, f32)) -> Result<Parsed, String> {
         shading: styles.doc_shading(),
         spacing: styles.doc_spacing(),
         looks: styles.kind_looks(),
+        standard: styles.standard_look(),
         named,
         named_odt,
         char_styles,
@@ -1069,6 +1075,7 @@ pub fn import_on(bytes: &[u8], page: &SectionProps) -> Result<Document, String> 
         shading,
         spacing,
         looks,
+        standard,
         named,
         named_odt,
         char_styles,
@@ -1154,6 +1161,11 @@ pub fn import_on(bytes: &[u8], page: &SectionProps) -> Result<Document, String> 
     }
     for (kind, look) in &looks {
         apply_look(&mut doc, *kind, look);
+    }
+    // Standard is the document's Normal.
+    if let Some(normal) = Arc::make_mut(&mut doc.styles).get_mut("Normal") {
+        normal.chr.overlay(&standard.0);
+        normal.para.align = standard.1.or(normal.para.align);
     }
     if let Some(s) = settings {
         doc.passthrough.insert(super::package::SETTINGS_PART.into(), std::sync::Arc::new(s));
