@@ -902,6 +902,15 @@ fn parse_tracked(bytes: &[u8], paper: (f32, f32)) -> Result<Parsed, String> {
     // Where tab stops are measured from: as the document's settings say (LibreOffice's own), else
     // the margin, as Word (the standard ties it only to indexes, §19.512.3).
     styles.tabs_from_indent = settings.as_deref().and_then(|s| setting(s, "TabsRelativeToIndent")).unwrap_or(false);
+    // The headers' and footers' styles: `styles.xml`'s alone (ODF 1.3 §3.1.3.3). The body's
+    // automatic styles often have the same names (LibreOffice counts both from `P1`).
+    let page_styles = styles_xml.as_deref().map(|s| {
+        let mut own = Styles::default();
+        own.tabs_from_indent = styles.tabs_from_indent;
+        own.read(s, false);
+        own.resolve_relative_sizes();
+        own
+    });
     // How the space between two paragraphs adds up: as LibreOffice's `AddParaTableSpacing` says
     // (false: the larger of the two, as Word), else the larger (the standard doesn't say).
     let sum_spacing = settings.as_deref().and_then(|s| setting(s, "AddParaTableSpacing")).unwrap_or(false);
@@ -942,7 +951,8 @@ fn parse_tracked(bytes: &[u8], paper: (f32, f32)) -> Result<Parsed, String> {
     let mut repeat_budget = RepeatBudget::full();
     let mut parts = styles_xml
         .as_deref()
-        .map(|x| page_parts::read(x, &styles, &mut pages, &mut fetch, objects, &mut spaces_left, &mut repeat_budget))
+        .zip(page_styles.as_ref())
+        .map(|(x, own)| page_parts::read(x, own, &mut pages, &mut fetch, objects, &mut spaces_left, &mut repeat_budget))
         .unwrap_or_default();
     first_pages(&mut pages);
     let mut body = Body::new(&styles, &pages, &mut fetch);

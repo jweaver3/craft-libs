@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-odf: headers and footers of an ODT keep their own formatting
+
+- A header or footer takes the styles of its own part of the file. It took the body's style of the same name, so it could turn into a heading and lose its tab stops.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
