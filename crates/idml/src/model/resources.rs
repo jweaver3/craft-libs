@@ -216,6 +216,8 @@ pub struct ParagraphAlignmentValues {
     pub last_line_indent: Option<f64>,
     pub space_before: Option<f64>,
     pub space_after: Option<f64>,
+    /// The space between paragraphs of the same style; `Some(None)` is "Ignore" (`SetIgnore`):
+    /// the space before and after apply.
     pub same_para_style_spacing: Option<Option<f64>>,
     pub drop_cap_lines: Option<f64>,
     pub drop_cap_chars: Option<f64>,
@@ -623,7 +625,7 @@ impl ParagraphAlignmentValues {
             }
         }
         if let Some(value) = self.same_para_style_spacing {
-            attrs.push(("SameParaStyleSpacing".to_string(), value.map(crate::value::num).unwrap_or_else(|| "Nothing".to_string())));
+            attrs.push(("SameParaStyleSpacing".to_string(), value.map(crate::value::num).unwrap_or_else(|| "SetIgnore".to_string())));
         }
         if let Some(value) = self.dropcap_detail {
             attrs.push(("DropcapDetail".to_string(), value.to_string()));
