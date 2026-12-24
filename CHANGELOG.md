@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-odf: a shape without a colour of its own is light blue with a black line, as OpenOffice draws it
+
+- OpenOffice 3 leaves its default fill and line colours out of a file. Such shapes were read as dark teal, with their black text on it.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

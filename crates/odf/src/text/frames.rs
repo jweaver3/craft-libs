@@ -18,12 +18,13 @@ use craft_wordmodel::props::Rgb;
 const MAX_LEN: f32 = 1584.0;
 
 /// A drawing shape's fill colour when no style gives one (§20.119 `draw:fill-color` has no
-/// default): WordCraft's shape blue.
-const SHAPE_FILL: Rgb = Rgb(0x15, 0x60, 0x82);
+/// default): the light blue OpenOffice gives new shapes. Its files leave these three out when they
+/// are its own defaults, and LibreOffice draws them so.
+const SHAPE_FILL: Rgb = Rgb(0x99, 0xCC, 0xFF);
 
 /// A drawing shape's line colour when no style gives one (§20.408 `svg:stroke-color` has no
 /// default).
-const SHAPE_LINE: Rgb = Rgb(0x0E, 0x40, 0x5A);
+const SHAPE_LINE: Rgb = Rgb::BLACK;
 
 /// A drawing shape's line width when no style gives one (§20.410 `svg:stroke-width` has no
 /// default), and what a stated width of 0 (a hairline) draws at, points.
@@ -256,8 +257,8 @@ impl Graphic {
     }
 
     /// The look of drawing shape `kind` in this style: a solid fill and line where the styles
-    /// say nothing (the standard gives `draw:fill` and `draw:stroke` no default), in WordCraft's
-    /// colours and line width (nor do `draw:fill-color`, `svg:stroke-color` and
+    /// say nothing (the standard gives `draw:fill` and `draw:stroke` no default), in OpenOffice's
+    /// colours and a hairline (nor do `draw:fill-color`, `svg:stroke-color` and
     /// `svg:stroke-width` have defaults); a line has no fill.
     pub(super) fn shape_look(&self, kind: ShapeKind, defs: &Defs) -> BoxLook {
         let fill = if kind == ShapeKind::Line {

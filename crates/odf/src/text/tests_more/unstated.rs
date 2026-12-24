@@ -137,3 +137,22 @@ fn widow_control_is_the_files_else_on() {
         assert_eq!(on(&saved), widows);
     }
 }
+
+#[test]
+fn text_can_be_read_on_a_shape_whose_style_states_no_colour() {
+    // As OpenOffice 3 saves a new rectangle: neither the shape's style nor the default one names
+    // a colour, and its text is black.
+    let content = format!(
+        r#"<office:document-content {NS_T} {NS_D}><office:automatic-styles><style:style style:name="gr1" style:family="graphic"><style:graphic-properties style:run-through="foreground"/></style:style></office:automatic-styles><office:body><office:text><text:p><draw:rect draw:style-name="gr1" text:anchor-type="as-char" svg:width="2in" svg:height="1in"><text:p>A rectangle</text:p></draw:rect></text:p></office:text></office:body></office:document-content>"#
+    );
+    let d = import(&crate::text::tests::package(&content, None)).unwrap();
+    let [InlineObject::Shape { fill: Some(fill), stroke: Some(line), .. }] = d.body[0].as_para().unwrap().objects.as_slice() else {
+        panic!("a filled and outlined shape")
+    };
+    let luminance = |c: Rgb| {
+        let [r, g, b] = [c.0, c.1, c.2].map(|v| (f32::from(v) / 255.0).powf(2.2));
+        0.2126 * r + 0.7152 * g + 0.0722 * b
+    };
+    let contrast = |c: Rgb| (luminance(fill.main_color()) + 0.05) / (luminance(c) + 0.05);
+    assert!(contrast(Rgb::BLACK) > 4.5 && contrast(*line) > 3.0, "{fill:?} {line:?}");
+}
