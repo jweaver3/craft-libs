@@ -62,6 +62,9 @@ fn kind_styles(doc: &Document, on_outline: &std::collections::BTreeSet<String>) 
         } else if pp.shading_auto {
             para.push_str(" fo:background-color=\"transparent\"");
         }
+        if let Some(snap) = pp.snap_to_grid {
+            para.push_str(&format!(" style:snap-to-layout-grid=\"{snap}\""));
+        }
         if pp.keep_next == Some(true) {
             para.push_str(" fo:keep-with-next=\"always\"");
         }
@@ -163,6 +166,9 @@ fn custom_styles(doc: &Document, named: &std::collections::BTreeSet<String>, on_
         }
         if pp.bidi == Some(true) {
             attrs.push_str(" style:writing-mode=\"rl-tb\"");
+        }
+        if let Some(snap) = pp.snap_to_grid {
+            attrs.push_str(&format!(" style:snap-to-layout-grid=\"{snap}\""));
         }
         // At the width each side is drawn at, as the paragraph's own borders already are by the
         // time the flow model holds them: ODF has no border that is drawn and takes no room
@@ -403,7 +409,11 @@ fn styles_xml(
         x(&body_font),
         // Widow and orphan control as Normal has it, said either way (the standard leaves it open
         // when unsaid, and readers differ: docs/odf-interpretation.md).
-        widows = if normal.widow_control { " fo:widows=\"2\" fo:orphans=\"2\"" } else { " fo:widows=\"0\" fo:orphans=\"0\"" },
+        widows = [
+            if normal.widow_control { " fo:widows=\"2\" fo:orphans=\"2\"" } else { " fo:widows=\"0\" fo:orphans=\"0\"" },
+            if normal.snap_to_grid { "" } else { " style:snap-to-layout-grid=\"false\"" },
+        ]
+        .concat(),
         size = pt(size),
         size_cs = if doc.styles.default_chr.size_cs.is_none() { format!(" style:font-size-complex=\"{}\"", pt(size)) } else { String::new() },
         background = if let Some(bg) = normal.shading {
@@ -439,6 +449,9 @@ fn styles_xml(
     s.push_str(&notes_configuration(doc));
     if let Some(l) = pages.first().and_then(|(_, sec)| sec.line_numbers.as_ref()) {
         s.push_str(&line_numbering_xml(l));
+    }
+    if pages.iter().any(|(_, sec)| sec.grid_line_pitch().is_some()) {
+        s.push_str(super::page_grid::STANDARD_MODE);
     }
     s.push_str("</office:styles><office:automatic-styles>");
     s.push_str(part_styles);
@@ -1394,6 +1407,7 @@ fn page_look(doc: &Document, sec: &SectionProps) -> String {
     if let Some(c) = doc.settings.page_color {
         a.push_str(&format!(" fo:background-color=\"#{}\"", c.hex().to_ascii_lowercase()));
     }
+    a.push_str(&super::page_grid::attrs(sec, doc.styles.resolve_char(None, &Default::default()).size));
     a
 }
 
