@@ -90,6 +90,56 @@ fn a_tables_alignment_width_and_row_heights_are_kept() {
 }
 
 #[test]
+fn a_table_as_wide_as_its_columns_is_not_stretched() {
+    // As DOCX says most tables' width: automatic, with the columns' widths.
+    use craft_wordmodel::{Block, Table, para_block};
+    let table_block = |t: Table| std::sync::Arc::new(Block::Table(t));
+    let table = |cols: &[f32]| {
+        let mut t = Table::new(1, cols.len(), 100.0);
+        t.grid = cols.to_vec();
+        t
+    };
+    let mut outer = table(&[150.0, 150.0]);
+    outer.rows[0].cells[0].blocks.insert(0, table_block(table(&[60.0])));
+    outer.rows[0].cells[1].blocks.insert(0, table_block(table(&[150.0])));
+    let mut d = craft_wordmodel::Document::new();
+    let room = d.last_section.text_width();
+    d.body = vec![table_block(outer), table_block(table(&[room / 2.0; 2])), para_block(craft_wordmodel::Paragraph::new())];
+    let c = content_of(&crate::text::tests::export_model(&d).unwrap());
+    let style = |t: u8| c.split_once(&format!(r#"style:name="Table{t}" "#)).unwrap().1.split_once("/>").unwrap().0;
+    for (t, align) in [(1, "left"), (2, "left"), (3, "margins"), (4, "margins")] {
+        assert!(style(t).contains(&format!(r#"table:align="{align}""#)), "table {t}: {}", style(t));
+    }
+    assert!(style(1).contains(r#"style:width="300pt""#), "{}", style(1));
+}
+
+#[test]
+fn a_table_keeps_its_width_in_a_section_of_another() {
+    use craft_wordmodel::{Block, Paragraph, Table, para_block};
+    let table = |width: f32, fixed: bool| {
+        let mut t = Table::new(1, 1, 100.0);
+        t.grid = vec![width];
+        t.props.fixed = fixed;
+        std::sync::Arc::new(Block::Table(t))
+    };
+    let mut d = craft_wordmodel::Document::new();
+    let room = d.last_section.text_width();
+    let mut thin = d.last_section.clone();
+    thin.margin_left += room / 2.0;
+    let mut end = Paragraph::new();
+    end.section = Some(Box::new(thin));
+    // Wider than its section's text: past the margin when its columns are fixed, else fitted, as
+    // in Word. In the wide section after it, one narrower than that but not than the first.
+    let wide = room * 0.75;
+    d.body = vec![table(wide, true), table(wide, false), para_block(end), table(wide, false), para_block(Paragraph::new())];
+    let c = content_of(&crate::text::tests::export_model(&d).unwrap());
+    for (t, align) in [(1, "left"), (2, "margins"), (3, "left")] {
+        let style = c.split_once(&format!(r#"style:name="Table{t}" "#)).unwrap().1.split_once("/>").unwrap().0;
+        assert!(style.contains(&format!(r#"table:align="{align}""#)), "table {t}: {style}");
+    }
+}
+
+#[test]
 fn columns_are_written_with_their_share_of_the_table() {
     // A table filling the margins of a page narrower than it was made for keeps its columns'
     // proportions only when they are given as shares too (LibreOffice scales by them).
