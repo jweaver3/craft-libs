@@ -425,6 +425,27 @@ fn headings_in_a_style_with_its_own_list_keep_that_list() {
     assert_eq!(["Chapter</", "Annex</", "Section</"].map(open_lists), [0, 1, 0], "{content}");
 }
 
+/// An outline has numbers only: a heading whose style gives it a bullet stays an item of its list,
+/// which has the bullet.
+#[test]
+fn headings_with_a_bullet_from_their_style_keep_it() {
+    use craft_wordmodel::numbering::ListKind;
+    use craft_wordmodel::props::NumRef;
+    use std::sync::Arc;
+    let mut d = Document::from_text("Task");
+    let num = Arc::make_mut(&mut d.numbering).add_list(ListKind::Bullet);
+    Arc::make_mut(&mut d.styles).get_mut("Heading3").unwrap().para.numbering = Some(NumRef { num, level: 0 });
+    let craft_wordmodel::Block::Para(p) = Arc::make_mut(&mut d.body[0]) else { panic!("a paragraph") };
+    p.props.style = Some("Heading3".into());
+    let label = |d: &Document| {
+        let p = d.body[0].as_para().unwrap();
+        let n = d.styles.resolve_para(&p.props).numbering.expect("a list");
+        (p.props.style.clone(), d.numbering.level(n.num, n.level).unwrap().text.clone())
+    };
+    let back = import(&crate::text::tests::export_model(&d).unwrap()).unwrap();
+    assert_eq!(label(&back), label(&d));
+}
+
 /// A heading past level six numbered through its style keeps its list too, as the outline written
 /// numbers only six: read, written from the model and with its style edited.
 #[test]

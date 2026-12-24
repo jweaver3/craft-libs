@@ -653,6 +653,8 @@ fn flow_list(doc: &Document, kind: Kind, list: Option<ListInfo>, p: &Paragraph, 
     } else if !opts.numbered_headings
         && matches!(kind, Kind::Heading(_))
         && li.level < 6
+        // The outline has numbers only.
+        && li.label.and_then(|l| l.bullet()).is_none()
         && (if p.props.numbering.is_none() { style_numbered_by_outline(doc, kind, &li) } else { numbered_by_outline(doc, p, &li) })
     {
         return None;

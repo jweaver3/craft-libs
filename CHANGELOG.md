@@ -7,6 +7,7 @@ All crates share the workspace version. See [the versioning policy](docs/version
 ### craft-flow, craft-odf: headings with a list of their own keep it in ODT files
 
 - Headings whose style numbers them by another list than Heading 1 to 6, such as the "Annex A" of a standard, keep that number in ODT files. They had the chapters' next number, or none.
+- Headings with a bullet from their style, such as a check mark, keep the bullet and its indent.
 
 ### craft-pathops: a point inside a thin curved wall
 
