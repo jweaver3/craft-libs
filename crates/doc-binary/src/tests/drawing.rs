@@ -300,6 +300,63 @@ fn patch_word(file: &[u8], at: &[(usize, u32)]) -> Vec<u8> {
     super::cfb_file(&refs)
 }
 
+/// An `IMsoArray` of `n` elements of `size` bytes (as its header states it).
+fn mso_array(size: u16, n: usize, elements: Vec<u8>) -> Vec<u8> {
+    [&(n as u16).to_le_bytes()[..], &(n as u16).to_le_bytes(), &size.to_le_bytes(), &elements].concat()
+}
+
+fn segments(of: &[u16]) -> Vec<u8> {
+    mso_array(2, of.len(), of.iter().flat_map(|s| s.to_le_bytes()).collect())
+}
+
+#[test]
+fn freeforms_are_drawn_along_their_path() {
+    // In a box of 100 × 200: a line along the top, and a curve down to the lower left.
+    let points = |of: &[(i16, i16)]| mso_array(0xFFF0, of.len(), of.iter().flat_map(|(x, y)| [x.to_le_bytes(), y.to_le_bytes()].concat()).collect());
+    let flag = points(&[(0, 0), (100, 0), (50, 60), (50, 120), (0, 200)]);
+    let box_of = [(0x0142, 100), (0x0143, 200)];
+    // Move, an editing hint (as Word writes before each segment), a line, a curve, close, end.
+    let path = segments(&[0x4000, 0xAC00, 1, 0xAD00, 0x2001, 0x6000, 0x8000]);
+    let tables = |path: Vec<u8>| fopt(&box_of, &[(0x0145, flag.clone()), (0x0146, path), (0x0381, wz("A flag"))]);
+    let exact = tables(path.clone());
+    // As Word writes it: the vertices' length doesn't count the array's header of 6 bytes.
+    let mut short = exact.clone();
+    let vertices_len = 8 + 6 * box_of.len() + 2;
+    short[vertices_len] -= 6;
+    let open = fopt(&[(0x0142, 100), (0x0143, 200), (0x0144, 0)], &[(0x0145, flag.clone())]);
+    let unfilled = tables(segments(&[0x4000, 0xAA00, 1, 0x8000]));
+    // An arc ends at a place its vertices don't give.
+    let arc = tables(segments(&[0x4000, 0xA304, 0x8000]));
+    let kinds = [short, exact, open, unfilled, arc, fopt(&box_of, &[])];
+    let shapes: Vec<_> = kinds.into_iter().enumerate().map(|(i, props)| sp(&[fsp(0, 1026 + i as u32, 0xA00), props])).collect();
+    let art = art_content(&[], &shapes);
+    let spas: Vec<_> = (0..6).map(|i| spa(1026 + i, [0, 0, 1000, 1000], spa_flags(0, 0, 3, false))).collect();
+    let text = "A\u{8}\u{8}\u{8}\u{8}\u{8}\u{8}B\r";
+    let ccp = text.chars().count() as u32;
+    let spec = StructSpec { text, extra_pairs: vec![(40, plc(&[1, 2, 3, 4, 5, 6, 8], &spas.concat())), (50, art)], ..structured_spec(text, ccp) };
+    let doc = read(&struct_doc(&spec)).expect("opens");
+    let p0 = doc.body.first().and_then(|b| b.as_para()).expect("para");
+    let drawn: Vec<_> = p0
+        .objects
+        .iter()
+        .map(|o| match o {
+            InlineObject::Shape { kind: ShapeKind::Freeform, freeform: Some(f), fill, .. } => (f.clone(), fill.is_some()),
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    let [(short, filled), (exact, _), (open, _), (unfilled, painted)] = &drawn[..] else { panic!("{} drawn", drawn.len()) };
+    assert_eq!(short, exact);
+    assert!(*filled && !painted);
+    let [outline] = &short.paths[..] else { panic!("{:?}", short.paths) };
+    assert!(outline.closed);
+    // On the frame of 50 pt: the line runs along its top, the curve down to its lower left.
+    assert_eq!((outline.pts.first(), outline.pts.get(1), outline.pts.last()), (Some(&[0.0, 0.0]), Some(&[50.0, 0.0]), Some(&[0.0, 50.0])));
+    let curve = &outline.pts[1..];
+    assert!(curve.is_sorted_by(|a, b| a[0] > b[0] && a[1] < b[1]) && curve.iter().any(|[x, y]| (x + y - 50.0).abs() > 1.0), "{outline:?}");
+    assert_eq!(open.paths.iter().map(|p| (p.pts.len(), p.closed)).collect::<Vec<_>>(), [(5, false)]);
+    assert_eq!(unfilled.paths.iter().map(|p| (p.pts.len(), p.closed)).collect::<Vec<_>>(), [(2, false)]);
+}
+
 #[test]
 fn dib_becomes_png_and_compressed_metafiles_inflate() {
     // A 2×1 24-bit DIB (BITMAPINFOHEADER, rows padded to 4 bytes).
