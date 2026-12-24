@@ -345,6 +345,37 @@ fn document_properties_round_trip() {
     assert_eq!(r.core.creator, "A. Writer");
 }
 
+/// A level that isn't bulleted and has no text shows nothing before its paragraphs, as the
+/// headings of some files from LibreOffice do. It was read with a bullet for its text.
+#[test]
+fn a_level_without_a_label_has_no_bullet() {
+    use craft_wordmodel::numbering::{AbstractNum, Level, Num};
+    use craft_wordmodel::section::NumFormat;
+    let mut d = Document::new();
+    let label = |format, text: &str| Level { format, text: text.into(), ..Level::default() };
+    let levels = vec![label(NumFormat::None, ""), label(NumFormat::Decimal, ""), label(NumFormat::None, "Note:"), label(NumFormat::Bullet, "")];
+    let numbering = Arc::make_mut(&mut d.numbering);
+    numbering.abstracts = vec![AbstractNum { id: 1, levels, ..Default::default() }];
+    numbering.nums = vec![Num { id: 1, abstract_id: 1, ..Default::default() }];
+    d.body = (0..4)
+        .map(|level| {
+            let mut p = para("text");
+            p.props.numbering = Some(NumRef { num: 1, level });
+            para_block(p)
+        })
+        .collect();
+    let r = round(&d);
+    let labels: Vec<&str> = r
+        .body
+        .iter()
+        .filter_map(|b| b.as_para()?.props.numbering)
+        .filter_map(|n| r.numbering.level(n.num, n.level))
+        .map(|l| l.text.as_str())
+        .collect();
+    assert_eq!(labels.get(..3), Some(["", "", "Note:"].as_slice()));
+    assert!(labels.get(3).is_some_and(|b| !b.is_empty()), "a bullet is always a character");
+}
+
 #[test]
 fn lists_round_trip() {
     use craft_wordmodel::numbering::{AbstractNum, Level, Num};

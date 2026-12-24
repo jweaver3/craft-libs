@@ -265,7 +265,8 @@ fn level_of(l: &RawLvl, lvl_index: usize, fonts: &[String]) -> Level {
             text.push(bullet_char(c));
         }
     }
-    if text.is_empty() {
+    // A bullet has a character; a level of another format without text shows nothing.
+    if text.is_empty() && num_format(l.nfc) == NumFormat::Bullet {
         text.push('\u{2022}');
     }
     // Indents from the level's grpprlPapx.
