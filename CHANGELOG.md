@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-svg: a drawing that states only its width or height keeps its scale
+
+- `paths::import` takes the side a root `<svg>` leaves out from the proportions of its `viewBox`, as viewers do. It took the `viewBox`'s size in millimetres, so the drawing came in at the wrong size and off its place.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
