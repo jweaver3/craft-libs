@@ -97,3 +97,26 @@ pub(super) const TEXT_TAGS: &[(Tag, &str)] = &[
     (Tag::Artist, "Artist"),
     (Tag::Copyright, "Copyright"),
 ];
+
+/// The TIFF field that holds a text of this name. PNG's name for the artist is `Author`.
+fn text_tag(key: &str) -> Option<Tag> {
+    let key = if key.eq_ignore_ascii_case("Author") { "Artist" } else { key };
+    TEXT_TAGS.iter().find(|(_, name)| name.eq_ignore_ascii_case(key)).map(|(tag, _)| *tag)
+}
+
+/// The texts a TIFF is written with. A field holds one value: the last one for it is kept.
+pub(super) fn text_fields(text: &[(String, String)]) -> Vec<(Tag, &str)> {
+    let mut fields: Vec<(Tag, &str)> = Vec::new();
+    for (key, value) in text {
+        let Some(tag) = text_tag(key) else { continue };
+        fields.retain(|(t, _)| *t != tag);
+        fields.push((tag, value));
+    }
+    fields
+}
+
+/// Whether some of these texts have no place in a TIFF.
+pub(crate) fn drops_text(text: &[(String, String)]) -> bool {
+    let fields = text_fields(text);
+    text.iter().any(|(key, value)| !text_tag(key).is_some_and(|tag| fields.contains(&(tag, value))))
+}

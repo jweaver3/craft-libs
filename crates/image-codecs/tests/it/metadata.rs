@@ -251,6 +251,26 @@ fn png_unicode_text_uses_itxt() {
     assert_eq!(back, want);
 }
 
+/// A picture's description, author and copyright line survive a save as TIFF, whatever letters
+/// they are written in, and the save says when a text has no place in the file.
+#[cfg(feature = "tiff")]
+#[test]
+fn tiff_keeps_credits_and_reports_texts_it_has_no_field_for() {
+    let text = |pairs: &[(&str, &str)]| pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect::<Vec<_>>();
+    let mut img = test_image(ChannelLayout::Rgb, SampleType::U8);
+    img.meta.text = text(&[("Description", "Grüße aus 京都"), ("Author", "Zoë"), ("Copyright", "© Zoë")]);
+    let back = decode(&encode(&img, Format::Tiff, &EncodeOptions::default()).unwrap()).unwrap().meta.text;
+    for (key, value) in [("Description", "Grüße aus 京都"), ("Artist", "Zoë"), ("Copyright", "© Zoë")] {
+        assert!(back.contains(&(key.into(), value.into())), "{key}: {back:?}");
+    }
+    assert!(!fidelity_warnings(&img, Format::Tiff).contains(&FidelityWarning::TextDropped));
+
+    for lost in [text(&[("Description", "kept"), ("Title", "no field")]), text(&[("Artist", "Zoë"), ("Author", "someone else")])] {
+        img.meta.text = lost;
+        assert!(fidelity_warnings(&img, Format::Tiff).contains(&FidelityWarning::TextDropped), "{:?}", img.meta.text);
+    }
+}
+
 #[test]
 fn png_xmp_in_itxt_keyword() {
     let mut img = test_image(ChannelLayout::Gray, SampleType::U8);

@@ -306,7 +306,9 @@ pub fn fidelity_warnings_with(image: &Image, format: Format, opts: &EncodeOption
         let dpx_key = |_: &str| false;
         // DPX keeps its own header fields, not free-form text.
         let text_kept = |k: &str| c.text && (format != Format::Dpx || dpx_key(k));
-        if m.text.iter().any(|(k, _)| !text_kept(k)) {
+        // So does TIFF, which has fields for a few texts.
+        let tiff_drops_text = format == Format::Tiff && crate::codecs::tiff::drops_text(&m.text);
+        if tiff_drops_text || m.text.iter().any(|(k, _)| !text_kept(k)) {
             w.push(W::TextDropped);
         }
     }

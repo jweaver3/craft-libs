@@ -1,5 +1,5 @@
 use super::bands::convert_ab;
-use super::tags::{F, TAG_IMAGE_SOURCE_DATA, TAG_PHOTOSHOP, TAG_XMP, TEXT_TAGS};
+use super::tags::{F, TAG_IMAGE_SOURCE_DATA, TAG_PHOTOSHOP, TAG_XMP, text_fields};
 use super::{
     ChannelLayout, CmykA16, CmykA32F, CodecError, Cow, EncodeOptions, ExifDirs, GrayA8, GrayA16, GrayA32F, Image, Lab8, Lab16, LabA8, LabA16,
     PhotometricInterpretation, Plan, Rational, ResolutionUnit, SampleFormat, SampleType, Tag, TiffColorType, TiffCompression, TiffEncoder, TiffKind,
@@ -22,6 +22,21 @@ impl TiffValue for Undefined<'_> {
     }
     fn data(&self) -> Cow<'_, [u8]> {
         Cow::Borrowed(self.0)
+    }
+}
+
+/// Text with TIFF type ASCII (2). Characters outside ASCII go as UTF-8, as other software writes
+/// them (the `tiff` crate's own `str` refuses them).
+struct Text<'a>(&'a str);
+
+impl TiffValue for Text<'_> {
+    const BYTE_LEN: u8 = 1;
+    const FIELD_TYPE: Type = Type::ASCII;
+    fn count(&self) -> usize {
+        self.0.len() + 1
+    }
+    fn data(&self) -> Cow<'_, [u8]> {
+        Cow::Owned([self.0.as_bytes(), &[0]].concat())
     }
 }
 
@@ -327,7 +342,7 @@ where
         d.write_tag(Tag::Unknown(TAG_XMP), xmp)?;
     }
     for (tag, s) in &tags.text {
-        d.write_tag(*tag, *s)?;
+        d.write_tag(*tag, Text(s))?;
     }
     if let Some(e) = &tags.exif {
         // The EXIF block's descriptive IFD0 tags, unless the text metadata already wrote them.
@@ -606,16 +621,7 @@ fn encode_ready(img: &Image, opts: &EncodeOptions) -> Result<Vec<u8>, CodecError
     } else {
         tiff::encoder::Predictor::None
     };
-    let text: Vec<(Tag, &str)> = if opts.embed_metadata {
-        img.meta
-            .text
-            .iter()
-            .filter_map(|(k, v)| TEXT_TAGS.iter().find(|(_, key)| key.eq_ignore_ascii_case(k)).map(|(t, _)| (*t, v.as_str())))
-            .filter(|(_, v)| v.is_ascii() && !v.contains('\0'))
-            .collect()
-    } else {
-        Vec::new()
-    };
+    let text = if opts.embed_metadata { text_fields(&img.meta.text) } else { Vec::new() };
     // TIFF writes no Orientation tag (= 1): keep the XMP from contradicting it.
     let xmp = if opts.embed_metadata { img.meta.xmp.as_deref().map(|x| crate::resolution::export_xmp(x, img.meta.dpi)) } else { None };
     if img.meta.extra_samples.len() > crate::MAX_EXTRA_SAMPLES {
