@@ -312,8 +312,8 @@ pub(super) struct Body<'a> {
     /// Open lists: (style name, item open, item used).
     lists: Vec<(Option<String>, bool)>,
     item_used: Vec<bool>,
-    /// Lists outside the table cells being read, and the list number there.
-    lists_saved: Vec<(Vec<(Option<String>, bool)>, Vec<bool>, u32)>,
+    /// Lists outside the table cells being read, and the list numbers there (`list_id`, `list_first`).
+    lists_saved: Vec<(Vec<(Option<String>, bool)>, Vec<bool>, [u32; 2])>,
     tables: Vec<TableB>,
     cells: Vec<Cell>,
     /// The open cells' `table:number-columns-repeated`, in step with `cells`.
@@ -443,6 +443,13 @@ pub(super) struct Body<'a> {
     next_list: u32,
     list_xml_ids: HashMap<String, u32>,
     item_start: Option<u32>,
+    /// The lists an item's start value began in another one's sublist: how deep, and that list.
+    /// They last until an item above that sublist.
+    sub_restarts: HashMap<u32, (usize, u32)>,
+    /// The list each list is at now, by the number it began with: another one after a restart.
+    lists_now: HashMap<u32, u32>,
+    /// The number the list being read began with.
+    list_first: u32,
     /// Comments by `office:name`: their flow ids; and the next flow id.
     comment_names: HashMap<String, u32>,
     next_comment: u32,
@@ -561,6 +568,9 @@ impl<'a> Body<'a> {
             next_list: 1,
             list_xml_ids: HashMap::new(),
             item_start: None,
+            sub_restarts: HashMap::new(),
+            lists_now: HashMap::new(),
+            list_first: 0,
         }
     }
 
@@ -585,9 +595,31 @@ impl<'a> Body<'a> {
         {
             self.list_xml_ids.entry(x.to_string()).or_insert(id);
         }
-        self.list_id = id;
+        self.list_first = id;
+        self.list_id = self.lists_now.get(&id).copied().unwrap_or(id);
         self.last_list = Some(id);
         self.item_start = None;
+    }
+
+    /// An item `depth` lists deep restarts the numbering at `start`: a list of its own from
+    /// there, in a sublist until the next item above it, which goes on with the list it is in.
+    fn restart_list(&mut self, depth: usize, start: u32) {
+        self.leave_sub_restarts(depth.saturating_sub(1));
+        let outer = self.list_id;
+        self.list_id = self.new_list_id();
+        if depth > 1 {
+            self.sub_restarts.insert(self.list_id, (depth, outer));
+        }
+        self.lists_now.insert(self.list_first, self.list_id);
+        self.item_start = Some(start);
+    }
+
+    /// Back to the list that goes on `depth` lists deep, when a sublist's restart was the last.
+    fn leave_sub_restarts(&mut self, depth: usize) {
+        while let Some((_, outer)) = self.sub_restarts.get(&self.list_id).filter(|(d, _)| *d > depth) {
+            self.list_id = *outer;
+            self.lists_now.insert(self.list_first, self.list_id);
+        }
     }
 
     /// [`Body::feed_at`] for a section hidden (§19.818 `text:display="none"`): what it holds is
@@ -1216,6 +1248,9 @@ impl Body<'_> {
             let style = self.lists.iter().rev().find_map(|l| l.0.clone());
             let level = style.and_then(|s| self.styles.lists.get(&s)).and_then(|v| v.get(lv.min(9)).copied()).unwrap_or_default();
             let start = self.item_start.take().unwrap_or(level.start);
+            if self.item_used.last() == Some(&false) {
+                self.leave_sub_restarts(lv + 1);
+            }
             p.list = Some(ListInfo { ordered: level.ordered, level: lv.min(8) as u8, start, list: self.list_id, num: 0, label: level.label });
             self.para_cont = self.item_used.last().copied().unwrap_or(false);
             if let Some(u) = self.item_used.last_mut() {
@@ -1597,7 +1632,7 @@ impl Body<'_> {
                 self.formulas.push(get(a, "table:formula").and_then(super::cell_formula::word_of));
                 self.containers.push(Vec::new());
                 self.cell_tops.push(self.containers.len());
-                self.lists_saved.push((std::mem::take(&mut self.lists), std::mem::take(&mut self.item_used), self.list_id));
+                self.lists_saved.push((std::mem::take(&mut self.lists), std::mem::take(&mut self.item_used), [self.list_id, self.list_first]));
             }
             "covered-table-cell" => {
                 if let Some(t) = self.tables.last_mut() {
@@ -2026,11 +2061,9 @@ impl Body<'_> {
             }
             "list-item" | "list-header" => {
                 let header = local(q) == "list-header";
-                // An item restarting the numbering begins a list of its own from there.
+                // An item restarting the numbering begins a list from there.
                 if let Some(v) = get(a, "text:start-value").and_then(|v| v.trim().parse::<u32>().ok()) {
-                    self.list_id = self.new_list_id();
-                    self.last_list = Some(self.list_id);
-                    self.item_start = Some(v.min(32_767));
+                    self.restart_list(self.lists.len(), v.min(32_767));
                 }
                 if let Some(l) = self.lists.last_mut() {
                     l.1 = true;
@@ -2218,7 +2251,7 @@ impl Body<'_> {
         if let Some(f) = self.formulas.pop().flatten() {
             super::cell_formula::into_field(&mut blocks, f);
         }
-        (self.lists, self.item_used, self.list_id) = self.lists_saved.pop().unwrap_or_default();
+        (self.lists, self.item_used, [self.list_id, self.list_first]) = self.lists_saved.pop().unwrap_or_default();
         let mut cell = self.cells.pop().unwrap_or_default();
         let repeat = self.cell_repeat.pop().unwrap_or(1);
         let styled = self.cell_styled.pop().unwrap_or(true);
