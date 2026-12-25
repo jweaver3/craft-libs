@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-doc-binary: automatic space around paragraphs is kept
+
+- A paragraph or style set to automatic space before or after (Word's "Auto", as in web pages) keeps it when a .doc file is read or saved. It got the 5 pt stated beside the setting instead of 14 pt.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

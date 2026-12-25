@@ -48,6 +48,9 @@ const P_DXC_LEFT: u16 = 0x4456;
 const P_DXC_FIRST: u16 = 0x4457;
 const P_DYA_BEFORE: u16 = 0xA413;
 const P_DYA_AFTER: u16 = 0xA414;
+// Automatic space before and after (sprmPFDyaBeforeAuto, sprmPFDyaAfterAuto), whatever the two above say.
+const P_BEFORE_AUTO: u16 = 0x245B;
+const P_AFTER_AUTO: u16 = 0x245C;
 const P_DYA_LINE: u16 = 0x6412;
 const P_KEEP: u16 = 0x2405; // keep lines together
 const P_KEEP_FOLLOW: u16 = 0x2406; // keep with next
@@ -472,6 +475,8 @@ pub(crate) fn apply_para(p: &mut ParaProps, prl: &Prl) {
                 p.space_after = Some((v as f32 / 20.0).clamp(0.0, 3168.0));
             }
         }
+        P_BEFORE_AUTO => p.space_before_auto = prl.operand.first().map(|&on| on != 0),
+        P_AFTER_AUTO => p.space_after_auto = prl.operand.first().map(|&on| on != 0),
         // LSPD ([MS-DOC] §2.9.150): a signed dyaLine, then fMultLinespace. In lines (240ths) when
         // fMultLinespace is 1; else twips, at least when positive and exactly when negative.
         P_DYA_LINE => {
