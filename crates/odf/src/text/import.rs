@@ -9,10 +9,11 @@ pub(super) fn read_entry(z: &mut crate::Package<'_>, name: &str) -> Option<Vec<u
     z.read(name).ok().flatten()
 }
 
-/// [`read_entry`], for a part whose markup is kept and saved back as it was read: damage in it is
-/// mended first ([`super::xml::mended`]).
+/// [`read_entry`], for a part whose markup is kept and saved back as it was read: as UTF-8 text
+/// without a byte-order mark, in which the reader counts its places, and damage in it mended
+/// ([`super::xml::mended`]).
 fn read_part(z: &mut crate::Package<'_>, name: &str) -> Option<Vec<u8>> {
-    let part = read_entry(z, name)?;
+    let part = craft_xml::to_utf8(&read_entry(z, name)?).into_owned();
     let mended = match super::xml::mended(&part) {
         std::borrow::Cow::Borrowed(_) => None,
         std::borrow::Cow::Owned(mended) => Some(mended),

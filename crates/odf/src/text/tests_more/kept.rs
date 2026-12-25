@@ -1033,3 +1033,20 @@ fn a_damaged_part_is_not_saved_back_damaged() {
         assert_eq!(texts(&import(&saved).unwrap()), expected, "{damage}");
     }
 }
+
+/// The mark is no damage: places in the markup are counted from after it.
+#[test]
+fn a_part_with_a_byte_order_mark_is_read_whole() {
+    let para = "<text:p>R&amp;D</text:p>";
+    for (damage, end) in [("none", "</text:p>"), ("a missing end tag", "")] {
+        let content = format!(
+            "\u{FEFF}<office:document-content {NS_T}><office:body><office:text>{para}<text:p>next{end}</office:text></office:body></office:document-content>"
+        );
+        let d = import(&package(&content, None)).unwrap();
+        let texts: Vec<_> = d.body.iter().filter_map(|b| b.as_para()).map(|p| p.text.as_str()).collect();
+        assert_eq!(texts, ["R&D", "next"], "{damage}");
+        let saved = content_of(&export(&d).unwrap());
+        assert!(saved.contains(para), "{damage}: {saved}");
+        craft_xml::Options::default().strict().parse(saved.as_bytes()).unwrap_or_else(|e| panic!("{damage}: {e}: {saved}"));
+    }
+}
