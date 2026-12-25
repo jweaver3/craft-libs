@@ -431,6 +431,29 @@ fn tables() {
 }
 
 #[test]
+fn a_sheet_listed_without_a_relationship_is_listed_again() {
+    let mut doc = read(&craft_xlsx::testing::workbook(&[("One", ""), ("Two", "")], &[]).unwrap());
+    let module = SheetEntry {
+        name: "Module1".into(),
+        sheet_id: 3,
+        visibility: Visibility::VeryHidden,
+        rel_id: String::new(),
+        kind: SheetKind::Other(String::new()),
+        part: None,
+    };
+    doc.workbook.sheets.insert(1, module.clone());
+    doc.worksheets.insert(1, None);
+    let again = read(&doc.write().unwrap());
+    assert_eq!(again.workbook.sheets[1], module);
+    assert_eq!(again.worksheets.iter().map(Option::is_some).collect::<Vec<_>>(), [true, false, true]);
+    assert_eq!(read(&again.write().unwrap()).workbook.sheets, again.workbook.sheets);
+    // A worksheet without its content is still refused.
+    doc.worksheets[2] = None;
+    doc.workbook.sheets[2].rel_id.clear();
+    assert!(doc.write().is_err());
+}
+
+#[test]
 fn a_new_workbook() {
     let cell = |at: &str, value| Cell { at: CellRef::parse(at).unwrap(), value, ..Cell::default() };
     let doc = Document {
