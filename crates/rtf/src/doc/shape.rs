@@ -37,6 +37,8 @@ pub(super) struct ShapeSt {
     by: Option<Anchor>,
     bx_ignore: bool,
     by_ignore: bool,
+    /// `\shpz`, the place in the stacking order, as [`Float::z`] has it: one more, 0 for none.
+    z: u32,
     wr: Option<i32>,
     wrk: i32,
     behind: bool,
@@ -184,6 +186,7 @@ impl Reader {
             "shpwr" => s.wr = Some(pv),
             "shpwrk" => s.wrk = pv,
             "shpfblwtxt" => s.behind = p != Some(0),
+            "shpz" => s.z = u32::try_from(pv).map_or(0, |z| z + 1),
             "sp" => {}
             "sn" => {
                 s.sn.clear();
@@ -414,7 +417,8 @@ impl Reader {
         }
         let blocks = std::mem::take(&mut s.blocks);
         s.read = true;
-        self.para.inlines.push(Inline::Shape { kind, w, h, float: Some(Box::new(f)), blocks, look, path: None, link: None });
+        let z = if f.wrap == Wrap::Inline { 0 } else { s.z };
+        self.para.inlines.push(Inline::Shape { kind, w, h, float: Some(Box::new(Float { z, ..f })), blocks, look, path: None, link: None });
         self.para_has = true;
     }
 }

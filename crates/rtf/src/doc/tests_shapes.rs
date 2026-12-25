@@ -137,6 +137,17 @@ fn the_picture_after_a_shape_read_is_not_a_second_copy() {
 }
 
 #[test]
+fn shapes_stack_in_the_files_order() {
+    let shape = |z: &str| format!(r"{{\shp{{\*\shpinst\shpright2400\shpbottom800\shpwr3{z}{{\sp{{\sn shapeType}}{{\sv 1}}}}}}}}");
+    let d =
+        import(format!(r"{{\rtf1 {}{}{}{}Text\par}}", shape(r"\shpz2"), shape(r"\shpz0"), shape(r"\shpz2147483647"), shape("")).as_bytes()).unwrap();
+    let z: Vec<u32> = shapes(&d).iter().map(|s| s.5.z).collect();
+    assert!(z[1] > 0 && z[1] < z[0] && z[0] < z[2], "{z:?}");
+    // 0 is a shape without a place of its own.
+    assert_eq!(z[3], 0);
+}
+
+#[test]
 fn a_shape_behind_text_is_placed_on_the_page() {
     let rtf = r"{\rtf1\ansi {\shp{\*\shpinst\shpleft1440\shptop2880\shpright4320\shpbottom4320\shpbxpage\shpbypage\shpwr3\shpfblwtxt1
 {\sp{\sn shapeType}{\sv 3}}{\sp{\sn posh}{\sv 2}}{\sp{\sn fFilled}{\sv 0}}{\sp{\sn lineColor}{\sv 255}}{\sp{\sn lineWidth}{\sv 25400}}
