@@ -1154,6 +1154,10 @@ impl Body<'_> {
         if std::mem::take(&mut self.break_next) && !new_page {
             pb = true;
         }
+        // A custom style that is no heading's doesn't say the level.
+        if look.named.is_some() && !matches!(look.kind, Kind::Heading(_)) {
+            level = level.or(heading.map(|h| h.clamp(1, 10) - 1));
+        }
         let mut p = Para { kind, align, page_break: pb, keep_next, spacing: look.spacing, ..Default::default() };
         // A paragraph starting a column (`fo:break-before="column"`): Word's column break first.
         if look.column_break && !pb {
@@ -1166,6 +1170,9 @@ impl Body<'_> {
         if let Some(n) = look.named {
             // The ODF name for now; import makes it the document style's id.
             p.extra.get_or_insert_with(Default::default).style = Some(n);
+        }
+        if look.off_outline && heading.is_some_and(|h| self.styles.numbers_level(h)) {
+            p.extra.get_or_insert_with(Default::default).numbering = Some(craft_wordmodel::props::NumRef { num: 0, level: 0 });
         }
         if look.shading.is_some() || look.shading_auto {
             let extra = p.extra.get_or_insert_with(Default::default);

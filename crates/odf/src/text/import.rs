@@ -366,8 +366,9 @@ fn apply_look(doc: &mut Document, kind: model::Kind, look: &super::styles::ParaL
 
 /// Number the headings as the outline style `levels` does (ODF 1.3 §16.34): one list whose
 /// levels carry the outline's formats, each linked to its heading style, which numbers its
-/// paragraphs through it, as Word's numbered headings do. Levels without a number are left so.
-fn number_headings(doc: &mut Document, levels: &[super::styles::ListLevel]) {
+/// paragraphs through it, as Word's numbered headings do. Levels without a number are left so, and
+/// the styles `off` (as document ids) too.
+fn number_headings(doc: &mut Document, levels: &[super::styles::ListLevel], off: &std::collections::BTreeSet<String>) {
     use craft_wordmodel::numbering::{AbstractNum, ListKind, Num, levels_for};
     use craft_wordmodel::props::NumRef;
     let numbered: Vec<bool> = (0..9).map(|i| levels.get(i).is_some_and(|l| l.ordered)).collect();
@@ -394,9 +395,7 @@ fn number_headings(doc: &mut Document, levels: &[super::styles::ListLevel]) {
                 level.text = String::new();
             }
         }
-        if i < 6 {
-            level.style = Some(format!("Heading{}", i + 1));
-        }
+        level.style = (i < 6).then(|| format!("Heading{}", i + 1)).filter(|id| !off.contains(id));
     }
     let numbering = Arc::make_mut(&mut doc.numbering);
     let aid = numbering.abstracts.iter().map(|a| a.id + 1).max().unwrap_or(0);
@@ -405,21 +404,26 @@ fn number_headings(doc: &mut Document, levels: &[super::styles::ListLevel]) {
     numbering.nums.push(Num { id: nid, abstract_id: aid, ..Default::default() });
     let styles = Arc::make_mut(&mut doc.styles);
     for (i, on) in numbered.iter().enumerate() {
-        if *on && let Some(st) = styles.get_mut(&format!("Heading{}", i + 1)) {
+        let id = format!("Heading{}", i + 1);
+        if *on
+            && !off.contains(&id)
+            && let Some(st) = styles.get_mut(&id)
+        {
             st.para.numbering = Some(NumRef { num: nid, level: i as u8 });
         }
     }
     // LibreOffice numbers a custom style at an outline level along with that level's headings.
-    for st in &mut styles.styles {
+    for st in styles.styles.iter_mut().filter(|st| !off.contains(&st.id)) {
         if let Some(l) = st.para.outline_level.filter(|l| numbered.get(usize::from(*l)) == Some(&true)) {
             st.para.numbering = Some(NumRef { num: nid, level: l });
         }
     }
-    // A style at a level the outline doesn't number doesn't take its parent's number from it.
+    // A style the outline doesn't number, or at a level it doesn't, doesn't take its parent's
+    // number from it.
     let of_outline = |st: &craft_wordmodel::styles::Style| {
         let at = craft_wordmodel::props::ParaProps { style: Some(st.id.clone()), ..Default::default() };
         st.para.numbering.is_none()
-            && st.para.outline_level.is_some_and(|l| numbered.get(usize::from(l)) != Some(&true))
+            && (off.contains(&st.id) || st.para.outline_level.is_some_and(|l| numbered.get(usize::from(l)) != Some(&true)))
             && styles.resolve_para(&at).numbering.is_some_and(|n| n.num == nid)
     };
     let unnumbered: Vec<String> = styles.styles.iter().filter(|st| of_outline(st)).map(|st| st.id.clone()).collect();
@@ -429,16 +433,15 @@ fn number_headings(doc: &mut Document, levels: &[super::styles::ListLevel]) {
             st.para.numbering = Some(NumRef { num: 0, level: 0 });
         }
     }
-    // A heading's own outline level goes before its style's: LibreOffice numbers it by that level.
-    // A heading in a list is that list's.
+    // A heading's own outline level goes before its style's, which may have none: LibreOffice
+    // numbers it by that level, unless its style is one of `off`. A heading in a list is that
+    // list's.
     let styles = doc.styles.clone();
     each_body_para(&mut doc.body, 0, &mut |p| {
         let Some(l) = p.props.outline_level.filter(|_| p.props.numbering.is_none()) else { return };
         let style = styles.resolve_para(&craft_wordmodel::props::ParaProps { style: p.props.style.clone(), ..Default::default() });
-        if style.outline_level.is_none() {
-            return;
-        }
-        let own = (numbered.get(usize::from(l)) == Some(&true)).then_some(NumRef { num: nid, level: l });
+        let on = numbered.get(usize::from(l)) == Some(&true) && !p.props.style.as_ref().is_some_and(|id| off.contains(id));
+        let own = on.then_some(NumRef { num: nid, level: l });
         if own != style.numbering {
             // (`num: 0` switches the style's number off.)
             p.props.numbering = Some(own.unwrap_or(NumRef { num: 0, level: 0 }));
@@ -1161,7 +1164,12 @@ pub fn import_on(bytes: &[u8], page: &SectionProps) -> Result<Document, String> 
     add_custom_styles(&mut doc, &named, &named_odt, tabs_from_indent);
     add_char_styles(&mut doc, &char_styles, &char_defs);
     if let Some(levels) = &outline {
-        number_headings(&mut doc, levels);
+        let kinds = looks.iter().filter(|(_, l)| l.off_outline).filter_map(|(k, _)| match k {
+            model::Kind::Heading(n) => Some(format!("Heading{n}")),
+            _ => None,
+        });
+        let customs = named.iter().zip(&named_odt).filter(|(s, _)| s.look.off_outline).map(|(_, odt)| super::styles::style_id(odt));
+        number_headings(&mut doc, levels, &kinds.chain(customs).collect());
     }
     doc.last_section = last;
     page_parts::add(&mut doc, parts);
