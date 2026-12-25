@@ -140,7 +140,7 @@ impl Reader {
         if self.destination_word(w, p, on, pv) {
             return;
         }
-        if self.border_word(w, pv) {
+        if self.border_word(w, pv) || self.hyphenation.word(w, p) {
             return;
         }
         match w {
@@ -285,6 +285,7 @@ impl Reader {
             "widowctrl" => self.st.widow_doc = on,
             "widctlpar" => self.st.widctlpar = Some(on),
             "nowidctlpar" => self.st.widctlpar = Some(false),
+            "hyphpar" => self.st.hyphpar = Some(on),
             "intbl" => self.st.intbl = true,
             "ls" => self.st.ls = Some(pv),
             "ilvl" => self.st.ilvl = pv.clamp(0, 8) as u8,

@@ -2649,6 +2649,25 @@ fn prior_props(doc: &Document) -> &craft_wordmodel::props::ParaProps {
     &doc.body[0].as_para().unwrap().props.fmt_change.as_deref().unwrap().old
 }
 
+/// A file's automatic hyphenation (`\hyphauto`), its zone and limits, and the paragraphs that opt
+/// out of it are kept, and saved again.
+#[test]
+fn hyphenation_is_read_and_saved() {
+    let d = import(br"{\rtf1\ansi\hyphhotz425\hyphconsec3\hyphcaps0\hyphauto1 Hyphenated\par\pard\hyphpar0 Not here\par\pard Again\par}").unwrap();
+    let look = |d: &Document| {
+        let s = &d.settings;
+        let off: Vec<bool> = d.body.iter().filter_map(|b| Some(d.styles.resolve_para(&b.as_para()?.props).suppress_hyphens)).collect();
+        (s.auto_hyphenation, s.hyphenation_zone, s.consecutive_hyphen_limit, s.hyphenate_caps, off)
+    };
+    assert_eq!(look(&d), (true, 21.25, 3, false, vec![false, true, false]));
+    assert_eq!(look(&import(export(&d).as_bytes()).unwrap()), look(&d));
+
+    // A file that states nothing isn't hyphenated, like a new document.
+    let plain = import(br"{\rtf1\ansi Text\par}").unwrap();
+    assert_eq!(look(&plain).0, craft_wordmodel::Settings::default().auto_hyphenation);
+    assert!(!export(&plain).contains("\\hyph"));
+}
+
 /// Every line-spacing rule, explicit zeros and a hanging indent survive repeated RTF saves.
 #[test]
 fn saving_keeps_prior_paragraph_spacing() {

@@ -4,6 +4,14 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-rtf: a hyphenated document stays hyphenated
+
+- An RTF file that turns automatic hyphenation on (`\hyphauto`) opens hyphenated, with its hyphenation zone, its limit of lines in a row and its choice for words in capitals. Paragraphs that opt out of it stay whole. All of it is saved to RTF again.
+
+### craft-flow: a tracked flow says which paragraphs aren't hyphenated
+
+- `Para::extra` of `from_doc_with` with `FlowOpts::tracked` also holds `suppress_hyphens: Some(true)` where the paragraph has it. It held only widow control off.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

@@ -792,6 +792,9 @@ impl Writer {
         // document's `\widowctrl`, which the reader leaves off unless the file asks for it.
         let widow_off = p.extra.as_ref().is_some_and(|x| x.widow_control == Some(false));
         out.push_str(if widow_off { "\\nowidctlpar" } else { "\\widctlpar" });
+        if p.extra.as_ref().is_some_and(|x| x.suppress_hyphens == Some(true)) {
+            out.push_str("\\hyphpar0");
+        }
         match p.kind {
             Kind::Quote => out.push_str("\\li720\\ri720\\i"),
             Kind::Code => {
@@ -1024,6 +1027,7 @@ pub fn export_with_generator(doc: &Document, generator: &str) -> String {
     let mut body = String::new();
     // Every section starts with its own `\sectd`; `\sect` breaks only where there are several.
     let secs: Vec<craft_wordmodel::SectionProps> = doc.sections().into_iter().map(|(_, s)| s.clone()).collect();
+    body.push_str(&super::reader::hyphenation::words(doc));
     if let Some(first) = secs.first() {
         body.push_str(&sect_words(first));
     }
