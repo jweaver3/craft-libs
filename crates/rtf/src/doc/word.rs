@@ -623,6 +623,16 @@ impl Reader {
                     level.format = ListLevel::format_of(value);
                 }
             }
+            "leveljc" | "leveljcn" => {
+                if let Some(level) = self.list_cur.last_mut() {
+                    level.align = match value {
+                        0 => Some(Align::Left),
+                        1 => Some(Align::Center),
+                        2 => Some(Align::Right),
+                        _ => None,
+                    };
+                }
+            }
             "levelstartat" => {
                 if let Some(level) = self.list_cur.last_mut() {
                     // Word keeps a level's start number to 0..=32767.

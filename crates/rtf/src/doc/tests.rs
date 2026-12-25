@@ -2612,6 +2612,26 @@ fn a_list_level_without_level_text_or_start_keeps_its_old_reading() {
     );
 }
 
+/// Roman numbers line up at their right (`\leveljc2`), as Word's own lists set them.
+#[test]
+fn a_right_aligned_list_number_stays_right_aligned() {
+    let d = import(
+        br#"{\rtf1\ansi
+{\*\listtable{\list
+{\listlevel\levelnfc0\levelnfcn0\leveljc0\leveljcn0\levelstartat1{\leveltext\'02\'00.;}{\levelnumbers\'01;}}
+{\listlevel\levelnfc2\levelnfcn2\leveljc2\leveljcn2\levelstartat1{\leveltext\'02\'01.;}{\levelnumbers\'01;}}
+\listid1}}
+{\*\listoverridetable{\listoverride\listid1\listoverridecount0\ls1}}
+\pard\ls1\ilvl0 one\par
+\pard\ls1\ilvl1 roman\par
+}"#,
+    )
+    .unwrap();
+    let aligns: Vec<Align> =
+        d.body.iter().filter_map(|b| b.as_para()?.props.numbering).filter_map(|n| d.numbering.level(n.num, n.level).map(|l| l.align)).collect();
+    assert_eq!(aligns, [Align::Left, Align::Right]);
+}
+
 /// Hostile list tables read without a panic and within bounds: a level text whose length runs
 /// past its characters, a length of 255 with a long text, out-of-range start numbers and number
 /// format codes, and a level text outside any level.
