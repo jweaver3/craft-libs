@@ -3,8 +3,9 @@
 
 //! EVM bytecode: the public function selectors a contract's dispatcher compares against, where
 //! each one jumps, whether it refuses payments, fallback/receive presence, and the compiler
-//! metadata (CBOR) appended to the code. Nothing is executed; this is a linear sweep that
-//! respects PUSH data plus pattern matching over the instruction stream.
+//! metadata (CBOR) appended to the code. Nothing is executed: a linear sweep that
+//! respects PUSH data lists the instructions, and the dispatcher's comparisons are followed from
+//! where it reads the selector.
 
 use EvmError as FormatError;
 
@@ -21,8 +22,10 @@ pub enum EvmError {
     TooLarge(String),
 }
 
+mod dispatch;
 #[cfg(test)]
 mod test_support;
+use dispatch::{Comparison, Kind};
 use serde::Serialize;
 use serde_json::{Map, Value};
 use std::collections::BTreeSet;
@@ -507,7 +510,6 @@ pub fn analyze(code: &[u8]) -> Result<EvmInterface, FormatError> {
     let ins = sweep(body);
     let jumpdests = ins.iter().filter(|i| i.op == 0x5b).count();
     let at = |k: usize| ins.get(k);
-    let op_at = |k: usize| at(k).map(|i| i.op);
     let index_of = |off: usize| ins.binary_search_by_key(&off, |i| i.off).ok();
 
     let extraction = selector_extraction(body, &ins);
@@ -530,62 +532,27 @@ pub fn analyze(code: &[u8]) -> Result<EvmInterface, FormatError> {
     let mut last_jumpi: Option<usize> = None;
     let mut solc_like = 0usize;
     let mut vyper_like = 0usize;
-    for k in disp_start..ins.len() {
+    let mut miss = 0usize;
+    // What the dispatcher reaches, or all of the code when its flow can't be followed.
+    let scan = dispatch::reached(body, &ins, disp_start, &index_of).unwrap_or_else(|| (disp_start..ins.len()).collect());
+    for k in scan {
         let Some(i) = at(k) else { break };
-        let n = push_len(i.op);
-        if !(1..=4).contains(&n) {
-            continue;
-        }
-        let Some(sel) = imm_u64(body, i) else { continue };
-        let found = |dk: usize| -> Option<usize> {
-            let p = at(dk)?;
-            (is_push(p.op) && p.imm.1 <= 3 && op_at(dk + 1) == Some(0x57)).then_some(dk)
-        };
-        // PUSH sel, [DUP2], EQ, PUSH dest, JUMPI
-        let eq_k = if op_at(k + 1) == Some(0x14) {
-            Some(k + 1)
-        } else if matches!(op_at(k + 1), Some(0x80..=0x8f)) && op_at(k + 2) == Some(0x14) {
-            Some(k + 2)
-        } else {
-            None
-        };
-        let mut hit: Option<(usize, usize, &'static str)> = None;
-        if let Some(e) = eq_k {
-            if let Some(pk) = found(e + 1)
-                && let Some(dest) = at(pk).and_then(|p| imm_u64(body, p))
-            {
-                hit = Some((usize::try_from(dest).unwrap_or(usize::MAX), pk + 1, "eq-jumpi"));
-            } else if n == 4 && op_at(e + 1) == Some(0x15) && found(e + 2).is_some() {
-                // Vyper-style: if selector != x jump to the next check; the body follows.
-                if let Some(next) = at(e + 4) {
-                    hit = Some((next.off, e + 3, "eq-iszero-fallthrough"));
-                }
-            }
-        } else if n == 4 {
-            // Vyper also loads the selector from memory: PUSH sel, PUSH1 0, MLOAD, EQ, ISZERO …
-            let load = at(k + 1).is_some_and(|p| (p.op == 0x5f || is_push(p.op)) && imm_u64(body, p) == Some(0));
-            if load
-                && op_at(k + 2) == Some(0x51)
-                && op_at(k + 3) == Some(0x14)
-                && op_at(k + 4) == Some(0x15)
-                && found(k + 5).is_some()
-                && let Some(next) = at(k + 7)
-            {
-                hit = Some((next.off, k + 6, "eq-iszero-fallthrough"));
-            }
-            let direct = matches!(op_at(k + 1), Some(0x10 | 0x11)) && found(k + 2).is_some();
-            let via_dup = matches!(op_at(k + 1), Some(0x80..=0x8f)) && matches!(op_at(k + 2), Some(0x10 | 0x11)) && found(k + 3).is_some();
-            if hit.is_none() && (direct || via_dup) {
+        let Some(Comparison { selector: sel, jumpi: jumpi_k, kind }) = dispatch::comparison(body, &ins, k) else { continue };
+        let (dest, pattern, otherwise) = match kind {
+            Kind::JumpsWhenEqual { body } => (body, "eq-jumpi", None),
+            Kind::FollowsWhenEqual { body, next } => (body, "eq-iszero-fallthrough", index_of(next)),
+            Kind::Split { .. } => {
                 splits += 1;
+                continue;
             }
-        }
-        let Some((dest, jumpi_k, pattern)) = hit else { continue };
-        if n < 4 && extraction.is_none() {
+        };
+        if push_len(i.op) < 4 && extraction.is_none() {
             continue;
         }
         // Duplicate identities still advance the end of the recognized dispatcher.
         // Otherwise the fallback scan starts inside a later comparison, not after it.
         last_jumpi = Some(jumpi_k);
+        miss = otherwise.unwrap_or(jumpi_k + 1);
         if !selectors.insert(sel) {
             continue;
         }
@@ -630,11 +597,8 @@ pub fn analyze(code: &[u8]) -> Result<EvmInterface, FormatError> {
     let mut fallback = "unknown";
     // At the selector cap the remaining dispatcher has not been scanned.
     // Its next comparison is not evidence that a fallback body exists.
-    if let Some(j) = last_jumpi
-        && functions.len() < MAX_FUNCTIONS
-        && solc_like > 0
-    {
-        fallback = if reverts_soon(body, &ins, j + 1, &index_of) { "absent" } else { "present" };
+    if last_jumpi.is_some() && functions.len() < MAX_FUNCTIONS && solc_like > 0 {
+        fallback = if reverts_soon(body, &ins, miss, &index_of) { "absent" } else { "present" };
     }
     let style = match (solc_like > 0, vyper_like > 0) {
         (true, true) => "mixed",
