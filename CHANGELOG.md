@@ -4,6 +4,9 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-odf: a shape with a text box keeps its colour when an ODT is opened
+- LibreOffice makes such a shape a child of its style for text frames. The shape no longer takes that style's look (no fill, a gap to the text around it), as in LibreOffice.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

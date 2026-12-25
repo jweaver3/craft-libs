@@ -1641,9 +1641,16 @@ impl Styles {
     }
 
     /// The graphic properties of drawing shape style `name` (none stated: the default style's),
-    /// over its chain and then the default graphic style.
+    /// over its chain and then the default graphic style. LibreOffice gives a shape with a text
+    /// box its style for text frames as parent, which has a frame's look (no fill, a border): it
+    /// draws the shape without it, and takes only the text's padding from it.
     pub(super) fn shape_graphic(&self, name: Option<&str>) -> super::frames::Graphic {
-        name.map(|n| self.graphic(n)).unwrap_or_default().or(&self.default_graphic)
+        let chain = name.map(|n| self.chain(n)).unwrap_or_default();
+        let look = |(name, s): &(&str, &StyleInfo)| {
+            let g = s.graphic.as_ref()?;
+            Some(if matches!(*name, "Frame" | "Graphics") { g.only_padding() } else { g.clone() })
+        };
+        chain.iter().filter_map(look).fold(super::frames::Graphic::default(), |g, p| g.or(&p)).or(&self.default_graphic)
     }
 
     /// The Word date-time picture of date or time style `name`.

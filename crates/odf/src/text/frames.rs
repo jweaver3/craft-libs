@@ -187,6 +187,11 @@ impl Graphic {
         (self.fill_color, self.opacity.is_some_and(|o| o < 100.0))
     }
 
+    /// This style's padding and nothing else.
+    pub(super) fn only_padding(&self) -> Graphic {
+        Graphic { padding: self.padding, ..Default::default() }
+    }
+
     /// This placement with `parent`'s filling what it leaves unsaid.
     pub(super) fn or(mut self, parent: &Graphic) -> Graphic {
         let fill = |a: &mut Option<String>, b: &Option<String>| {
