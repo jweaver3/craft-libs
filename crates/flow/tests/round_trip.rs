@@ -123,6 +123,38 @@ fn drop_cap_not_repeated_after_page_break() {
 }
 
 #[test]
+fn a_deleted_paragraph_leaves_no_empty_one() {
+    let mark = || craft_flow::RevMark { author: "Ann".into(), ..Default::default() };
+    let gone = |s: &str| text(s, Fmt { del: Some(mark()), ..Default::default() });
+    let plain = |s: &str| text(s, Fmt::default());
+    let deleted = |inlines| Para { mark_del: Some(Box::new(mark())), ..para(Kind::Normal, inlines) };
+    let item = |p: Para| Para { list: Some(ListInfo { ordered: true, ..Default::default() }), ..p };
+    let cell = Cell { blocks: vec![FBlock::Para(para(Kind::Normal, vec![plain("cell")]))], ..Default::default() };
+    let flow = Flow {
+        blocks: vec![
+            FBlock::Para(item(para(Kind::Normal, vec![plain("one")]))),
+            FBlock::Para(item(deleted(vec![gone("gone")]))),
+            FBlock::Para(item(para(Kind::Normal, vec![plain("two")]))),
+            // Its mark alone is deleted: joined to the next one, whose kind stays.
+            FBlock::Para(deleted(vec![plain("Head"), gone(" gone")])),
+            FBlock::Para(para(Kind::Heading(1), vec![plain("ing")])),
+            // Before a table there is no paragraph to join.
+            FBlock::Para(deleted(vec![plain("before")])),
+            FBlock::Table(FTable { rows: vec![vec![cell.clone()]], ..Default::default() }),
+            FBlock::Para(deleted(vec![gone("gone")])),
+            FBlock::Table(FTable { rows: vec![vec![cell]], ..Default::default() }),
+        ],
+        ..Default::default()
+    };
+    let doc = to_doc(&flow);
+    let body: Vec<String> = from_doc(&doc).blocks.iter().map(|b| if let FBlock::Para(p) = b { p.text() } else { "[table]".into() }).collect();
+    assert_eq!(body.get(..6).unwrap_or_default(), ["one", "two", "Heading", "before", "[table]", "[table]"], "{body:?}");
+    assert!(from_doc(&doc).blocks.iter().any(|b| matches!(b, FBlock::Para(p) if p.kind == Kind::Heading(1) && p.text() == "Heading")));
+    // With tracked changes each is there.
+    assert_eq!(craft_flow::from_doc_tracked(&doc).blocks.len(), doc.body.len());
+}
+
+#[test]
 fn paragraph_shading_automatic_survives_a_document_round_trip() {
     use craft_wordmodel::props::ParaProps;
     use craft_wordmodel::styles::{Style, StyleKind};
