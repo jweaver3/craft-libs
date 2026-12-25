@@ -25,6 +25,7 @@
 //! headings and `\outlinelevel`, lists through `\ls`/`\ilvl`, fields (in `import`, a page field
 //! such as `PAGE` or `NUMPAGES` whose result is plain text in one paragraph stays a field,
 //! `\fldlock` locking it, and `\chpgn` is a `PAGE` field; otherwise a field is its result's text),
+//! the page's background colour,
 //! bookmarks, pictures and
 //! tables, footnotes, endnotes (`\footnote` with `\ftnalt`) and comments (author, initials, date,
 //! text, the commented range), drawing shapes and text boxes (`\shp`: rectangles, ellipses,

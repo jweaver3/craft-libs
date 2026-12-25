@@ -16,7 +16,7 @@ pub(super) struct BookmarkCapture {
 #[derive(Default)]
 pub(super) struct Reader {
     pub(super) st: St,
-    stack: Vec<St>,
+    pub(super) stack: Vec<St>,
     pub(super) overflow: usize,
     pub(super) fonts: HashMap<i32, Arc<str>>,
     pub(super) font_cur: i32,
@@ -127,6 +127,8 @@ pub(super) struct Reader {
     /// Drawing shapes and text boxes (only when the caller wants them), and the one being read.
     pub(super) boxes_on: bool,
     pub(super) shape: Option<Box<super::shape::ShapeSt>>,
+    /// The page's background colour.
+    pub(super) page_color: Option<super::Rgb>,
     /// The depth of the group the last shape closed in, when it was read (the picture of it Word
     /// writes right after it is not a picture of its own); whether the picture being read follows
     /// it, and whether it is marked `\defshp`.
@@ -396,6 +398,7 @@ impl Reader {
             self.end_shape_text();
         }
         self.close_field_group();
+        self.finish_background();
         let closing = self.st.dest;
         // Destination-level commits.
         match closing {
