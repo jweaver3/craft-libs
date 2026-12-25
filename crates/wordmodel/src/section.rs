@@ -289,8 +289,8 @@ impl NumFormat {
     pub fn from_ooxml(s: &str) -> NumFormat {
         NumFormat::ALL.into_iter().find(|f| f.ooxml() == s).unwrap_or(NumFormat::Decimal)
     }
-    /// Format `n` (1-based). Formats the app doesn't draw yet (Hebrew, Hindi, Thai letters
-    /// and counting, Vietnamese, text amounts) show decimal, as do values past a sequence's end
+    /// Format `n` (1-based). Formats the app doesn't draw yet (Hindi, Thai counting,
+    /// Vietnamese, text amounts) show decimal, as do values past a sequence's end
     /// (the 21st item of ①…⑳). Thai numbers are the decimal number in Thai digits (๑, ๒ … ๑๐).
     pub fn format(self, n: u32) -> String {
         use crate::cjk_numbers as cjk;
@@ -305,6 +305,9 @@ impl NumFormat {
             NumFormat::RussianLower => russian_letters(n),
             NumFormat::ArabicAlpha => repeated_letter(&ARABIC_ALPHA, n),
             NumFormat::ArabicAbjad => repeated_letter(&ARABIC_ABJAD, n),
+            NumFormat::Hebrew1 => hebrew_numeral(n),
+            NumFormat::Hebrew2 => letter(&HEBREW_LETTERS, n),
+            NumFormat::ThaiLetters => letter(&THAI_LETTERS, n),
             NumFormat::Ordinal => format!("{n}{}", ordinal_suffix(n)),
             NumFormat::CardinalText => cardinal_text(n),
             NumFormat::OrdinalText => ordinal_text(n),
@@ -343,13 +346,10 @@ impl NumFormat {
             | NumFormat::DecimalHalfWidth
             | NumFormat::Hex
             | NumFormat::VietnameseCounting
-            | NumFormat::Hebrew1
-            | NumFormat::Hebrew2
             | NumFormat::HindiVowels
             | NumFormat::HindiConsonants
             | NumFormat::HindiNumbers
             | NumFormat::HindiCounting
-            | NumFormat::ThaiLetters
             | NumFormat::ThaiCounting
             | NumFormat::BahtText
             | NumFormat::DollarText => n.to_string(),
@@ -457,6 +457,34 @@ fn repeated_letter(alphabet: &[char], n: u32) -> String {
     let k = (n - 1) / len + 1;
     let c = alphabet.get(((n - 1) % len) as usize).copied().unwrap_or(first);
     std::iter::repeat_n(c, k as usize).collect()
+}
+
+/// The Hebrew alphabet, without final forms.
+const HEBREW_LETTERS: [char; 22] = ['א', 'ב', 'ג', 'ד', 'ה', 'ו', 'ז', 'ח', 'ט', 'י', 'כ', 'ל', 'מ', 'נ', 'ס', 'ע', 'פ', 'צ', 'ק', 'ר', 'ש', 'ת'];
+
+/// The consonants Thai lists count with: ก..ฮ without ฃ, ฅ and ฆ.
+const THAI_LETTERS: [char; 41] = [
+    'ก', 'ข', 'ค', 'ง', 'จ', 'ฉ', 'ช', 'ซ', 'ฌ', 'ญ', 'ฎ', 'ฏ', 'ฐ', 'ฑ', 'ฒ', 'ณ', 'ด', 'ต', 'ถ', 'ท', 'ธ', 'น', 'บ', 'ป', 'ผ', 'ฝ', 'พ', 'ฟ', 'ภ',
+    'ม', 'ย', 'ร', 'ล', 'ว', 'ศ', 'ษ', 'ส', 'ห', 'ฬ', 'อ', 'ฮ',
+];
+
+/// The `n`th letter of `alphabet`; past its end decimal.
+fn letter(alphabet: &[char], n: u32) -> String {
+    (n as usize).checked_sub(1).and_then(|i| alphabet.get(i)).map_or_else(|| n.to_string(), char::to_string)
+}
+
+/// `hebrew1`: letters that add up to `n` (א is 1, י 10, ק 100), the largest first, with 15 and 16
+/// as ט״ו and ט״ז (9 + 6, 9 + 7), without the marks. Word goes up to 392; then decimal.
+fn hebrew_numeral(n: u32) -> String {
+    if !(1..=392).contains(&n) {
+        return n.to_string();
+    }
+    let at = |i: u32| HEBREW_LETTERS.get(i as usize);
+    let (hundreds, rest) = (n / 100, n % 100);
+    let (tens, ones) = if matches!(rest, 15 | 16) { (9, rest - 9) } else { (rest / 10 * 10, rest % 10) };
+    // ט is a ones letter, so 15 and 16 are two of those.
+    let second = if tens == 9 { at(8) } else { (tens / 10).checked_sub(1).and_then(|i| at(9 + i)) };
+    [hundreds.checked_sub(1).and_then(|i| at(18 + i)), second, ones.checked_sub(1).and_then(at)].into_iter().flatten().collect()
 }
 
 const ONES: [&str; 20] = [
@@ -994,7 +1022,7 @@ mod tests {
         assert_eq!(NumFormat::ChineseCounting.format(11), "十一");
         assert_eq!(NumFormat::ChineseCountingThousand.format(101), "一百零一");
         assert_eq!(NumFormat::DecimalEnclosedCircle.format(3), "③");
-        assert_eq!(NumFormat::Hebrew1.format(3), "3", "formats not drawn yet show decimal");
+        assert_eq!(NumFormat::HindiVowels.format(3), "3", "formats not drawn yet show decimal");
         assert_eq!(NumFormat::RussianLower.format(0), "");
         assert_eq!(NumFormat::RussianUpper.format(u32::MAX).chars().count(), 30);
         for f in NumFormat::ALL {
@@ -1013,7 +1041,19 @@ mod tests {
         assert_eq!(NumFormat::ThaiNumbers.format(u32::MAX), "๔๒๙๔๙๖๗๒๙๕");
         assert_eq!(NumFormat::from_ooxml("thaiNumbers"), NumFormat::ThaiNumbers);
         // Formats not drawn yet still show decimal.
-        assert_eq!(NumFormat::ThaiLetters.format(3), "3");
+        assert_eq!(NumFormat::ThaiCounting.format(3), "3");
+    }
+
+    #[test]
+    fn hebrew_and_thai_lists_count_in_letters() {
+        let labels = |f: NumFormat, n: &[u32]| n.iter().map(|n| f.format(*n)).collect::<Vec<_>>().join(" ");
+        assert_eq!(labels(NumFormat::Hebrew1, &[1, 9, 10, 11, 14, 15, 16, 17, 20, 99, 100, 115, 392]), "א ט י יא יד טו טז יז כ צט ק קטו שצב");
+        assert_eq!(labels(NumFormat::Hebrew2, &[1, 2, 10, 11, 12, 22]), "א ב י כ ל ת");
+        assert_eq!(labels(NumFormat::ThaiLetters, &[1, 2, 3, 4, 11, 41]), "ก ข ค ง ฎ ฮ");
+        // Past the end, and before the start, a number.
+        assert_eq!(labels(NumFormat::Hebrew1, &[0, 393]), "0 393");
+        assert_eq!(labels(NumFormat::Hebrew2, &[0, 23]), "0 23");
+        assert_eq!(labels(NumFormat::ThaiLetters, &[0, 42]), "0 42");
     }
 
     #[test]
