@@ -62,6 +62,14 @@ fn plc_of(table: &[u8], fc: u32, lcb: u32, data_size: usize) -> Option<Vec<u32>>
 pub(crate) enum Mark {
     Start(String),
     End(String),
+    /// Where the text a comment is about begins and ends.
+    CommentStart(u32),
+    CommentEnd(u32),
+}
+
+/// Sort marks for a sequential walk: at one place, starts come before ends.
+pub(crate) fn sort_marks(marks: &mut [(u32, Mark)]) {
+    marks.sort_by_key(|(cp, m)| (*cp, matches!(m, Mark::End(_) | Mark::CommentEnd(_))));
 }
 
 /// Parse `SttbfBkmk` + `Plcfbkf` + `Plcfbkl` into (cp, event) pairs sorted for a sequential
@@ -85,7 +93,7 @@ pub(crate) fn parse_bookmarks(table: &[u8], fib: &crate::fib::Fib) -> Vec<(u32, 
             out.push((b, Mark::End(name.clone())));
         }
     }
-    out.sort_by_key(|(cp, m)| (*cp, matches!(m, Mark::End(_))));
+    sort_marks(&mut out);
     out
 }
 

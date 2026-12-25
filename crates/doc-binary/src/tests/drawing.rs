@@ -280,7 +280,7 @@ fn text_boxes_pointing_at_the_same_story_text_read_it_once() {
 }
 
 /// Overwrite little-endian u32s in the WordDocument stream of a compound file.
-fn patch_word(file: &[u8], at: &[(usize, u32)]) -> Vec<u8> {
+pub(super) fn patch_word(file: &[u8], at: &[(usize, u32)]) -> Vec<u8> {
     use std::io::Read;
     let mut comp = cfb::CompoundFile::open(std::io::Cursor::new(file.to_vec())).unwrap();
     let mut streams = Vec::new();
