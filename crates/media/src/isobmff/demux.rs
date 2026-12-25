@@ -133,9 +133,10 @@ pub struct Track {
     /// Media timescale (`mdhd`).
     pub timescale: u32,
     /// Media duration in the media timescale (`mdhd`; for fragmented files, at least that of the
-    /// samples, and for one cut short, up to where the samples it holds stop being shown).
+    /// samples, for one cut short, up to where the samples it holds stop being shown, and that of
+    /// the samples when the file says it isn't known).
     pub duration: u64,
-    /// Track duration in the movie timescale (`tkhd`).
+    /// Track duration in the movie timescale (`tkhd`), 0 when the file says it isn't known.
     pub tkhd_duration: u64,
     /// ISO 639-2/T language code (e.g. `und`, `eng`).
     pub language: String,
@@ -351,7 +352,7 @@ pub struct Mp4File {
     /// Movie timescale (`mvhd`).
     pub timescale: u32,
     /// Movie duration in the movie timescale (`mvhd`; for fragmented files, at least the longest
-    /// track, and for one cut short, the longest track).
+    /// track, and the longest track for one cut short or when the file says it isn't known).
     pub duration: u64,
     /// Tracks in `trak` order. The track indices taken by other methods refer to this list.
     pub tracks: Vec<Track>,
@@ -635,11 +636,11 @@ pub fn open<S: ByteSource>(src: S) -> Result<Mp4File> {
                 if v == 1 {
                     c.skip(16)?;
                     file.timescale = c.u32()?;
-                    file.duration = c.u64()?;
+                    file.duration = read_duration(&mut c, v)?;
                 } else {
                     c.skip(8)?;
                     file.timescale = c.u32()?;
-                    file.duration = c.u32()? as u64;
+                    file.duration = read_duration(&mut c, v)?;
                 }
             }
             b"trak" => trak_payloads.push(b.payload),
@@ -698,17 +699,26 @@ pub fn open<S: ByteSource>(src: S) -> Result<Mp4File> {
     // The durations `moov` declares for a fragmented file may cover fragments a cut lost: a file
     // cut short lasts as long as the samples it holds are shown.
     let held_only = file.fragmented && cut_short;
-    if held_only {
+    let movie_unknown = file.duration == UNKNOWN_DURATION;
+    if held_only || movie_unknown {
         file.duration = 0;
     }
     for t in &mut file.tracks {
-        if held_only || (file.fragmented && !moofs.is_empty()) {
+        let unknown = t.duration == UNKNOWN_DURATION;
+        if unknown {
+            t.duration = 0;
+        }
+        if t.tkhd_duration == UNKNOWN_DURATION {
+            t.tkhd_duration = 0;
+        }
+        let from_samples = held_only || unknown || (file.fragmented && !moofs.is_empty());
+        if from_samples {
             let d: u64 = t.samples.iter().map(|s| s.duration as u64).sum();
             t.duration = if held_only { d.max(shown_until(&t.samples)) } else { t.duration.max(d) };
-            if t.timescale > 0 && file.timescale > 0 {
-                let md = (t.duration as u128 * file.timescale as u128 / t.timescale as u128) as u64;
-                file.duration = file.duration.max(md);
-            }
+        }
+        if (from_samples || movie_unknown) && t.timescale > 0 && file.timescale > 0 {
+            let md = (t.duration as u128 * file.timescale as u128 / t.timescale as u128) as u64;
+            file.duration = file.duration.max(md);
         }
         t.finish_indexes();
         // Timecode start frame from the first sample.
@@ -724,6 +734,22 @@ pub fn open<S: ByteSource>(src: S) -> Result<Mp4File> {
         t.mpeg_audio = mpeg_audio_layers(t, &src);
     }
     Ok(file)
+}
+
+/// A duration of all ones: "not known" (ISO/IEC 14496-12 §8.2.2.3, §8.3.2.3, §8.4.2.3), as in the
+/// Smooth Streaming files ffmpeg writes.
+const UNKNOWN_DURATION: u64 = u64::MAX;
+
+/// The duration in an `mvhd`, `tkhd` or `mdhd` of version `v`, [`UNKNOWN_DURATION`] when the box
+/// says it isn't known, whichever size its field has.
+fn read_duration(c: &mut Cur<'_>, v: u8) -> Result<u64> {
+    if v == 1 {
+        return c.u64();
+    }
+    Ok(match c.u32()? {
+        u32::MAX => UNKNOWN_DURATION,
+        d => u64::from(d),
+    })
 }
 
 /// How long `samples`, in decode order, run: from the decode time of the first to where the last
@@ -905,12 +931,12 @@ fn parse_trak(p: &[u8], file: &Mp4File, file_len: u64, budget: &mut SampleBudget
                     c.skip(16)?;
                     t.id = c.u32()?;
                     c.skip(4)?;
-                    t.tkhd_duration = c.u64()?;
+                    t.tkhd_duration = read_duration(&mut c, v)?;
                 } else {
                     c.skip(8)?;
                     t.id = c.u32()?;
                     c.skip(4)?;
-                    t.tkhd_duration = c.u32()? as u64;
+                    t.tkhd_duration = read_duration(&mut c, v)?;
                 }
                 c.skip(8)?;
                 let _layer = c.i16()?;
@@ -960,11 +986,11 @@ fn parse_trak(p: &[u8], file: &Mp4File, file_len: u64, budget: &mut SampleBudget
                 if v == 1 {
                     c.skip(16)?;
                     t.timescale = c.u32()?;
-                    t.duration = c.u64()?;
+                    t.duration = read_duration(&mut c, v)?;
                 } else {
                     c.skip(8)?;
                     t.timescale = c.u32()?;
-                    t.duration = c.u32()? as u64;
+                    t.duration = read_duration(&mut c, v)?;
                 }
                 t.language = parse_language(c.u16()?);
             }

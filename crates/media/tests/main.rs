@@ -38,3 +38,5 @@ mod oracle_ogg;
 mod oracle_vmd;
 #[cfg(feature = "isobmff")]
 mod roundtrip;
+#[cfg(feature = "isobmff")]
+mod unknown_duration;

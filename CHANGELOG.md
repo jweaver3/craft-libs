@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-media: an MP4 that says its length isn't known is no longer thousands of years long
+
+- A duration of all ones in the movie, track or media header of an MP4 or MOV file means "not known", as in the Smooth Streaming files ffmpeg writes. It was read as a number. Such a file or track now lasts as long as its samples, and `Track::tkhd_duration` is 0 for it.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
