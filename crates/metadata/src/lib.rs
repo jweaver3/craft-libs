@@ -274,6 +274,11 @@ impl Metadata {
         }
     }
 
+    /// Whether any part of the place in words (sublocation, city, state, country) is stated.
+    fn states_place(&self) -> bool {
+        [&self.sublocation, &self.city, &self.state, &self.country].into_iter().any(Option::is_some)
+    }
+
     /// Replace the user-editable fields (rating, label, title, caption, artist, the rights fields, keywords, GPS) with
     /// `other`'s where `other` has them — the XMP-over-EXIF precedence rule.
     pub fn overlay_user_fields(&mut self, other: &Metadata) {
@@ -344,7 +349,12 @@ pub fn from_embedded(e: &Embedded) -> Metadata {
     // states ([`Metadata::fill_missing`] reports it below) can't tell how the photo is stored either
     let exif_orientation = e.exif.as_deref().and_then(exif::ifd0_orientation);
     if let Some(i) = e.iptc.as_deref() {
-        m.fill_missing(&parse_iptc(i));
+        let mut iptc = parse_iptc(i);
+        // a place is one statement: a city of the XMP and a country of the IPTC may be two different places
+        if xmp.as_ref().is_some_and(|x| x.metadata.states_place()) {
+            (iptc.sublocation, iptc.city, iptc.state, iptc.country) = (None, None, None, None);
+        }
+        m.fill_missing(&iptc);
     }
     if let Some(xmp) = xmp {
         m.overlay_user_fields(&xmp.metadata);
@@ -525,6 +535,19 @@ mod tests {
         assert_eq!(parsed.rating, Some(4));
         assert_eq!(parsed.keywords, vec!["xmp-keyword"]);
         assert_eq!(blocks.xmp.as_deref(), Some(packet.as_str()));
+    }
+
+    #[test]
+    fn a_place_in_the_xmp_is_not_mixed_with_the_iptc_one() {
+        let iptc = [&[0x1c, 2, 90, 0, 6][..], b"Lisbon", &[0x1c, 2, 101, 0, 8], b"Portugal"].concat();
+        let place = |xmp: Metadata| {
+            let m = from_embedded(&Embedded { iptc: Some(iptc.clone()), xmp: Some(write_xmp(&xmp)), ..Default::default() });
+            (m.city, m.country)
+        };
+        let title_only = Metadata { title: Some("Tram".into()), ..Default::default() };
+        assert_eq!(place(title_only), (Some("Lisbon".into()), Some("Portugal".into())));
+        let elsewhere = Metadata { city: Some("Lagos".into()), ..Default::default() };
+        assert_eq!(place(elsewhere), (Some("Lagos".into()), None));
     }
 
     #[test]
