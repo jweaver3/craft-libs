@@ -415,6 +415,7 @@ impl Reader {
             }
             Dest::Atn(k) => self.commit_atn(k),
             Dest::ShpSv => self.commit_shape_prop(),
+            Dest::ShpInst if self.closes_drawing() => self.finish_drawing(),
             Dest::ShpInst if self.closes_shape_inst() => self.finish_shape(),
             _ => {}
         }
