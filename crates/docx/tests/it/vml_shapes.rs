@@ -260,6 +260,57 @@ fn a_group_member_finds_its_shapetype_beside_the_group() {
     assert_eq!(fill, Some(craft_wordmodel::fill::Fill::solid(craft_wordmodel::Rgb(0x00, 0x00, 0xff))), "and the fill from its fillcolor");
 }
 
+/// The shadow of the only shape of a `w:pict`, saved and read again to see that it stays: its
+/// offset, colour and opacity.
+fn shadow(shape: &str) -> Option<((f32, f32), craft_wordmodel::props::Rgb, f32)> {
+    let d = read_body(&pict(shape));
+    let of = |d: &Document| match objects(d) {
+        [InlineObject::Shape { effects, .. }] => effects.shadow.map(|s| (s.offset(), s.color, s.opacity())),
+        o => panic!("{o:?}"),
+    };
+    let saved = of(&craft_docx::read(&craft_docx::write(&d).unwrap()).unwrap());
+    assert_eq!(saved.map(|s| s.1), of(&d).map(|s| s.1), "{shape}");
+    of(&d)
+}
+
+#[test]
+fn a_vml_shape_has_the_shadow_it_states() {
+    use craft_wordmodel::props::Rgb;
+    let near = |a: f32, b: f32| (a - b).abs() < 0.02;
+    let rect = |attrs: &str| shadow(&format!(r#"<v:rect style="width:70pt;height:35pt"><v:shadow {attrs}/></v:rect>"#));
+    // As Word writes shadows it also writes in DrawingML: `dist` 38 100 at `dir` 90° and at 45°,
+    // and 685 800 at 180°.
+    let gray = Rgb(0x80, 0x80, 0x80);
+    for (attrs, (x, y), color, opacity) in [
+        (r#"on="t" color="black" opacity="26214f" origin=",-.5" offset="0,3pt""#, (0.0, 3.0), Rgb::BLACK, 0.4),
+        (r#"on="t" color="black" opacity="26214f" origin="-.5,-.5" offset=".74836mm,.74836mm""#, (2.12, 2.12), Rgb::BLACK, 0.4),
+        (r##"on="t" color="#76923c [2406]" origin=".5" offset="-54pt,0""##, (-54.0, 0.0), Rgb(0x76, 0x92, 0x3c), 1.0),
+        // What it leaves out is VML's default: gray, opaque, 2 points each way.
+        (r#"on="t""#, (2.0, 2.0), gray, 1.0),
+        (r#"on="t" offset="6pt""#, (6.0, 2.0), gray, 1.0),
+    ] {
+        let ((sx, sy), c, o) = rect(attrs).unwrap_or_else(|| panic!("{attrs}: no shadow"));
+        assert!(near(sx, x) && near(sy, y) && near(o, opacity) && c == color, "{attrs}: {sx} {sy} {c:?} {o}");
+    }
+    // Not shown: Word keeps the settings of a shadow that is off.
+    assert_eq!(rect(r#"color="black" offset="3pt,3pt""#), None);
+    assert_eq!(rect(r#"on="f" offset="3pt,3pt""#), None);
+    assert!(rect(r#"on="t" offset="NaN,1e40pt" opacity="NaN" color="x""#).is_some());
+}
+
+#[test]
+fn text_boxes_and_freeforms_in_vml_have_shadows_too() {
+    let on = r#"<v:shadow on="t" offset="3pt,3pt"/>"#;
+    for shape in [
+        format!(
+            r#"<v:rect style="width:70pt;height:35pt">{on}<v:textbox><w:txbxContent><w:p><w:r><w:t>Text</w:t></w:r></w:p></w:txbxContent></v:textbox></v:rect>"#
+        ),
+        format!(r#"<v:shape style="width:70pt;height:35pt" coordsize="100,100" path="m0,0l100,50,0,100xe">{on}</v:shape>"#),
+    ] {
+        assert!(shadow(&shape).is_some(), "{shape}");
+    }
+}
+
 #[test]
 fn a_top_level_shape_still_finds_its_shapetype() {
     // The same lookup for a shape that is not in a group, which is what it was written for.

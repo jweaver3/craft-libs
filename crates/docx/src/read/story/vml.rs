@@ -305,6 +305,8 @@ impl Reader<'_> {
         let stroke = freeform_stroke.filter(|_| !transparent);
         let stroke_width = attr("strokeweight").and_then(|v| measure(v, 1.0)).unwrap_or(0.75).clamp(0.0, 100.0);
         let fill = vml_fill(shape, shapetype);
+        let shadow = crate::read::shape_style::vml_shadow(shape, shapetype);
+        let effects = craft_wordmodel::effects::ShapeEffects { shadow, ..Default::default() };
         let cap = match stroke_prop("endcap", None) {
             Some("square") => craft_wordmodel::connector::LineCap::Square,
             Some("round") => craft_wordmodel::connector::LineCap::Round,
@@ -420,7 +422,7 @@ impl Reader<'_> {
                 float,
                 story,
                 freeform: None,
-                effects: Default::default(),
+                effects,
                 extra: ShapeExtra { cap, ..Default::default() },
             });
         }
@@ -449,7 +451,7 @@ impl Reader<'_> {
                 float,
                 story: None,
                 freeform: Some(Arc::new(f)),
-                effects: Default::default(),
+                effects,
                 extra: ShapeExtra { cap, ..Default::default() },
             });
         }
@@ -523,7 +525,7 @@ impl Reader<'_> {
             float,
             story: None,
             freeform: None,
-            effects: Default::default(),
+            effects,
             extra,
         })
     }
