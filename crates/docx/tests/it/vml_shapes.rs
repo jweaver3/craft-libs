@@ -161,6 +161,33 @@ fn a_vml_group_survives_being_saved() {
     assert_eq!(objects(&back), objects(&d), "saved as DrawingML and read again, it is the same group");
 }
 
+/// A LibreOffice shape's outline has a space of 21600 units each way, whatever the shape's size,
+/// and a point may be outside it.
+#[test]
+fn an_outline_in_a_large_space_survives_being_saved() {
+    /// Each point of the first object's outline, as parts of the shape's size.
+    fn outline(d: &Document) -> Vec<[f32; 2]> {
+        let Some(InlineObject::Shape { freeform: Some(f), .. }) = objects(d).first() else { panic!("{:?}", objects(d)) };
+        f.paths.iter().flat_map(|p| &p.pts).map(|[x, y]| [x / f.w, y / f.h]).collect()
+    }
+    let mut d = read_body(&pict(r#"<v:shape style="width:100pt;height:50pt" coordsize="4,4" path="m2,0l4,3,8,5,1,4xe" fillcolor="blue"/>"#));
+    d.objects_mut(&|_| true, &mut |o| {
+        let InlineObject::Shape { freeform: Some(f), .. } = o else { panic!("{o:?}") };
+        let f = std::sync::Arc::make_mut(f);
+        let (kx, ky) = (21600.0 / f.w, 21600.0 / f.h);
+        (f.w, f.h) = (21600.0, 21600.0);
+        for [x, y] in f.paths.iter_mut().flat_map(|p| &mut p.pts) {
+            (*x, *y) = (*x * kx, *y * ky);
+        }
+    });
+    let saved = craft_docx::read(&craft_docx::write(&d).unwrap()).unwrap();
+    let (before, after) = (outline(&d), outline(&saved));
+    assert_eq!(before.len(), after.len());
+    for (b, a) in before.iter().flatten().zip(after.iter().flatten()) {
+        assert!((b - a).abs() < 0.001, "{before:?} became {after:?}");
+    }
+}
+
 #[test]
 fn a_pict_of_a_rect_a_text_box_and_a_group_all_come_through() {
     // The three shapes of issue #1643, which a round trip dropped the last of. The group's

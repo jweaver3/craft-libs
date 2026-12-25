@@ -4,6 +4,9 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-docx: LibreOffice's arrows, callouts and other drawn shapes keep their outline in DOCX
+- Shapes drawn from their own path no longer come out one and a half times too large and cut off at the right and bottom when an ODT is saved as DOCX.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
