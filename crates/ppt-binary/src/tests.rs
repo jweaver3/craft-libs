@@ -776,6 +776,25 @@ fn a_shadowed_run_keeps_its_shadow() {
     assert!(runs[1].props.shadow.is_none());
 }
 
+/// A paragraph that reads from right to left does so, and one that doesn't, or says neither, not.
+#[test]
+fn right_to_left_paragraphs_stay_so() {
+    let run = |chars: u32, direction: u16| {
+        let mut v = [chars.to_le_bytes().as_slice(), &[0, 0], &(1u32 << 11 | 1 << 21).to_le_bytes()].concat();
+        v.extend([2u16, direction].iter().flat_map(|x| x.to_le_bytes()));
+        v
+    };
+    let style = [run(3, 1), run(3, 0), run(3, 7), le32(&[9, 0])].concat();
+    let shape = container(
+        rt::SP_CONTAINER,
+        0,
+        &[fsp(202, 2049, 0xA00), anchor(0, 0, 1000, 1000), text_box(4, "\u{5D0}\u{5D1}\rCD\rEF", &[atom(rt::STYLE_TEXT_PROP, 0, &style)])],
+    );
+    let slide = container(rt::SLIDE, 0, &[slide_atom(1, MASTER_ID, 0x7), drawing(None, &[shape])]);
+    let body = open_streams(streams_of(0xE391_C05F, 1, slide, None)).slides[0].shapes[0].text.clone().unwrap();
+    assert_eq!(body.paragraphs.iter().map(|p| p.props.rtl).collect::<Vec<_>>(), [Some(true), Some(false), None]);
+}
+
 /// A paragraph's end mark keeps the formatting of the character run at its CR, not of the
 /// paragraph's first character, as PowerPoint reads a .ppt PowerPoint saved: "AB\rCD" at 40 pt
 /// with A and C at 24 ends each paragraph at 40; at 24 with only the first CR at 40, its first
