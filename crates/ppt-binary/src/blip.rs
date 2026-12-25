@@ -54,6 +54,18 @@ impl<'a> Store<'a> {
         self.decode_charged(&blip)
     }
 
+    /// The device-independent bitmap at `index` (0-based), as the file holds it, left in the store:
+    /// the small bitmap of a pattern fill, which many shapes may share.
+    pub fn dib(&self, index: usize) -> Option<&'a [u8]> {
+        self.entries.get(index)?.as_ref().and_then(dib)
+    }
+
+    /// The device-independent bitmap of a blip held in a shape's own property, as
+    /// [`Self::decode_inline`] has it.
+    pub fn inline_dib(bytes: &'a [u8]) -> Option<&'a [u8]> {
+        dib(&Rec::at(bytes, 0)?)
+    }
+
     /// Decode `blip` and take its size from the budget. A compressed metafile is also charged
     /// its compressed bytes, which inflating reads whatever it produces, and one that fails to
     /// inflate is charged what the inflate may have produced before failing: many entries pointing
@@ -90,6 +102,14 @@ fn inflate_bounds(b: &Rec, limit: usize) -> Option<(usize, usize)> {
     let input = b.data.get(uids + 34..)?.len();
     let output = limit.checked_sub(input)?;
     Some((input, size.min(MAX_INFLATED).min(output)))
+}
+
+/// The bytes of a DIB blip, after its one or two UIDs and tag.
+fn dib<'a>(b: &Rec<'a>) -> Option<&'a [u8]> {
+    if b.kind != 0xF01F {
+        return None;
+    }
+    b.data.get(if matches!(b.instance, 0x7A9 | 0x6E5) { 33 } else { 17 }..)
 }
 
 fn fbse<'a>(r: &Rec<'a>, pictures: &'a [u8]) -> Option<Rec<'a>> {
@@ -269,6 +289,20 @@ mod tests {
         store.budget = 1000;
         assert_eq!(store.decode_inline(&blip).map(|p| p.data.len()), Some(100));
         assert_eq!(store.budget, 1000 - 100 - z.len());
+    }
+
+    /// Shapes that share a pattern each find its bitmap, also with the second UID in front.
+    #[test]
+    fn a_bitmap_stays_in_the_store_when_it_is_only_looked_at() {
+        let blips = [atom(0xF01F, 0x7A8, &[&[0u8; 17][..], b"dib"].concat()), atom(0xF01F, 0x7A9, &[&[0u8; 33][..], b"dib"].concat())];
+        for blip in blips {
+            let mut fbse = vec![0u8; 36];
+            fbse[20..24].copy_from_slice(&(blip.len() as u32).to_le_bytes());
+            let dgg = container(rt::DGG_CONTAINER, 0, &[container(rt::BSTORE, 1, &[atom(rt::FBSE, 6, &fbse)])]);
+            let store = Store::new(Rec::at(&dgg, 0), &blip);
+            assert_eq!((store.dib(0), store.dib(0)), (Some(&b"dib"[..]), Some(&b"dib"[..])));
+            assert_eq!(store.dib(1), None);
+        }
     }
 
     #[test]

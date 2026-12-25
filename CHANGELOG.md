@@ -4,6 +4,9 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-ppt-binary: a pattern fill in a .ppt file keeps its pattern
+- A shape filled with a pattern (dots, stripes, bricks, …) came in filled with the pattern's foreground colour alone. It now has the pattern and both colours.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
