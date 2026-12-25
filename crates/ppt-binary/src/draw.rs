@@ -16,6 +16,8 @@ pub mod prop {
     pub const TEXT_BOTTOM: u16 = 0x0084;
     pub const WRAP_TEXT: u16 = 0x0085;
     pub const ANCHOR_TEXT: u16 = 0x0087;
+    pub const TEXT_FLOW: u16 = 0x0088;
+    pub const TEXT_TURN: u16 = 0x0089;
     pub const CROP_TOP: u16 = 0x0100;
     pub const CROP_BOTTOM: u16 = 0x0101;
     pub const CROP_LEFT: u16 = 0x0102;

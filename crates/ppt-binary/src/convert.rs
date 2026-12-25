@@ -863,6 +863,7 @@ impl<'a> Ctx<'a> {
 
     fn text_body(&self, block: &TextBlock, scope: &Scope, props: &Props) -> TextBody {
         let inset = |id, d: f64| props.get(id).map_or(d, |v| f64::from(v as i32) / EMU).max(0.0);
+        let (vert, rot) = text_direction(props);
         let body = BodyProps {
             inset_l: Some(inset(prop::TEXT_LEFT, 7.2)),
             inset_t: Some(inset(prop::TEXT_TOP, 3.6)),
@@ -877,6 +878,8 @@ impl<'a> Ctx<'a> {
             }),
             anchor_ctr: Some(matches!(props.get(prop::ANCHOR_TEXT), Some(3 | 4 | 5 | 8 | 9))),
             wrap: Some(props.get(prop::WRAP_TEXT) != Some(2)),
+            vert,
+            rot,
             autofit: Some(AutoFit::None),
             ..Default::default()
         };
@@ -1131,6 +1134,29 @@ fn linear_angle(a: f64) -> f64 {
 
 /// `msosptPictureFrame`.
 const PICTURE_FRAME: u16 = 75;
+
+/// Which way the text of a shape runs, and a turn in degrees on top of it: its flow
+/// (`txflTextFlow`, an `MSOTXFL`) and the clockwise quarter-turns of its font (`cdirFont`) together.
+fn text_direction(props: &Props) -> (Option<craft_pptx::text::TextDir>, Option<f64>) {
+    use craft_pptx::text::TextDir;
+    let flow = props.get(prop::TEXT_FLOW).unwrap_or(0);
+    let turns = props.get(prop::TEXT_TURN).filter(|&t| t < 4).unwrap_or(0);
+    // Lines from top to bottom with East Asian characters upright.
+    if flow == 1 && turns == 0 {
+        return (Some(TextDir::EaVertical), None);
+    }
+    let flow_turns = match flow {
+        1 | 3 | 5 => 1,
+        2 => 3,
+        _ => 0,
+    };
+    match (flow_turns + turns) % 4 {
+        1 => (Some(TextDir::Vertical), None),
+        2 => (None, Some(180.0)),
+        3 => (Some(TextDir::Vertical270), None),
+        _ => (None, None),
+    }
+}
 
 fn no_fill_no_line<'a>() -> Props<'a> {
     let mut p = Props::default();

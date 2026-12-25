@@ -1305,6 +1305,29 @@ fn a_title_masters_placeholders_place_its_layouts() {
     assert_eq!(boxes(title_layout(&p)), expected);
 }
 
+/// Vertical and turned text stays so: the flow and the turn of the font add up.
+#[test]
+fn text_keeps_its_direction() {
+    use craft_pptx::text::TextDir;
+    let direction = |props: &[(u16, u32)]| {
+        let shape = container(rt::SP_CONTAINER, 0, &[fsp(1, 2049, 0xA00), fopt(props), anchor(0, 0, 100, 100), text_box(4, "Up", &[])]);
+        let slide = container(rt::SLIDE, 0, &[slide_atom(1, MASTER_ID, 0x7), drawing(None, &[shape])]);
+        let body = open_streams(streams_of(0xE391_C05F, 1, slide, None)).slides[0].shapes[0].text.clone().unwrap().body;
+        (body.vert, body.rot)
+    };
+    let (down, up) = ((Some(TextDir::Vertical), None), (Some(TextDir::Vertical270), None));
+    assert_eq!(direction(&[]), (None, None));
+    assert_eq!(direction(&[(prop::TEXT_FLOW, 1)]), (Some(TextDir::EaVertical), None));
+    assert_eq!(direction(&[(prop::TEXT_FLOW, 3)]), down);
+    assert_eq!(direction(&[(prop::TEXT_FLOW, 2)]), up);
+    assert_eq!(direction(&[(prop::TEXT_TURN, 1)]), down);
+    assert_eq!(direction(&[(prop::TEXT_TURN, 2)]), (None, Some(180.0)));
+    assert_eq!(direction(&[(prop::TEXT_TURN, 3)]), up);
+    assert_eq!(direction(&[(prop::TEXT_FLOW, 3), (prop::TEXT_TURN, 2)]), up);
+    assert_eq!(direction(&[(prop::TEXT_FLOW, 3), (prop::TEXT_TURN, 3)]), (None, None));
+    assert_eq!(direction(&[(prop::TEXT_FLOW, 99), (prop::TEXT_TURN, u32::MAX)]), (None, None));
+}
+
 /// A second title master's layout takes nothing from the first title master's layout: not its own
 /// shapes, and not its placeholders or their boxes. With the plain defaults (no title layout of
 /// theirs) it holds only its own placeholder, where it puts it.
