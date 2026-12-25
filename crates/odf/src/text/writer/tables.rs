@@ -255,6 +255,7 @@ impl Writer {
                 if c.rowspan > 1 {
                     attrs.push_str(&format!(" table:number-rows-spanned=\"{}\"", c.rowspan));
                 }
+                let outer = std::mem::replace(&mut self.in_cell, true);
                 out.push_str(&format!("<table:table-cell{attrs}>"));
                 if c.blocks.is_empty() {
                     out.push_str("<text:p text:style-name=\"Standard\"/>");
@@ -266,6 +267,7 @@ impl Writer {
                 for _ in 1..span {
                     out.push_str("<table:covered-table-cell/>");
                 }
+                self.in_cell = outer;
             }
             for _ in g..cols {
                 out.push_str("<table:table-cell office:value-type=\"string\"><text:p/></table:table-cell>");

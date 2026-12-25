@@ -196,7 +196,16 @@ impl Body<'_> {
     }
 
     /// `inline` at the end of the paragraph being read (a new one if none is).
-    pub(in crate::text) fn push_inline(&mut self, inline: Inline) {
+    pub(in crate::text) fn push_inline(&mut self, mut inline: Inline) {
+        let float = match &mut inline {
+            Inline::Image(i) => i.float.as_deref_mut(),
+            Inline::Chart(c) => c.float.as_deref_mut(),
+            Inline::Shape { float, .. } | Inline::Group { float, .. } => float.as_deref_mut(),
+            _ => None,
+        };
+        if let Some(f) = float {
+            f.outside_cell &= !(self.tables.is_empty() && self.cells.is_empty());
+        }
         // A drawing in the text outside any paragraph waits for the next one.
         let drawing = matches!(inline, Inline::Image(_) | Inline::Shape { .. } | Inline::Chart(_) | Inline::Group { .. });
         if self.para.is_none() && drawing && self.at_body_level() && self.loose.len() < super::MAX_LOOSE {
