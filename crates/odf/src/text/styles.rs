@@ -263,6 +263,8 @@ struct StyleInfo {
     /// `fo:keep-with-next`: `Some(true)` for "always", `Some(false)` for "auto".
     keep_next: Option<bool>,
     outline: Option<u8>,
+    /// Whether the list it names (`style:list-style-name`) is the outline style's.
+    outline_list: Option<bool>,
     border_bottom: bool,
     /// `fo:background-color` of a table-cell style's `style:table-cell-properties`.
     cell_background: Option<Option<Rgb>>,
@@ -453,6 +455,8 @@ pub(super) struct ParaLook {
     pub(super) rule: bool,
     pub(super) keep_next: bool,
     pub(super) fmt: Fmt,
+    /// The outline style doesn't number a heading that looks so.
+    pub(super) off_outline: bool,
     pub(super) spacing: Spacing,
     /// Tab stops, from where the document measures them.
     pub(super) tabs: Option<Vec<TabStop>>,
@@ -1210,6 +1214,7 @@ impl Styles {
                             auto: in_auto && auto_section_is_auto,
                             declared_auto: in_auto,
                             outline: get(&a, "style:default-outline-level").and_then(|v| v.trim().parse::<u8>().ok()),
+                            outline_list: get(&a, "style:list-style-name").map(|l| l == "Outline"),
                             master_page: get(&a, "style:master-page-name").map(String::from),
                             ..Default::default()
                         };
@@ -1399,6 +1404,24 @@ impl Styles {
             cur = s.parent.as_deref();
         }
         out
+    }
+
+    /// Whether the outline style leaves headings in common style `name` without a number, as in
+    /// LibreOffice. It numbers a style that names it as its list (`style:list-style-name`), and one
+    /// that names no list and isn't based on a heading's style, unless it is given a level again.
+    fn off_outline(&self, name: &str) -> bool {
+        let chain = self.chain(name);
+        let Some(((_, own), based_on)) = chain.split_first() else { return false };
+        match own.outline_list {
+            Some(on) => !on,
+            None if own.outline.is_some() => based_on.iter().find_map(|(_, s)| s.outline_list) == Some(false),
+            None => based_on.iter().any(|(_, s)| s.outline.is_some() || s.outline_list.is_some()),
+        }
+    }
+
+    /// Whether the outline style numbers headings of level `h` (1–10).
+    pub(super) fn numbers_level(&self, h: u8) -> bool {
+        self.outline.as_ref().and_then(|o| o.get(usize::from(h.max(1)) - 1)).is_some_and(|l| l.ordered)
     }
 
     /// Resolve parent-relative sizes before building the document's style definitions. Its
@@ -1710,6 +1733,7 @@ impl Styles {
                         align,
                         keep_next,
                         fmt,
+                        off_outline: self.off_outline(name),
                         spacing,
                         contextual,
                         shading: shading.flatten(),
@@ -1798,6 +1822,7 @@ impl Styles {
         }
         let look = ParaLook {
             align: s.align,
+            off_outline: self.off_outline(odt),
             keep_next: s.keep_next == Some(true),
             fmt,
             spacing: s.spacing,
@@ -1899,6 +1924,8 @@ impl Styles {
             rule,
             keep_next,
             fmt: f,
+            // An automatic style that names a list, or none; the common style says it for itself.
+            off_outline: chain.iter().take_while(|(_, s)| s.auto).any(|(_, s)| s.outline_list.is_some()),
             spacing,
             tabs,
             borders,

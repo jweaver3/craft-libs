@@ -238,6 +238,54 @@ fn such_a_style_is_numbered_with_its_level() {
     assert!(head(s).contains(r#"style:list-style-name="""#));
 }
 
+/// LibreOffice's rules for which `text:h` the outline style numbers: `style` names no list, or the
+/// outline, and isn't based on a heading's style without a level of its own.
+#[test]
+fn a_headings_style_can_leave_it_without_a_number() {
+    let outline = r#"<text:outline-style style:name="Outline"><text:outline-level-style text:level="1" style:num-format="1"/><text:outline-level-style text:level="2" style:num-format="1" text:display-levels="2"/></text:outline-style>"#;
+    let style = |name: &str, parent: &str, attrs: &str| {
+        format!(r#"<style:style style:name="{name}" style:family="paragraph" style:parent-style-name="{parent}" {attrs}/>"#)
+    };
+    let level = r#"style:default-outline-level="2""#;
+    let none = r#"style:list-style-name="""#;
+    let common = [
+        style("Heading_20_2", "Standard", level),
+        style("Text", "Standard", ""),
+        style("Off", "Standard", none),
+        style("BelowOff", "Off", level),
+        style("OffLevel", "Standard", &format!("{level} {none}")),
+        style("OfOutline", "Heading_20_2", &format!(r#"{level} style:list-style-name="Outline""#)),
+        style("BelowHeading", "Heading_20_2", ""),
+        outline.to_string(),
+    ];
+    let auto = [style("PText", "Text", ""), style("PTextOff", "Text", none), style("PHeadingOff", "Heading_20_2", none)].concat();
+    let cases = [
+        ("Heading_20_2", true),
+        ("Text", true),
+        ("PText", true),
+        ("OfOutline", true),
+        ("Off", false),
+        ("BelowOff", false),
+        ("OffLevel", false),
+        ("BelowHeading", false),
+        ("PTextOff", false),
+        ("PHeadingOff", false),
+    ];
+    let body: String = cases.iter().map(|(s, _)| format!(r#"<text:h text:style-name="{s}" text:outline-level="2">{s}</text:h>"#)).collect();
+    let styles = format!(r#"<office:document-styles {NS_T}><office:styles>{}</office:styles></office:document-styles>"#, common.concat());
+    let content = format!(
+        r#"<office:document-content {NS_T}><office:automatic-styles>{auto}</office:automatic-styles><office:body><office:text>{body}</office:text></office:body></office:document-content>"#
+    );
+    let d = import(&package(&content, Some(&styles))).unwrap();
+    for ((style, numbered), number) in cases.iter().zip(number_levels(&d)) {
+        assert_eq!(number, numbered.then_some(1), "{style}");
+    }
+    // A heading without a number is still one.
+    for p in d.body.iter().filter_map(|b| b.as_para()) {
+        assert_eq!(d.styles.resolve_para(&p.props).outline_level, Some(1), "{}", p.text);
+    }
+}
+
 #[test]
 fn custom_styles_based_on_any_kinds_style_keep_their_name_when_edited() {
     // The kind's style took their place, without their own look.
