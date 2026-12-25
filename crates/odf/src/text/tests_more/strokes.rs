@@ -3,7 +3,7 @@
 //! `draw:gradient`), defined by name in the styles and used by graphic styles; read into
 //! WordCraft's arrowheads, dash patterns and gradient fills, and written back.
 
-use crate::text::tests::{NS_T, package, styles_of};
+use crate::text::tests::{NS_T, export_model, package, styles_of};
 use crate::text::{export, import};
 use craft_wordmodel::Document;
 use craft_wordmodel::fill::{Fill, GradientKind, PathShape};
@@ -101,8 +101,9 @@ fn arrowheads_dashes_and_gradients_open() {
     assert_eq!(l[3].2, gradient(GradientKind::Path { shape: PathShape::Circle, focus: [50.0, 50.0, 50.0, 50.0] }, &[(0.0, white), (100.0, blue)]));
     // Lengths in inches, for a 3.6pt line: 2 dashes of 7.2pt (2 widths), 3.6pt (1 width) apart.
     assert_eq!(l[3].1, LineDash::Custom(vec![(200_000, 100_000), (200_000, 100_000)]));
-    // An angle without a unit is in tenths of a degree (ODF 1.2); axial runs out from the middle.
-    assert_eq!(l[4].2, gradient(GradientKind::Linear { angle: 0.0, scaled: false }, &[(0.0, black), (50.0, white), (100.0, black)]));
+    // An angle without a unit is in tenths of a degree (ODF 1.2); axial runs out from
+    // the middle, where its start colour is.
+    assert_eq!(l[4].2, gradient(GradientKind::Linear { angle: 0.0, scaled: false }, &[(0.0, white), (50.0, black), (100.0, white)]));
 }
 
 #[test]
@@ -114,6 +115,30 @@ fn arrowheads_dashes_and_gradients_round_trip() {
     let back = import(&bytes).unwrap();
     assert_eq!(looks(&back), looks(&d));
     assert_eq!(line_flips(&back), line_flips(&d));
+}
+
+/// The border: where the outer colour stays plain.
+#[test]
+fn gradient_borders_open_and_are_written() {
+    let (red, yellow) = (Rgb(255, 0, 0), Rgb(255, 255, 0));
+    let linear = GradientKind::Linear { angle: 90.0, scaled: false };
+    let round = GradientKind::Path { shape: PathShape::Circle, focus: [50.0; 4] };
+    for (style, fill) in [
+        ("linear", gradient(linear, &[(0.0, red), (40.0, red), (100.0, yellow)])),
+        ("axial", gradient(linear, &[(0.0, yellow), (20.0, yellow), (50.0, red), (80.0, yellow), (100.0, yellow)])),
+        ("radial", gradient(round, &[(0.0, yellow), (60.0, red), (100.0, red)])),
+    ] {
+        let styles = format!(
+            r##"<office:document-styles {NS_T} {NS_D}><office:styles><draw:gradient draw:name="G" draw:style="{style}" draw:start-color="#ff0000" draw:end-color="#ffff00" draw:border="40%"/></office:styles></office:document-styles>"##
+        );
+        let content = format!(
+            r#"<office:document-content {NS_T} {NS_D}><office:automatic-styles><style:style style:name="g" style:family="graphic"><style:graphic-properties draw:fill="gradient" draw:fill-gradient-name="G"/></style:style></office:automatic-styles><office:body><office:text><text:p><draw:rect text:anchor-type="paragraph" draw:style-name="g" svg:width="1in" svg:height="1in"/></text:p></office:text></office:body></office:document-content>"#
+        );
+        let d = import(&package(&content, Some(&styles))).unwrap();
+        assert_eq!(looks(&d)[0].2, fill, "{style}");
+        let back = import(&export_model(&d).unwrap()).unwrap();
+        assert_eq!(looks(&back)[0].2, fill, "{style}, written");
+    }
 }
 
 #[test]
