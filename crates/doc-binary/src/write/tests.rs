@@ -226,6 +226,13 @@ fn sections_headers_and_footers_round_trip() {
     s1.headers.default = Some(h1);
     s1.footers.default = Some(f1);
     s1.margin_left = 54.0;
+    // Room between the footer and the text: Word has it in the footer's spacing.
+    s1.footer_gap = 14.0;
+    let before = |d: &Document, id: Option<u32>| {
+        let p = d.parts[&id.unwrap()].blocks[0].as_para().unwrap().props.clone();
+        d.styles.resolve_para(&p).space_before
+    };
+    assert_eq!(before(&d, Some(f1)), 0.0);
     first.section = Some(Box::new(s1));
     let mut last =
         SectionProps { landscape: true, start: SectionStart::NextPage, columns: Columns { count: 2, ..Default::default() }, ..Default::default() };
@@ -242,6 +249,7 @@ fn sections_headers_and_footers_round_trip() {
         |id: Option<u32>| id.and_then(|i| r.parts.get(&i)).and_then(|p| p.blocks.first()).and_then(|b| b.as_para()).map(|p| p.plain_text());
     assert_eq!(part_text(s.headers.default).as_deref(), Some("First header"));
     assert_eq!(part_text(s.footers.default).as_deref(), Some("First footer"));
+    assert!((before(&r, s.footers.default) - 14.0).abs() < 0.1);
     assert!(r.last_section.landscape);
     assert_eq!((r.last_section.page_w, r.last_section.page_h), (792.0, 612.0));
     assert_eq!(r.last_section.columns.count, 2);
