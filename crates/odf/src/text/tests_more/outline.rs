@@ -464,6 +464,21 @@ fn text_with_an_outline_level_keeps_its_look() {
     assert_eq!(look(&back), look(&d));
 }
 
+/// LibreOffice numbers it with the headings.
+#[test]
+fn text_with_an_outline_level_has_its_number() {
+    let styles = format!(
+        r#"<style:style style:name="Heading_20_1" style:display-name="Heading 1" style:family="paragraph" style:default-outline-level="1"/>{NUMBERED}"#
+    );
+    let h = |style: &str, level: u8| format!(r#"<text:h text:style-name="{style}" text:outline-level="{level}">{style}</text:h>"#);
+    let d = in_custom_style(&styles, &[h("Heading_20_1", 1), h("Standard", 2), h("Standard", 1)].concat());
+    assert_eq!(number_levels(&d), [Some(0), Some(1), Some(0)]);
+    // The outline numbers it in the saved file too, not a list of its own.
+    let saved = crate::text::tests::export_model(&d).unwrap();
+    assert!(!crate::text::tests::content_of(&saved).contains("<text:list"));
+    assert_eq!(number_levels(&import(&saved).unwrap()), number_levels(&d));
+}
+
 #[test]
 fn a_leveled_list_item_names_its_list_in_its_style() {
     let xml = crate::text::tests::content_of(&crate::text::tests::export_model(&leveled_items()).unwrap());

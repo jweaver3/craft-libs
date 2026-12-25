@@ -645,8 +645,7 @@ fn flow_comment(doc: &Document, c: &craft_wordmodel::Comment, parent: Option<u32
 /// numbers with that list there. Past Heading 6 no such style gives the written outline a number.
 fn numbered_by_outline(doc: &Document, p: &Paragraph, li: &ListInfo) -> bool {
     use craft_wordmodel::props::NumRef;
-    !plain_with_level(&p.props)
-        && p.props.outline_level == Some(li.level)
+    p.props.outline_level == Some(li.level)
         && li.level < 6
         && doc.styles.para_style_props(&format!("Heading{}", li.level + 1)).0.numbering == Some(NumRef { num: li.list, level: li.level })
 }
