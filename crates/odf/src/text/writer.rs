@@ -242,6 +242,8 @@ pub(super) struct Writer {
     text_styles: Vec<(String, String)>,
     /// Automatic paragraph styles: (parent, properties XML, master page) → name.
     para_styles: Vec<((String, String, String), String)>,
+    /// The list style of the item about to be written.
+    item_list: Option<String>,
     /// List styles: each level's kind, label and start.
     list_styles: Vec<[ListOut; 9]>,
     /// The `xml:id` of the first list written for each flow list number, so a list that shows
@@ -382,6 +384,8 @@ impl Writer {
     fn para_style_at(&mut self, p: &Para, start: Option<&SecStart>) -> String {
         let named = p.extra.as_ref().and_then(|x| x.style.as_deref());
         let parent = match (p.kind, self.note_parent, named) {
+            // Normal: a paragraph of text with an outline level.
+            (_, n, Some("Normal")) => n.unwrap_or("Standard").to_string(),
             // A custom style: written as a common style of the same name (see `custom_styles`).
             (_, _, Some(id)) => {
                 self.named.insert(id.to_string());
@@ -461,6 +465,12 @@ impl Writer {
         }
         if hyphenate {
             props.push_str(" fo:hyphenate=\"true\"");
+        }
+        // LibreOffice numbers a heading in a style that isn't a heading's by the list its style
+        // names, not by the one it is in.
+        if let Some(list) = self.item_list.as_ref().filter(|_| named.is_some() && matches!(p.kind, Kind::Heading(_))) {
+            props.push('\u{3}');
+            props.push_str(list);
         }
         let master = start.map(|(m, _)| m.clone()).unwrap_or_default();
         if props.is_empty() && master.is_empty() {
@@ -780,6 +790,7 @@ impl Writer {
         self.chain = chain.map(|c| c.iter().map(|q| self.para_style(q)).collect()).unwrap_or_default();
         self.part = 0;
         let style = self.para_style_at(p, start.as_ref());
+        self.item_list = None;
         self.cur_style = style.clone();
         let tag = match p.kind {
             Kind::Heading(n) => {
@@ -1046,7 +1057,9 @@ impl Writer {
                         } else if stack.last() == Some(&ListPart::None) {
                             list_part(out, &mut stack, ListPart::Header);
                         }
+                        self.item_list = q.list.is_some().then(|| lname.clone());
                         self.para_in(q, chain(start + qi), out);
+                        self.item_list = None;
                     }
                     close_lists(out, &mut stack, 0);
                     self.close_wrap(closes.as_ref(), 0, out);
@@ -1139,11 +1152,12 @@ impl Writer {
         }
         for ((parent, props, master), n) in &self.para_styles {
             let master = if master.is_empty() { String::new() } else { format!(" style:master-page-name=\"{}\"", x(master)) };
-            let (props, text) =
-                props.split_once('\u{2}').map_or((props.as_str(), String::new()), |(p, t)| (p, format!("<style:text-properties{t}/>")));
+            let (props, list) = props.split_once('\u{3}').unwrap_or((props, ""));
+            let list = if list.is_empty() { String::new() } else { format!(" style:list-style-name=\"{list}\"") };
+            let (props, text) = props.split_once('\u{2}').map_or((props, String::new()), |(p, t)| (p, format!("<style:text-properties{t}/>")));
             let (attrs, children) = props.split_once('\u{1}').unwrap_or((props, ""));
             s.push_str(&format!(
-                "<style:style style:name=\"{n}\" style:family=\"paragraph\" style:parent-style-name=\"{parent}\"{master}><style:paragraph-properties{attrs}>{children}</style:paragraph-properties>{text}</style:style>"
+                "<style:style style:name=\"{n}\" style:family=\"paragraph\" style:parent-style-name=\"{parent}\"{list}{master}><style:paragraph-properties{attrs}>{children}</style:paragraph-properties>{text}</style:style>"
             ));
         }
         for (i, kinds) in self.list_styles.iter().enumerate() {

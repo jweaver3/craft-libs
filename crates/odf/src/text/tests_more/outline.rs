@@ -436,3 +436,58 @@ fn a_style_with_a_heading_numbered_by_its_own_level_stays_on_the_outline() {
     let xml = saved(r#"<text:h text:style-name="Low" text:outline-level="3">a</text:h>"#);
     assert!(style_of(&xml, "Low").contains(r#"style:list-style-name="""#), "{xml}");
 }
+
+/// A list of two items at outline level 1: one in the Normal style, one in a custom style.
+fn leveled_items() -> Document {
+    let styles = r#"<style:style style:name="Clause" style:family="paragraph" style:parent-style-name="Standard"><style:text-properties fo:font-style="italic"/></style:style>"#;
+    let list = r#"<text:list text:style-name="L1"><text:list-item><text:p text:style-name="Standard">Scope</text:p></text:list-item><text:list-item><text:p text:style-name="Clause">Term</text:p></text:list-item></text:list>"#;
+    let mut d = in_custom_style(styles, list);
+    for (b, style) in d.body.iter_mut().zip(["Normal", "Clause"]) {
+        let craft_wordmodel::Block::Para(p) = std::sync::Arc::make_mut(b) else { panic!("an item") };
+        assert!(p.props.numbering.is_some());
+        p.props.style = Some(style.into());
+        p.props.outline_level = Some(0);
+    }
+    d
+}
+
+#[test]
+fn text_with_an_outline_level_keeps_its_look() {
+    let d = leveled_items();
+    let look = |d: &Document| {
+        let p = d.body[0].as_para().unwrap();
+        let r = d.styles.resolve_para(&p.props);
+        let c = d.styles.resolve_char(p.props.style.as_deref(), &p.runs[0].props);
+        (r.outline_level, c.size, c.bold, c.color)
+    };
+    let back = import(&crate::text::tests::export_model(&d).unwrap()).unwrap();
+    assert_eq!(look(&back), look(&d));
+}
+
+/// LibreOffice numbers it with the headings.
+#[test]
+fn text_with_an_outline_level_has_its_number() {
+    let styles = format!(
+        r#"<style:style style:name="Heading_20_1" style:display-name="Heading 1" style:family="paragraph" style:default-outline-level="1"/>{NUMBERED}"#
+    );
+    let h = |style: &str, level: u8| format!(r#"<text:h text:style-name="{style}" text:outline-level="{level}">{style}</text:h>"#);
+    let d = in_custom_style(&styles, &[h("Heading_20_1", 1), h("Standard", 2), h("Standard", 1)].concat());
+    assert_eq!(number_levels(&d), [Some(0), Some(1), Some(0)]);
+    // The outline numbers it in the saved file too, not a list of its own.
+    let saved = crate::text::tests::export_model(&d).unwrap();
+    assert!(!crate::text::tests::content_of(&saved).contains("<text:list"));
+    assert_eq!(number_levels(&import(&saved).unwrap()), number_levels(&d));
+}
+
+#[test]
+fn a_leveled_list_item_names_its_list_in_its_style() {
+    let xml = crate::text::tests::content_of(&crate::text::tests::export_model(&leveled_items()).unwrap());
+    // LibreOffice numbers a heading that isn't in a heading style by its style's list only.
+    let list = xml.split("<text:list ").nth(1).and_then(|l| l.split("text:style-name=\"").nth(1)).and_then(|l| l.split('"').next()).unwrap();
+    for text in ["Scope", "Term"] {
+        let h = xml.split("<text:h ").find(|h| h.contains(text)).unwrap_or_else(|| panic!("{text} is no heading: {xml}"));
+        let style = h.split("text:style-name=\"").nth(1).and_then(|s| s.split('"').next()).unwrap();
+        let def = xml.split("<style:style ").find(|s| s.contains(&format!("style:name=\"{style}\""))).unwrap_or_else(|| panic!("{style}: {xml}"));
+        assert!(def.contains(&format!("style:list-style-name=\"{list}\"")), "{def}");
+    }
+}
