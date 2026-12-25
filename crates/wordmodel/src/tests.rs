@@ -143,6 +143,39 @@ fn parts_and_media() {
     assert_ne!(k1, k3);
 }
 
+/// Word's formats keep no space between a header and the text: it goes into the spacing of the
+/// paragraph beside the text, over what that has.
+#[test]
+fn header_gaps_become_spacing_of_the_paragraph_beside_the_text() {
+    let mut d = Document::from_text("one\ntwo");
+    let lines = |n: usize| -> Blocks { (0..n).map(|_| para_block(Paragraph::with_text("x", CharProps::default()))).collect() };
+    let header = d.add_part(PartKind::Header, lines(2));
+    let footer = d.add_part(PartKind::Footer, lines(2));
+    d.last_section.headers.default = Some(header);
+    d.last_section.footers.default = Some(footer);
+    assert!(d.with_header_gaps_as_spacing().is_none(), "nothing to do without a gap");
+
+    (d.last_section.header_gap, d.last_section.footer_gap) = (14.0, 10.0);
+    // A section showing the same header, with less space.
+    let first = SectionProps { header_gap: 5.0, ..d.last_section.clone() };
+    let Block::Para(p) = Arc::make_mut(&mut d.body[0]) else { panic!() };
+    p.section = Some(Box::new(first));
+    let out = d.with_header_gaps_as_spacing().unwrap();
+    let spacing = |d: &Document, id: u32| -> Vec<(f32, f32)> {
+        d.parts[&id]
+            .blocks
+            .iter()
+            .filter_map(|b| b.as_para())
+            .map(|p| d.styles.resolve_para(&p.props))
+            .map(|r| (r.space_before, r.space_after))
+            .collect()
+    };
+    let (h, f) = (spacing(&d, header), spacing(&d, footer));
+    assert!(h[1].1 > 0.0, "Normal has spacing of its own here");
+    assert_eq!(spacing(&out, header), [h[0], (h[1].0, h[1].1 + 14.0)]);
+    assert_eq!(spacing(&out, footer), [(f[0].0 + 10.0, f[0].1), f[1]]);
+}
+
 /// `big` is the steps (`crate::work`) of a run on 8x the input of `small`'s: about 8x when the work
 /// is linear, about 64x when each element rescans the ones before it.
 fn assert_linear(what: &str, small: u64, big: u64) {

@@ -367,6 +367,20 @@ fn tables_with_merges_round_trip() {
 }
 
 #[test]
+fn the_space_between_a_header_and_the_text_is_written() {
+    // As a LibreOffice file has it: a header as high as its text, then half a centimetre.
+    let mut d = Document::from_text("Text");
+    let h = d.add_part(PartKind::Header, vec![para_block(Paragraph::with_text("Header", CharProps::default()))]);
+    d.last_section.headers.default = Some(h);
+    d.last_section.header_gap = 14.0;
+    let after = |d: &Document| {
+        let blocks = &d.parts[&d.last_section.headers.default.unwrap()].blocks;
+        d.styles.resolve_para(&blocks[0].as_para().unwrap().props).space_after
+    };
+    assert!((after(&rt(&d)) - after(&d) - 14.0).abs() < 0.1);
+}
+
+#[test]
 fn sections_headers_footers_round_trip() {
     let mut d = Document::new();
     let page = |instr: &str| {

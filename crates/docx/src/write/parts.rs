@@ -29,6 +29,9 @@ pub(crate) fn write_parts(doc: &Document, flavor: Flavor, options: WriteOptions)
     } else {
         doc
     };
+    // Word has no space of its own between a header and the text.
+    let spaced = doc.with_header_gaps_as_spacing();
+    let doc = spaced.as_ref().unwrap_or(doc);
     let mut wr = Writer {
         eq_number: 0,
         doc,

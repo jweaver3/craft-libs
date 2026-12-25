@@ -45,6 +45,9 @@ const DOP97_LEN: usize = 500;
 
 /// Write `doc` as a Word 97-2003 document.
 pub fn write(doc: &Document) -> Result<Vec<u8>, DocbinError> {
+    // Word has no space of its own between a header and the text.
+    let spaced = doc.with_header_gaps_as_spacing();
+    let doc = spaced.as_ref().unwrap_or(doc);
     let plan = styles::plan(&doc.styles);
     let normal = plan.istd.get("Normal").copied().unwrap_or(0);
     let lfos = lists::lfo_indexes(&doc.numbering);

@@ -383,6 +383,42 @@ impl Document {
         v
     }
 
+    /// This document for a format that keeps no space between a header or footer and the text
+    /// ([`SectionProps::header_gap`]; Word's formats): the space is in the spacing after the
+    /// header's last paragraph and before the footer's first, which moves the text in the same
+    /// way. None when no section keeps such space. A header ending with a table, or a footer
+    /// starting with one, has no paragraph to hold it.
+    pub fn with_header_gaps_as_spacing(&self) -> Option<Document> {
+        // A story several sections show gets the widest of their spaces, once.
+        let mut gaps: BTreeMap<(u32, bool), f32> = BTreeMap::new();
+        for (_, s) in self.sections() {
+            for (set, gap, footer) in [(&s.headers, s.header_gap, false), (&s.footers, s.footer_gap, true)] {
+                if gap.is_finite() && gap > 0.0 {
+                    for id in [set.default, set.first, set.even].into_iter().flatten() {
+                        let widest = gaps.entry((id, footer)).or_default();
+                        *widest = widest.max(gap);
+                    }
+                }
+            }
+        }
+        if gaps.is_empty() {
+            return None;
+        }
+        let mut d = self.clone();
+        for ((id, footer), gap) in gaps {
+            let Some(blocks) = d.parts.get_mut(&id).map(|p| &mut p.blocks) else { continue };
+            let Some(edge) = (if footer { blocks.first_mut() } else { blocks.last_mut() }) else { continue };
+            let Block::Para(p) = Arc::make_mut(edge) else { continue };
+            let own = self.styles.resolve_para(&p.props);
+            if footer {
+                (p.props.space_before, p.props.space_before_auto) = (Some(own.space_before + gap), own.before_auto.then_some(false));
+            } else {
+                (p.props.space_after, p.props.space_after_auto) = (Some(own.space_after + gap), own.after_auto.then_some(false));
+            }
+        }
+        Some(d)
+    }
+
     /// The footnote (`endnote` false) or endnote options in effect in section `sect`: its own,
     /// else the document's, else Word's defaults (footnotes at the page bottom in 1, 2, 3;
     /// endnotes at the end of the document in i, ii, iii; numbered on through the document).

@@ -4,6 +4,11 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-wordmodel, craft-docx, craft-doc-binary: the space below a header stays in Word files
+
+- An ODF file states the space between a header or footer and the text. Word's formats have no such setting, and it was left out, so the text of a LibreOffice document touched its header once saved as `.docx` or `.doc`. It is now in the spacing after the header's last paragraph, and before the footer's first.
+- craft-wordmodel: new `Document::with_header_gaps_as_spacing`, for writers of formats without this setting.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
