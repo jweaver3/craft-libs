@@ -248,7 +248,7 @@ fn outline_style(doc: &Document) -> String {
         let attrs = match level {
             Some((lv, l)) if !matches!(l.format, craft_wordmodel::section::NumFormat::None | craft_wordmodel::section::NumFormat::Bullet) => {
                 let label = model::Label::of_level(l.format, &l.text);
-                let mut a = format!(" style:num-format=\"{}\"", super::writer::odf_num_format(l.format));
+                let mut a = super::writer::num_format_attrs(l.format);
                 for (k, v) in [("style:num-prefix", label.prefix.as_str()), ("style:num-suffix", label.suffix.as_str())] {
                     if !v.is_empty() {
                         a.push_str(&format!(" {k}=\"{}\"", x(v)));

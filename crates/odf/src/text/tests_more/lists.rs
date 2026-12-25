@@ -2,7 +2,7 @@
 //! one; its list style gives each level's number format, prefix and suffix, the levels shown,
 //! the bullet character and the start value.
 
-use crate::text::tests::{NS_T, package};
+use crate::text::tests::{NS_T, content_of, export_model, package};
 use crate::text::{export, import};
 use craft_wordmodel::Document;
 use craft_wordmodel::section::NumFormat;
@@ -140,6 +140,16 @@ fn a_word_before_the_number_is_kept() {
     assert_eq!(items(&d)[0].3, "Chapter %1:");
     let back = import(&export(&d).unwrap()).unwrap();
     assert_eq!(items(&back)[0].3, "Chapter %1:");
+}
+
+/// Word's letters go on after Z as AA, BB; ODF's do only where the file says so.
+#[test]
+fn letters_after_z_go_on_as_in_word() {
+    let d = doc(&number("N", "A", "", ".", ""), &list("N", &["x"], ""));
+    assert_eq!(items(&d)[0].2.format(28), "BB");
+    let content = content_of(&export_model(&d).unwrap());
+    let level = content.split("<text:list-level-style-number ").find(|l| l.contains("style:num-format=\"A\"")).unwrap();
+    assert!(level.contains("style:num-letter-sync=\"true\""), "{level}");
 }
 
 #[test]
