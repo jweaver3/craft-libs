@@ -89,6 +89,12 @@ pub(crate) fn zip_file_is_dir<R: std::io::Read + ?Sized>(file: &zip::read::ZipFi
     is_directory_record(file.name_raw(), host, file.external_attributes())
 }
 
+/// An empty file or folder that some writers mark as deflated but store no data for: not even the
+/// two bytes an empty DEFLATE stream takes. There is nothing to inflate.
+pub(crate) fn has_no_data<R: std::io::Read + ?Sized>(file: &zip::read::ZipFile<'_, R>) -> bool {
+    file.size() == 0 && file.compressed_size() == 0 && file.crc32() == 0
+}
+
 /// An archive of one empty stored entry named `name`, with its central record's host byte and
 /// external attributes replaced.
 #[cfg(test)]

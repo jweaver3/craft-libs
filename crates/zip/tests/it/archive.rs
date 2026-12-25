@@ -117,6 +117,23 @@ fn a_broken_entry_is_an_entry_error() {
 }
 
 #[test]
+fn an_empty_entry_marked_deflated_without_data_is_empty() {
+    let mut bytes = archive(&[("docs", b"", Compression::Stored), ("docs/a.txt", b"text", Compression::Deflated)]);
+    let central = find(&bytes, b"PK\x01\x02", 0);
+    // The compression method, in the entry's local and central headers.
+    (bytes[8], bytes[central + 10]) = (8, 8);
+    let mut z = Archive::open(&bytes, ROOMY).unwrap();
+    assert_eq!(z.read("docs", 10).unwrap().unwrap(), b"");
+    assert_eq!(z.read("docs/a.txt", 10).unwrap().unwrap(), b"text");
+    let limits = SeekableLimits { max_entries: 10, max_metadata_bytes: 1 << 16, max_total_bytes: 1 << 16 };
+    let mut z = SeekableArchive::open(std::io::Cursor::new(&bytes), limits).unwrap();
+    assert_eq!(z.read("docs", 10).unwrap().unwrap(), b"");
+    // One that says it has text is damaged.
+    bytes[central + 24] = 4;
+    assert!(Archive::open(&bytes, ROOMY).unwrap().read("docs", 10).is_err());
+}
+
+#[test]
 fn two_entries_with_one_name_are_told() {
     let mut bytes = archive(&[("a", b"first", Compression::Stored), ("b", b"second", Compression::Stored)]);
     assert!(!Archive::open(&bytes, ROOMY).unwrap().has_duplicate_names());
