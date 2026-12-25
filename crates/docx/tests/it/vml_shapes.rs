@@ -86,6 +86,59 @@ fn a_vml_group_keeps_its_members() {
 }
 
 #[test]
+fn a_vml_group_in_words_large_units_keeps_its_layout() {
+    // Word 2010 and later give a 450pt wide group a `coordsize` of 57150. The same group in
+    // points and in these units is the same drawing, members of members and lines included.
+    let group = |units: f32| {
+        let n = |v: f32| v * units;
+        read_body(&pict(&format!(
+            r#"<v:group style="width:450pt;height:657pt" coordsize="{},{}" coordorigin="{},0"><v:rect style="left:{};top:{};width:{};height:{}"/><v:group style="left:{};top:{};width:{};height:{}" coordsize="{},{}"><v:oval style="left:{};top:0;width:{};height:{}"/></v:group><v:line from="{},{}" to="{},{}"/></v:group>"#,
+            n(450.0),
+            n(657.0),
+            n(10.0),
+            n(350.0),
+            n(340.0),
+            n(90.0),
+            n(126.0),
+            n(200.0),
+            n(300.0),
+            n(100.0),
+            n(200.0),
+            n(50.0),
+            n(100.0),
+            n(25.0),
+            n(25.0),
+            n(100.0),
+            n(300.0),
+            n(600.0),
+            n(400.0),
+            n(500.0),
+        )))
+    };
+    // Each member's kind and box, in points of the page.
+    let boxes = |d: &Document| {
+        let InlineObject::Group { w, h, ch_w, ch_h, children, .. } = &objects(d)[0] else { panic!("{:?}", objects(d)) };
+        let (kx, ky) = (w / ch_w, h / ch_h);
+        let of = |c: &craft_wordmodel::para::GroupChild| match &c.obj {
+            InlineObject::Shape { kind, w, h, .. } => (*kind, [c.x * kx, c.y * ky, w * kx, h * ky]),
+            o => panic!("{o:?}"),
+        };
+        children.iter().map(of).collect::<Vec<_>>()
+    };
+    let same = |a: &Document, b: &Document| {
+        let (a, b) = (boxes(a), boxes(b));
+        assert_eq!(a.len(), 3);
+        assert_eq!(a.len(), b.len());
+        for (a, b) in a.iter().zip(&b) {
+            assert!(a.0 == b.0 && a.1.iter().zip(&b.1).all(|(a, b)| (a - b).abs() < 0.2), "{a:?} {b:?}");
+        }
+    };
+    let large = group(127.0);
+    same(&group(1.0), &large);
+    same(&large, &craft_docx::read(&craft_docx::write(&large).unwrap()).unwrap());
+}
+
+#[test]
 fn a_vml_group_shifts_its_members_by_its_coordorigin() {
     // `coordorigin` is the top-left of the members' space, so a member's offset is from there.
     let d = read_body(&pict(concat!(

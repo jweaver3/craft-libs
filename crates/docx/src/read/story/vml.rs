@@ -124,6 +124,11 @@ impl Reader<'_> {
         // The members' space; without a usable `coordsize` it is the group's own box.
         let (ch_w, ch_h) = vml_coordpair(grp, "coordsize").filter(|(cw, ch)| *cw > 0.0 && *ch > 0.0).unwrap_or((w.max(1.0), h.max(1.0)));
         let (cx, cy) = vml_coordpair(grp, "coordorigin").unwrap_or((0.0, 0.0));
+        // Word 2010 and later count hundreds of units to a point there, more than a length may
+        // have: such a space is made smaller, with as much room again for members outside it.
+        let (max, larger) = (crate::units::MAX_LEN_PT, ch_w.max(ch_h));
+        let k = if larger > max { max / 2.0 / larger } else { 1.0 };
+        let (ch_w, ch_h) = (ch_w * k, ch_h * k);
         let mut children = Vec::new();
         let mut remaining = craft_wordmodel::para::MAX_GROUP_CHILDREN;
         self.vml_group_members(
@@ -131,7 +136,7 @@ impl Reader<'_> {
             links,
             grp,
             rels,
-            VmlGroupSpace { origin: (-cx, -cy), scale: (1.0, 1.0), depth: 0 },
+            VmlGroupSpace { origin: (-cx * k, -cy * k), scale: (k, k), depth: 0 },
             (&mut children, &mut remaining),
         );
         if children.is_empty() {
@@ -169,7 +174,7 @@ impl Reader<'_> {
                 continue;
             }
             let style = e.attr("style").unwrap_or("");
-            let num = |k: &str| vml_style(style, k).and_then(|v| measure(v, 1.0)).map_or(0.0, craft_wordmodel::geom::finite);
+            let num = |k: &str| vml_style(style, k).and_then(coordinate).unwrap_or(0.0);
             let (ox, oy) = (num("left"), num("top"));
             let link = links.keep(self, e);
             let Some(mut obj) = self.read_vml_shape(sc, links.pict, e, rels, Some((sx, sy))) else { continue };
@@ -205,7 +210,7 @@ impl Reader<'_> {
         let (x0, y0) = space.origin;
         let (sx, sy) = space.scale;
         let style = e.attr("style").unwrap_or("");
-        let num = |k: &str| vml_style(style, k).and_then(|v| measure(v, 1.0)).map_or(0.0, craft_wordmodel::geom::finite);
+        let num = |k: &str| vml_style(style, k).and_then(coordinate).unwrap_or(0.0);
         let ((ox, oy), (ew, eh)) = ((num("left"), num("top")), (num("width"), num("height")));
         let (cw, ch) = vml_coordpair(e, "coordsize").filter(|(cw, ch)| *cw > 0.0 && *ch > 0.0).unwrap_or((ew.max(1.0), eh.max(1.0)));
         let (cox, coy) = vml_coordpair(e, "coordorigin").unwrap_or((0.0, 0.0));
@@ -253,7 +258,7 @@ impl Reader<'_> {
     /// it. `grp` scales a member from its group's space, and leaves placing it to the caller.
     fn read_vml_shape(&mut self, sc: &mut StoryCtx, pict: &El, shape: &El, rels: &Rels, grp: Option<(f32, f32)>) -> Option<InlineObject> {
         let style = shape.attr("style").unwrap_or("");
-        let len = |k: &str| vml_style(style, k).and_then(|v| measure(v, 1.0)).unwrap_or(0.0).clamp(0.0, crate::units::MAX_LEN_PT);
+        let len = |k: &str| vml_style(style, k).and_then(coordinate).unwrap_or(0.0).max(0.0);
         let (sx, sy) = grp.unwrap_or((1.0, 1.0));
         let (mut w, mut h) = ((len("width") * sx).min(crate::units::MAX_LEN_PT), (len("height") * sy).min(crate::units::MAX_LEN_PT));
         // A member of a group never floats: the group does, and places it.
@@ -497,15 +502,16 @@ impl Reader<'_> {
             let pt = |name: &str| -> (f32, f32) {
                 let v = shape.attr(name).unwrap_or("0,0");
                 let (x, y) = v.split_once(',').unwrap_or((v, "0"));
-                let m =
-                    |s: &str| measure(s, 1.0).map_or(0.0, craft_wordmodel::geom::finite).clamp(-crate::units::MAX_LEN_PT, crate::units::MAX_LEN_PT);
+                let m = |s: &str| coordinate(s).unwrap_or(0.0);
                 (m(x), m(y))
             };
             let ((x0, y0), (x1, y1)) = (pt("from"), pt("to"));
             let max = crate::units::MAX_LEN_PT;
             (w, h) = (((x1 - x0).abs() * sx).min(max), ((y1 - y0).abs() * sy).min(max));
-            float.x = (float.x + x0.min(x1)).clamp(-max, max);
-            float.y = (float.y + y0.min(y1)).clamp(-max, max);
+            // A member's is in its group's space still.
+            let limit = if grp.is_some() { f32::MAX } else { max };
+            float.x = (float.x + x0.min(x1)).clamp(-limit, limit);
+            float.y = (float.y + y0.min(y1)).clamp(-limit, limit);
             // Drawn top-left to bottom-right; flipped for the other directions.
             float.flip_h ^= x1 < x0;
             float.flip_v ^= y1 < y0;
@@ -626,8 +632,13 @@ fn vml_spt(shape: &El, shapetype: Option<&El>, type_id: Option<&str>) -> Option<
 fn vml_coordpair(e: &El, name: &str) -> Option<(f32, f32)> {
     let v = e.attr(name)?;
     let (x, y) = v.split_once(',')?;
-    let n = |s: &str| measure(s.trim(), 1.0).map(craft_wordmodel::geom::finite);
-    Some((n(x)?, n(y)?))
+    Some((coordinate(x)?, coordinate(y)?))
+}
+
+/// A number or length in a group's own coordinates, which can be far larger than a length in
+/// points may be ([`crate::units::MAX_LEN_PT`]).
+fn coordinate(v: &str) -> Option<f32> {
+    crate::units::points(v.trim(), 1.0).map(|v| v.clamp(-1e9, 1e9) as f32)
 }
 
 fn vml_textbox(e: &El, depth: usize) -> Option<(&El, &El)> {
