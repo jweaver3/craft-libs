@@ -6,7 +6,7 @@
 use crate::text::tests::{NS_T, content_of, export_model, package};
 use crate::text::{export, import};
 use craft_wordmodel::Document;
-use craft_wordmodel::para::{InlineObject, ShapeKind};
+use craft_wordmodel::para::InlineObject;
 use craft_wordmodel::props::{TextDirection, TextVert};
 
 const NS_D: &str = r#"xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0" xmlns:loext="urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0""#;
@@ -29,7 +29,7 @@ fn box_directions(d: &Document) -> Vec<TextVert> {
         .filter_map(|b| b.as_para())
         .flat_map(|p| p.objects.iter())
         .filter_map(|o| match o {
-            InlineObject::Shape { kind: ShapeKind::TextBox, story: Some(id), .. } => d.parts.get(id).map(|p| p.body.vert),
+            InlineObject::Shape { story: Some(id), .. } => d.parts.get(id).map(|p| p.body.vert),
             _ => None,
         })
         .collect()
@@ -90,6 +90,37 @@ fn turned_text_boxes_open_and_save_turned() {
     for saved in [export(&d).unwrap(), export_model(&d).unwrap()] {
         assert_eq!(box_directions(&import(&saved).unwrap()), want);
     }
+}
+
+/// A drawing shape's direction is in its graphic properties, or in the paragraph properties of
+/// the same style.
+#[test]
+fn turned_text_in_drawing_shapes_opens_and_saves_turned() {
+    let shape_style = |n: &str, graphic: &str, paragraph: &str| {
+        format!(
+            r#"<style:style style:name="{n}" style:family="graphic"><style:graphic-properties {graphic}/><style:paragraph-properties {paragraph}/></style:style>"#
+        )
+    };
+    let styles = [
+        shape_style("a", r#"loext:writing-mode="tb-rl90""#, ""),
+        shape_style("b", r#"loext:writing-mode="bt-lr""#, ""),
+        shape_style("c", "", ""),
+        shape_style("d", r#"style:writing-mode="lr-tb""#, r#"style:writing-mode="tb-rl""#),
+        shape_style("e", r#"style:writing-mode="tb-lr""#, ""),
+    ]
+    .concat();
+    let shapes: String = ["a", "b", "c", "d", "e"]
+        .iter()
+        .map(|s| {
+            format!(
+                r#"<draw:custom-shape draw:style-name="{s}" text:anchor-type="paragraph" svg:width="1in" svg:height="2in"><text:p>{s}</text:p><draw:enhanced-geometry draw:type="diamond"/></draw:custom-shape>"#
+            )
+        })
+        .collect();
+    let d = open(&styles, &format!("<text:p>{shapes}</text:p>"));
+    let want = [TextVert::Vert, TextVert::Vert270, TextVert::Horz, TextVert::Vert, TextVert::VertLeftToRight];
+    assert_eq!(box_directions(&d), want);
+    assert_eq!(box_directions(&import(&export_model(&d).unwrap()).unwrap()), want);
 }
 
 #[test]
