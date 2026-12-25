@@ -784,6 +784,7 @@ impl<'a> Builder<'a> {
                 if let Some(l) = labels.get(i).copied().flatten() {
                     if let Some((indent, hanging)) = l.position() {
                         (level.indent, level.hanging) = (indent, hanging);
+                        level.tab = l.tab.map(|t| f32::from(t) / 20.0);
                     }
                     if let Some(a) = l.align {
                         level.align = a;

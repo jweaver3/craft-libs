@@ -1084,6 +1084,10 @@ fn level_position(slot: &mut ListLevel, local: &str, a: &Attrs) {
         label.indent = model::Label::twips(m.clamp(-MAX_LEN, MAX_LEN));
         label.hanging = model::Label::twips((-len("fo:text-indent").unwrap_or(0.0)).clamp(-MAX_LEN, MAX_LEN));
     }
+    // Only a label followed by a tab has one (`text:label-followed-by`).
+    if get(a, "text:label-followed-by").is_some_and(|f| f.trim() == "listtab") {
+        label.tab = len("text:list-tab-stop-position").and_then(model::Label::twips);
+    }
 }
 
 /// A `text:list-level-style-number`/`-bullet`/`-image` element's level.
@@ -1103,6 +1107,7 @@ fn list_level(local: &str, a: &Attrs) -> ListLevel {
                 indent: None,
                 hanging: None,
                 align: None,
+                tab: None,
             };
             ListLevel { ordered, label: ordered.then_some(label), start }
         }

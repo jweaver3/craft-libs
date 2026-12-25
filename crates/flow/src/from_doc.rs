@@ -396,7 +396,7 @@ fn props_kind(doc: &Document, props: &ParaProps, blank: bool) -> (Kind, Option<L
                 .map_or(lv.start, |(_, s)| *s),
             list: n.num,
             num: n.num,
-            label: Some(super::types::Label::of_level(lv.format, &lv.text).placed(lv.indent, lv.hanging, lv.align)),
+            label: Some(super::types::Label::of_level(lv.format, &lv.text).placed(lv.indent, lv.hanging, lv.align).with_tab(lv.tab)),
         })
     });
     (kind, list)

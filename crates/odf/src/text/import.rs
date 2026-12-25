@@ -383,6 +383,7 @@ fn number_headings(doc: &mut Document, levels: &[super::styles::ListLevel]) {
         if let Some(a) = src.label.and_then(|l| l.align) {
             level.align = a;
         }
+        level.tab = src.label.and_then(|l| l.tab).map(|t| f32::from(t) / 20.0);
         match src.label.filter(|_| src.ordered) {
             Some(l) => {
                 level.format = l.format;

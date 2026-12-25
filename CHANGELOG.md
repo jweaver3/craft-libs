@@ -4,6 +4,11 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-odf, craft-flow: the text after a list number stands where it should in ODT
+
+- A list or heading level is written with a tab stop after its number (`text:list-tab-stop-position`) only when it has one of its own (`Level::tab`), and with that one. It used to be written at the level's indent, so a paragraph with a smaller indent than its level had a wide gap after the number, and the level's own tab stop was lost.
+- That tab stop is read from ODT. `craft_flow::Label` holds it as `tab`, set with `with_tab`.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

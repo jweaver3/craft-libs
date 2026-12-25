@@ -275,6 +275,35 @@ fn a_list_items_further_paragraph_stays_in_it_in_html_and_markdown() {
 /// joined by `text:continue-list` ends the list, and a last item's further paragraph (a one-item
 /// list's too) stays in it.
 #[test]
+fn a_level_has_the_tab_stop_after_its_number_that_it_states() {
+    // Stated as its indent, one without would move the text of a paragraph with a smaller indent
+    // of its own. The headings' numbering has the same.
+    let place = |tab: &str| {
+        format!(
+            r#"<style:list-level-properties text:list-level-position-and-space-mode="label-alignment"><style:list-level-label-alignment text:label-followed-by="listtab" {tab} fo:text-indent="-18pt" fo:margin-left="90pt"/></style:list-level-properties>"#
+        )
+    };
+    let (stop, none) = (place(r#"text:list-tab-stop-position="108pt""#), place(""));
+    let level = |l: u8, place: &str, el: &str| format!(r#"<text:{el} text:level="{l}" style:num-format="1">{place}</text:{el}>"#);
+    let levels = |el: &str| level(1, &stop, el) + &level(2, &none, el);
+    let styles = format!(
+        r#"<office:document-styles {NS_T}><office:styles><style:style style:name="Heading_20_1" style:display-name="Heading 1" style:family="paragraph" style:default-outline-level="1"/><style:style style:name="Heading_20_2" style:display-name="Heading 2" style:family="paragraph" style:default-outline-level="2"/><text:outline-style style:name="Outline">{}</text:outline-style></office:styles></office:document-styles>"#,
+        levels("outline-level-style")
+    );
+    let content = format!(
+        r#"<office:document-content {NS_T}><office:automatic-styles><text:list-style style:name="L">{}</text:list-style></office:automatic-styles><office:body><office:text><text:h text:style-name="Heading_20_1" text:outline-level="1">A</text:h><text:h text:style-name="Heading_20_2" text:outline-level="2">B</text:h><text:list text:style-name="L"><text:list-item><text:p>c</text:p><text:list><text:list-item><text:p>d</text:p></text:list-item></text:list></text:list-item></text:list></office:text></office:body></office:document-content>"#,
+        levels("list-level-style-number")
+    );
+    let tabs = |d: &Document| -> Vec<Option<f32>> {
+        let number = |p: &craft_wordmodel::Paragraph| p.props.numbering.or(d.styles.resolve_para(&p.props).numbering).unwrap();
+        d.body.iter().filter_map(|b| b.as_para()).map(number).map(|n| d.numbering.level(n.num, n.level).unwrap().tab).collect()
+    };
+    let d = import(&package(&content, Some(&styles))).unwrap();
+    assert_eq!(tabs(&d), [Some(108.0), None, Some(108.0), None]);
+    assert_eq!(tabs(&import(&crate::text::tests::export_model(&d).unwrap()).unwrap()), tabs(&d));
+}
+
+#[test]
 fn only_an_items_own_further_paragraph_stays_in_it() {
     let styles = format!(
         r#"<office:document-styles {NS_T}><office:styles><text:list-style style:name="L"><text:list-level-style-number text:level="1" style:num-format="1" style:num-suffix="."/></text:list-style></office:styles></office:document-styles>"#
