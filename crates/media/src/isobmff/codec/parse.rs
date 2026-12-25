@@ -143,7 +143,7 @@ pub(crate) fn parse_sample_entry(format: FourCc, payload: &[u8], handler: FourCc
             match &b.kind.0 {
                 b"avcC" if matches!(base, b"avc1" | b"avc3") => codec = Some(CodecConfig::Avc(AvcConfig::parse(p)?)),
                 b"hvcC" if matches!(base, b"hvc1" | b"hev1") => codec = Some(CodecConfig::Hevc(HevcConfig::parse(p)?)),
-                b"av1C" if base == b"av01" => codec = Some(CodecConfig::Av1(Av1Config::parse(p)?)),
+                b"av1C" if base == b"av01" => codec = Some(CodecConfig::Av1(Av1Config::of_box(p)?)),
                 b"vpcC" if f == b"vp09" => codec = Some(CodecConfig::Vp9(VpcConfig::parse(p)?)),
                 b"apvC" if f == b"apv1" => codec = Some(CodecConfig::Apv(ApvConfig::parse(p)?)),
                 b"colr" => v.color = parse_colr(p).ok(),

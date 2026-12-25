@@ -1,7 +1,7 @@
 //! Demuxer: parses box structure lazily (headers + `moov`/`moof` only) and builds per-track sample tables.
 
 use crate::isobmff::bytes::{BoxHeader, Cur, FourCc, boxes, find};
-use crate::isobmff::codec::{CodecConfig, SampleEntry, parse_sample_entry};
+use crate::isobmff::codec::{Av1Config, CodecConfig, SampleEntry, parse_sample_entry};
 use crate::isobmff::error::{Error, Result, invalid};
 use crate::source::ByteSource;
 use std::collections::HashMap;
@@ -540,8 +540,9 @@ fn read_range<S: ByteSource + ?Sized>(src: &S, offset: u64, size: u64) -> Result
     Ok(v)
 }
 
-/// Parse an MP4/MOV file. Only box headers, `ftyp`, `moov` and `moof` boxes, and a four-byte
-/// trailer after the last box, are read. Four zero bytes there are the QuickTime terminator; any
+/// Parse an MP4/MOV file. Only box headers, `ftyp`, `moov` and `moof` boxes, a four-byte
+/// trailer after the last box, and the start of a first sample that says what the headers leave
+/// out (a timecode, the MPEG audio layer, an empty `av1C`) are read. Four zero bytes there are the QuickTime terminator; any
 /// other trailer shorter than a box header is a header the file was cut inside, so the file counts
 /// as cut short.
 pub fn open<S: ByteSource>(src: S) -> Result<Mp4File> {
@@ -722,6 +723,7 @@ pub fn open<S: ByteSource>(src: S) -> Result<Mp4File> {
             }
         }
         t.mpeg_audio = mpeg_audio_layers(t, &src);
+        state_av1_configs(t, &src);
     }
     Ok(file)
 }
@@ -733,6 +735,23 @@ fn shown_until(samples: &[Sample]) -> u64 {
     let Some(first) = samples.first() else { return 0 };
     let end = samples.iter().map(|s| i128::from(s.pts) + i128::from(s.duration)).max().unwrap_or_default();
     u64::try_from((end - i128::from(first.dts)).max(0)).unwrap_or(u64::MAX)
+}
+
+/// For each AV1 entry whose `av1C` was empty, the configuration of the sequence header its first
+/// sample starts with.
+fn state_av1_configs<S: ByteSource>(t: &mut Track, src: &S) {
+    /// A sequence header comes first or after a temporal delimiter.
+    const START: u32 = 1024;
+    for (index, entry) in (1..).zip(&mut t.entries) {
+        if let CodecConfig::Av1(config) = &mut entry.codec
+            && *config == Av1Config::unstated()
+            && let Some(s) = t.samples.iter().find(|s| s.description_index == index)
+            && let Ok(start) = read_range(src, s.offset, u64::from(s.size.min(START)))
+            && let Some(stated) = Av1Config::from_stream(&start)
+        {
+            *config = stated;
+        }
+    }
 }
 
 /// For each [`CodecConfig::Mp3`] entry, the layer its first sample's frame header names (these

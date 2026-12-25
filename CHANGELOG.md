@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-media: an AV1 recording opens when its header was written before the first picture
+
+- `isobmff::open` reads an MP4 whose `av1C` box is empty, as ffmpeg writes it with `-movflags empty_moov`. The profile, bit depth and chroma format come from the sequence header of the first sample. The whole file was refused before.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
