@@ -196,6 +196,27 @@ pub(in crate::text) fn shape_look_attrs(look: &model::BoxLook, defs: &mut crate:
 pub(in crate::text) const DEFAULT_BOX_INSET: [f32; 4] = [7.2, 3.6, 7.2, 3.6];
 
 impl Writer {
+    /// The [`placement`] of an object in the text being written. In a table cell, one placed from
+    /// the page or its margins is placed from the cell, unless it is laid out outside of it. Held
+    /// in the area of its text (§20.267) it has that area, the cell, for its page. Anchored to the
+    /// page itself it would leave the cell, and be read as one that never was in it.
+    pub(in crate::text) fn placed(&self, place: Place<'_>, w: f32, h: f32) -> (String, String, String) {
+        let (mut anchor, mut props, xy) = placement(place, w, h);
+        let float = match place {
+            Place::Text(f) => f.filter(|f| f.wrap != craft_wordmodel::para::Wrap::Inline && crate::text::frames::from_page(f)),
+            Place::Member(..) => None,
+        };
+        if let Some(f) = float.filter(|_| self.in_cell) {
+            if anchor.starts_with(" text:anchor-type=\"page\"") {
+                anchor = " text:anchor-type=\"paragraph\"".to_string();
+            }
+            if !f.outside_cell {
+                props.push_str(" style:flow-with-text=\"true\"");
+            }
+        }
+        (anchor, props, xy)
+    }
+
     pub(in crate::text) fn picture(&mut self, img: &model::Img) -> String {
         let ext = if img.ext == "jpeg" { "jpg".to_string() } else { img.ext.clone() };
         // Not a name the file's own pictures, kept as read, have, nor one an earlier picture
@@ -328,7 +349,7 @@ impl Writer {
         let clip = clip_attr(img);
         // Always placed by a style: in line, standing on the baseline (LibreOffice puts a frame
         // with no placement at the line's top).
-        let (anchor, props, xy) = placement(place, img.w, img.h);
+        let (anchor, props, xy) = self.placed(place, img.w, img.h);
         let (anchor, style) =
             (anchor, format!(" draw:style-name=\"{}\"{xy}", self.graphic_style(format!("{}{props}{clip}", super::GRAPHICS_PARENT))));
         let z = place.z_index(self.stacking);
@@ -365,7 +386,7 @@ impl Writer {
         let reopen = self.open_ins.as_ref().map(|(m, _)| m.clone());
         self.close_ins(out);
         // The group isn't turned: its members are placed by their own positions.
-        let (anchor, props, _) = placement(Place::Text(float.filter(|f| f.wrap != craft_wordmodel::para::Wrap::Inline)), size.0, size.1);
+        let (anchor, props, _) = self.placed(Place::Text(float.filter(|f| f.wrap != craft_wordmodel::para::Wrap::Inline)), size.0, size.1);
         let style = self.graphic_style(props);
         self.boxes += 1;
         let z = crate::text::frames::z_index(float, self.stacking);
@@ -405,7 +426,7 @@ impl Writer {
         let reopen = self.open_ins.as_ref().map(|(m, _)| m.clone());
         self.close_ins(out);
         let frame = box_look_attrs(look, &mut self.draw_defs, self.prefix);
-        let (anchor, props, xy) = placement(place, size.0, size.1);
+        let (anchor, props, xy) = self.placed(place, size.0, size.1);
         let style = self.graphic_style(format!("{}{props}{frame}", super::FRAME_PARENT));
         let mut body = self.story(blocks);
         if body.is_empty() {
@@ -454,7 +475,7 @@ impl Writer {
         let reopen = self.open_ins.as_ref().map(|(m, _)| m.clone());
         self.close_ins(out);
         let float = place.float();
-        let (anchor, props, xy) = placement(place, size.0, size.1);
+        let (anchor, props, xy) = self.placed(place, size.0, size.1);
         let look_attrs = shape_look_attrs(look, &mut self.draw_defs, self.prefix);
         let style = self.graphic_style(format!("{props}{look_attrs}"));
         let body = self.story(blocks);
@@ -569,11 +590,13 @@ impl Writer {
     /// The paragraphs of a text box's or shape's text, written apart from the paragraph being
     /// written.
     pub(in crate::text) fn story(&mut self, blocks: &[FBlock]) -> String {
+        let in_cell = std::mem::take(&mut self.in_cell);
         let saved = (std::mem::take(&mut self.cur_style), std::mem::take(&mut self.chain), self.part, self.note_parent.take());
         let mut body = String::new();
         self.story_blocks(blocks, &mut body, 1);
         self.close_ins(&mut body);
         (self.cur_style, self.chain, self.part, self.note_parent) = saved;
+        self.in_cell = in_cell;
         body
     }
 

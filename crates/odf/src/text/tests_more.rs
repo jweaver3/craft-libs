@@ -2,6 +2,7 @@
 
 mod bookmarks;
 mod cell_formulas;
+mod cell_layout;
 mod char_styles;
 mod chars;
 mod charts;

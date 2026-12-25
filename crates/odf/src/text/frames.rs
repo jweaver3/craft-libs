@@ -39,6 +39,8 @@ pub(super) struct Graphic {
     hrel: Option<String>,
     vpos: Option<String>,
     vrel: Option<String>,
+    /// Held in the area of the text it is anchored in (§20.267 `style:flow-with-text`).
+    flow: Option<bool>,
     /// `fo:margin-left`, `-right`, `-top`, `-bottom`.
     margins: [Option<f32>; 4],
     /// The frame's line (`fo:border`): colour and width, or `Some(None)` for none.
@@ -176,6 +178,7 @@ impl Graphic {
                 }
             }),
             contour_mode: s("style:wrap-contour-mode"),
+            flow: get(a, "style:flow-with-text").map(|v| v.trim() == "true"),
             anchor: s("text:anchor-type"),
             x: s("svg:x"),
             y: s("svg:y"),
@@ -200,6 +203,7 @@ impl Graphic {
         fill(&mut self.hrel, &parent.hrel);
         fill(&mut self.vpos, &parent.vpos);
         fill(&mut self.vrel, &parent.vrel);
+        self.flow = self.flow.or(parent.flow);
         for (m, p) in self.margins.iter_mut().zip(parent.margins) {
             *m = m.or(p);
         }
@@ -388,7 +392,7 @@ pub(super) fn float_of(anchor: Option<&str>, x: Option<&str>, y: Option<&str>, g
     };
     let off = |v: Option<&str>| v.and_then(length).filter(|v| v.is_finite()).map(|v| v.clamp(-MAX_LEN, MAX_LEN)).unwrap_or(0.0);
     let [left, right, top, bottom] = g.margins;
-    Float {
+    let float = Float {
         wrap,
         wrap_text,
         h_rel,
@@ -401,7 +405,16 @@ pub(super) fn float_of(anchor: Option<&str>, x: Option<&str>, y: Option<&str>, g
         dist_top: top.unwrap_or(0.0),
         dist_bottom: bottom.unwrap_or(0.0),
         ..Float::default()
-    }
+    };
+    // Meant only for an object in a table cell (`Body::push_inline`).
+    Float { outside_cell: g.flow == Some(false) && !page && from_page(&float), ..float }
+}
+
+/// Whether `f` is placed sideways from the page or its margins, which in a table cell stand for
+/// the cell. (LibreOffice leaves one placed sideways from its column on the page, whatever its
+/// height is counted from.)
+pub(super) fn from_page(f: &Float) -> bool {
+    matches!(f.h_rel, Anchor::Page | Anchor::Margin)
 }
 
 /// Where a frame or shape `w` × `h` (points) sits: anchored as its `text:anchor-type` says, at
