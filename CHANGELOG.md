@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-doc-binary: a page's vertical alignment is read
+
+- A section whose text is centred between the top and bottom margins, stands at the bottom or is spread over the page keeps that when a .doc file is opened. The text always started at the top.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
