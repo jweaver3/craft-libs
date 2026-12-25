@@ -496,7 +496,8 @@ impl Writer {
             if let Some(f) = path.filter(|_| element == "draw:path") {
                 // Its paths in a view box of hundredths of a point (whole numbers, §19.570).
                 let (vw, vh) = ((w * 100.0).round().max(1.0) as u32, (h * 100.0).round().max(1.0) as u32);
-                at.push_str(&format!(" svg:viewBox=\"0 0 {vw} {vh}\" svg:d=\"{}\"", crate::text::path::path_data(f, vw, vh)));
+                let flips = float.map_or((false, false), |f| (f.flip_h, f.flip_v));
+                at.push_str(&format!(" svg:viewBox=\"0 0 {vw} {vh}\" svg:d=\"{}\"", crate::text::path::path_data(f, vw, vh, flips)));
             }
             if let Some(f) = path.filter(|_| geometry == Some("non-primitive")) {
                 let (vw, vh) = ((w * 100.0).round().max(1.0) as u32, (h * 100.0).round().max(1.0) as u32);

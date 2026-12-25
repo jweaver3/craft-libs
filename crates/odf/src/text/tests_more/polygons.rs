@@ -115,6 +115,19 @@ fn freeforms_round_trip_as_paths_or_custom_shapes() {
     assert_eq!(drawn(&import(&bytes).unwrap()), drawn(&d));
 }
 
+/// `draw:path` can't say that it is mirrored: its points are.
+#[test]
+fn a_mirrored_freeform_is_written_mirrored() {
+    let mut d =
+        open(r#"<draw:polygon text:anchor-type="paragraph" svg:width="2in" svg:height="1in" svg:viewBox="0 0 20 10" draw:points="0,0 20,0 5,10"/>"#);
+    d.objects_mut(&|_| true, &mut |o| {
+        let InlineObject::Shape { float: f, .. } = o else { panic!("{o:?}") };
+        (f.flip_h, f.flip_v) = (true, true);
+    });
+    let [(_, _, paths)] = drawn(&import(&export(&d).unwrap()).unwrap()).try_into().unwrap();
+    assert_eq!(paths, [(vec![(144.0, 72.0), (0.0, 72.0), (108.0, 0.0)], true)]);
+}
+
 #[test]
 fn hostile_paths_do_not_panic() {
     let long = "L1 1 ".repeat(20_000);

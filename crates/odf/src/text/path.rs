@@ -355,9 +355,10 @@ impl PathReader {
 }
 
 /// `freeform`'s paths as SVG path data in a view box `vw` × `vh` (whole numbers, as ODF's view
-/// box is): each path moved to, lined through, and closed when it is.
-pub(super) fn path_data(f: &Freeform, vw: u32, vh: u32) -> String {
-    path_text(f, vw, vh, false)
+/// box is): each path moved to, lined through, and closed when it is. `mirrored` left to right
+/// and top to bottom, as `draw:path` has no attribute that says so.
+pub(super) fn path_data(f: &Freeform, vw: u32, vh: u32, mirrored: (bool, bool)) -> String {
+    path_text(f, vw, vh, mirrored, false)
 }
 
 /// Whether `freeform` has both closed and open paths: drawn filled and unfilled.
@@ -368,16 +369,17 @@ pub(super) fn is_mixed(f: &Freeform) -> bool {
 /// `freeform`'s paths as a custom shape's path (§19.145 `draw:enhanced-path`) in a view box
 /// `vw` × `vh`: each path ended (`N`), open ones unfilled (`F`).
 pub(super) fn enhanced_path_data(f: &Freeform, vw: u32, vh: u32) -> String {
-    path_text(f, vw, vh, true)
+    path_text(f, vw, vh, (false, false), true)
 }
 
-fn path_text(f: &Freeform, vw: u32, vh: u32, enhanced: bool) -> String {
+fn path_text(f: &Freeform, vw: u32, vh: u32, (mx, my): (bool, bool), enhanced: bool) -> String {
     let sx = if f.w > 0.0 { vw as f32 / f.w } else { 1.0 };
     let sy = if f.h > 0.0 { vh as f32 / f.h } else { 1.0 };
     let n = |v: f32| {
         let v = if v.is_finite() { v.clamp(-MAX_COORD as f32, MAX_COORD as f32) } else { 0.0 };
         format!("{}", v.round() as i64)
     };
+    let at = |v: f32, size: u32, mirrored: bool| n(if mirrored { size as f32 - v } else { v });
     let mut d = String::new();
     for p in f.paths.iter().take(MAX_PATHS) {
         for (i, [x, y]) in p.pts.iter().take(MAX_POINTS).enumerate() {
@@ -385,7 +387,7 @@ fn path_text(f: &Freeform, vw: u32, vh: u32, enhanced: bool) -> String {
             if enhanced {
                 d.push(' ');
             }
-            d.push_str(&format!("{} {}", n(x * sx), n(y * sy)));
+            d.push_str(&format!("{} {}", at(x * sx, vw, mx), at(y * sy, vh, my)));
         }
         if p.closed {
             d.push_str(" Z");
