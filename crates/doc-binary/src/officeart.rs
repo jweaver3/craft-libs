@@ -429,6 +429,8 @@ pub(crate) struct Sp {
     pub(crate) group_space: Option<[i32; 4]>,
     /// Has an `OfficeArtClientTextbox` (its text is in the text box story).
     pub(crate) textbox: bool,
+    /// A top-level shape's place in its drawing's stacking order, from 1 at the bottom.
+    pub(crate) z: u32,
 }
 
 impl Sp {
@@ -548,8 +550,11 @@ pub(crate) fn content(blob: &[u8]) -> Content<'_> {
             }
             // The top group: its first shape is the patriarch; the members are the drawing's shapes.
             if let Some(Node::Group(_, members)) = group(rec.body, 0, &mut budget) {
-                for n in members {
-                    into.entry(n.sp().spid).or_insert(n);
+                // A drawing lists its shapes from the bottom of the stack to the top.
+                for mut n in members {
+                    let (Node::Shape(sp) | Node::Group(sp, _)) = &mut n;
+                    sp.z = u32::try_from(into.len()).unwrap_or(u32::MAX).saturating_add(1);
+                    into.entry(sp.spid).or_insert(n);
                 }
             }
         }

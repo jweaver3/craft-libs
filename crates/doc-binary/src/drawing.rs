@@ -111,6 +111,7 @@ pub(crate) fn anchors(
         float.rot = rot;
         float.flip_h = sp.flip_h();
         float.flip_v = sp.flip_v();
+        float.z = sp.z;
         let obj = match node {
             Node::Shape(sp) => leaf(sp, w, h, float, b, pics),
             Node::Group(sp, members) => group(sp, members, w, h, float, b, pics),
