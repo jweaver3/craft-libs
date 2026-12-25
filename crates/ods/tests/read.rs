@@ -85,6 +85,15 @@ fn text_keeps_paragraphs_runs_entities_spaces_tabs_and_breaks() {
 }
 
 #[test]
+fn a_field_shows_its_text_in_the_cell() {
+    let bytes = row(
+        r#"<table:table-cell office:value-type="string"><text:p>Sheet <text:sheet-name>Test</text:sheet-name>, <text:span><text:date text:date-value="2013-07-23">23.07.2013</text:date></text:span>: <text:title>My  title</text:title><text:script script:language="x" xmlns:script="urn:oasis:names:tc:opendocument:xmlns:script:1.0">run()</text:script></text:p></table:table-cell>"#,
+    );
+    let wb = open(&bytes).unwrap();
+    assert_eq!(shown(&wb.sheets[0], CellRef { row: 0, col: 0 }), text("Sheet Test, 23.07.2013: My title"));
+}
+
+#[test]
 fn repeats_merges_names_and_an_empty_tail_stay_sparse() {
     let wb = open(&ods(r#"
       <table:table table:name="First &amp; Second">
