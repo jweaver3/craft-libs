@@ -1,7 +1,7 @@
 use super::{
-    Arc, Block, Blocks, Cell, CharProps, El, InlineObject, MAX_COLS, MAX_ROWS, MAX_TABLE_DEPTH, Node, NumChange, PB, Paragraph, Phase, PropChange,
-    Reader, Rels, RevisionKind, Row, Run, RunCtx, StoryCtx, Table, children_of_choice, clean_text, collect, last_para_mut, para_block,
-    placeholder_of, sectpr, tcpr, trpr,
+    Arc, Block, Blocks, Cell, CharProps, El, FileRow, InlineObject, MAX_COLS, MAX_FILE_COLS, MAX_ROWS, MAX_TABLE_DEPTH, Node, NumChange, PB,
+    Paragraph, Phase, PropChange, Reader, Rels, RevisionKind, Row, Run, RunCtx, StoryCtx, Table, children_of_choice, clean_text, collect,
+    last_para_mut, para_block, placeholder_of, sectpr, tcpr, trpr,
 };
 
 impl Reader<'_> {
@@ -373,13 +373,15 @@ impl Reader<'_> {
         if let Some(g) = t.child("w:tblGrid") {
             table.grid = g
                 .children("w:gridCol")
-                .take(MAX_COLS)
+                .take(MAX_FILE_COLS)
                 .map(|c| crate::units::tw(c, "w:w").unwrap_or(0.0).clamp(0.0, crate::units::MAX_LEN_PT))
                 .collect();
         }
         let mut rows = Vec::new();
         collect(t, "w:tr", &mut rows, &mut Vec::new(), 0);
+        let mut file_rows = Vec::new();
         for (tr, row_controls) in rows.into_iter().take(MAX_ROWS) {
+            let mut file_row = file_row(tr);
             let mut row = Row { props: self.read_row_props(tr), cells: Vec::new(), controls: row_controls };
             let mut tcs = Vec::new();
             collect(tr, "w:tc", &mut tcs, &mut Vec::new(), 0);
@@ -388,7 +390,9 @@ impl Reader<'_> {
                 let (mut props, hcont) = cell_pr
                     .map(|p| tcpr(&self.pc, p))
                     .unwrap_or_else(|| (craft_wordmodel::props::CellProps { span: 1, ..Default::default() }, false));
+                let span = cell_pr.map_or(1, |p| columns(p, "w:gridSpan").max(1));
                 if hcont && let Some(prev) = row.cells.last_mut() {
+                    file_row.widen_last(span);
                     prev.props.span = (prev.props.span + props.span.max(1)).min(63);
                     continue;
                 }
@@ -412,13 +416,19 @@ impl Reader<'_> {
                 self.flush_pending(sc, &mut blocks);
                 sc.in_cell = outer;
                 row.cells.push(Cell { props, blocks, controls: cell_controls });
+                file_row.push_cell(span);
             }
             if !row.cells.is_empty() {
                 table.rows.push(row);
+                file_rows.push(file_row);
             }
         }
         if table.rows.is_empty() {
             return None;
+        }
+        if table.grid.len() > MAX_COLS {
+            let grid = std::mem::take(&mut table.grid);
+            table.fit_grid(&grid, &file_rows);
         }
         if table.grid.is_empty() {
             // A file with an empty `w:tblGrid` keeps the inch per column it always had.
@@ -462,6 +472,18 @@ impl Reader<'_> {
         }
         props
     }
+}
+
+/// The grid columns property `name` of `e` says, as the file has them (the model's are at most
+/// [`MAX_COLS`]).
+fn columns(e: &El, name: &str) -> usize {
+    e.child(name).and_then(|k| k.attr("w:val")).and_then(|v| v.trim().parse::<usize>().ok()).unwrap_or(0).min(MAX_FILE_COLS)
+}
+
+/// The columns row `tr` leaves empty before and after its cells, which are yet to be read.
+fn file_row(tr: &El) -> FileRow {
+    let skipped = |name| tr.child("w:trPr").map_or(0, |p| columns(p, name));
+    FileRow::new(skipped("w:gridBefore"), skipped("w:gridAfter"))
 }
 
 /// The narrowest column Word rebuilds for a table without `w:tblGrid`: 26 twips, for a cell of

@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-docx, craft-wordmodel: tables with more than 63 grid columns keep their cells' widths
+- A table whose rows have few cells but end them at many different places (a form made in LibreOffice) no longer opens with its cells squeezed to the left. Its grid is fitted into Word's 63 columns.
+- craft-wordmodel: new `Table::fit_grid`, `table::FileRow` and `table::MAX_FILE_COLS`.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
