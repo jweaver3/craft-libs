@@ -72,6 +72,114 @@ pub(super) fn events_at(xml: &[u8], mut f: impl FnMut(Ev, (usize, usize))) {
     }
 }
 
+/// `xml` as it is when it is one well-formed document, else written again from what [`events`]
+/// reads of it. Markup kept from a part is saved back as its bytes, so damage the reader reads
+/// past (an `&` that starts no reference, an end tag missing or out of place, a part cut short)
+/// would otherwise leave a saved file no other program opens. The new markup leaves out comments,
+/// processing instructions and names and characters XML doesn't allow.
+pub(super) fn mended(xml: &[u8]) -> std::borrow::Cow<'_, [u8]> {
+    if well_formed(xml) { std::borrow::Cow::Borrowed(xml) } else { std::borrow::Cow::Owned(rewritten(xml).into_bytes()) }
+}
+
+/// Whether `xml` reads as one XML document. A strict read lets through a character XML doesn't
+/// allow (XML 1.0 (Fifth Edition) §2.2) and a `<` in an attribute value (§2.3), so those are
+/// looked for here.
+fn well_formed(xml: &[u8]) -> bool {
+    let mut events = craft_xml::Options::default().with_limits(LIMITS).strict().events(xml);
+    let allowed = |s: &str| s.chars().all(craft_xml::is_xml_char);
+    let mut root = false;
+    loop {
+        let sound = match events.next() {
+            Ok(Some(craft_xml::Event::Start { name, attrs })) => {
+                root = true;
+                let tag = xml.get(events.span()).unwrap_or_default();
+                craft_xml::is_name(&name) && !tag.iter().skip(1).any(|b| *b == b'<') && attrs.iter().all(|(k, v)| craft_xml::is_name(k) && allowed(v))
+            }
+            Ok(Some(craft_xml::Event::Text(t) | craft_xml::Event::CData(t) | craft_xml::Event::Comment(t))) => allowed(&t),
+            Ok(Some(_)) => true,
+            Ok(None) => return root,
+            Err(_) => false,
+        };
+        if !sound {
+            return false;
+        }
+    }
+}
+
+/// What a lenient read makes of `xml`, as a well-formed document. An end tag closes the nearest
+/// open element of its name, with those left open inside it; one that names no open element is
+/// left out.
+fn rewritten(xml: &[u8]) -> String {
+    let mut events = craft_xml::Options::default().with_limits(LIMITS).events(xml);
+    let mut out = String::from(craft_xml::DECL);
+    let mut open = Open::default();
+    // Whether the next end event is the one an empty element comes with.
+    let mut empty = false;
+    let mut root = false;
+    while let Ok(Some(ev)) = events.next() {
+        let tag = xml.get(events.span()).unwrap_or_default();
+        match ev {
+            // One root element: what follows it is no part of the document.
+            craft_xml::Event::Start { .. } if root && open.names.is_empty() => break,
+            craft_xml::Event::Start { name, attrs } => {
+                empty = tag.ends_with(b"/>");
+                if !craft_xml::is_name(&name) {
+                    continue;
+                }
+                root = true;
+                out.push('<');
+                out.push_str(&name);
+                let mut seen = std::collections::HashSet::new();
+                for (k, v) in attrs.iter().filter(|(k, _)| craft_xml::is_name(k)) {
+                    if seen.insert(k) {
+                        out.extend([" ", k, "=\"", &craft_xml::esc_attr(v), "\""]);
+                    }
+                }
+                out.push_str(if empty { "/>" } else { ">" });
+                if !empty {
+                    open.push(name);
+                }
+            }
+            craft_xml::Event::End { .. } if std::mem::take(&mut empty) => {}
+            craft_xml::Event::End { .. } => {
+                let name = String::from_utf8_lossy(tag).trim_start_matches("</").trim_end_matches('>').trim_end().to_string();
+                if open.count.get(&name).is_some_and(|n| *n > 0) {
+                    while open.close(&mut out).is_some_and(|closed| closed != name) {}
+                }
+            }
+            craft_xml::Event::Text(t) | craft_xml::Event::CData(t) if !open.names.is_empty() => craft_xml::push_esc(&mut out, &t),
+            _ => {}
+        }
+    }
+    while open.close(&mut out).is_some() {}
+    out
+}
+
+/// The elements [`rewritten`] has open, and how many of each name: an end tag that names none of
+/// them is known without a search.
+#[derive(Default)]
+struct Open {
+    names: Vec<String>,
+    count: std::collections::HashMap<String, usize>,
+}
+
+impl Open {
+    fn push(&mut self, name: String) {
+        *self.count.entry(name.clone()).or_default() += 1;
+        self.names.push(name);
+    }
+
+    /// Writes the innermost open element's end tag. Its name, or `None` when none is open.
+    fn close(&mut self, out: &mut String) -> Option<String> {
+        let name = self.names.pop()?;
+        if let Some(n) = self.count.get_mut(&name) {
+            *n -= 1;
+        }
+        out.extend(["</", &name, ">"]);
+        Some(name)
+    }
+}
+
 /// Most events, and bytes, [`holds_words`] looks at: an element still open past them counts as
 /// holding words (an empty one LibreOffice writes is a handful of events).
 pub(super) const LOOK_EVENTS: usize = 64;
