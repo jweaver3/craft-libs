@@ -613,6 +613,8 @@ pub struct Label {
     pub indent: Option<i16>,
     pub hanging: Option<i16>,
     pub align: Option<super::Align>,
+    /// The level's own tab stop after its label, in twentieths of a point, when it has one.
+    pub tab: Option<i16>,
 }
 
 impl Label {
@@ -628,6 +630,7 @@ impl Label {
             indent: None,
             hanging: None,
             align: None,
+            tab: None,
         }
     }
 
@@ -640,6 +643,12 @@ impl Label {
     /// aligned `align`.
     pub fn placed(mut self, indent: f32, hanging: f32, align: super::Align) -> Label {
         (self.indent, self.hanging, self.align) = (Label::twips(indent), Label::twips(hanging), Some(align));
+        self
+    }
+
+    /// This label with the level's own tab stop after it at `tab` points, or none.
+    pub fn with_tab(mut self, tab: Option<f32>) -> Label {
+        self.tab = tab.and_then(Label::twips);
         self
     }
 
@@ -682,6 +691,7 @@ impl Label {
             indent: None,
             hanging: None,
             align: None,
+            tab: None,
         }
     }
 }

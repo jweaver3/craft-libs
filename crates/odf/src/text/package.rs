@@ -245,6 +245,7 @@ fn outline_style(doc: &Document) -> String {
             .flatten()
             .and_then(|r| doc.numbering.level(r.num, r.level).cloned().map(|l| (r.level, l)));
         let (indent, hanging) = level.as_ref().map(|(_, l)| (l.indent, l.hanging)).unwrap_or((0.0, 0.0));
+        let tab = level.as_ref().and_then(|(_, l)| l.tab);
         let attrs = match level {
             Some((lv, l)) if !matches!(l.format, craft_wordmodel::section::NumFormat::None | craft_wordmodel::section::NumFormat::Bullet) => {
                 let label = model::Label::of_level(l.format, &l.text);
@@ -268,13 +269,8 @@ fn outline_style(doc: &Document) -> String {
         // when the level has no indent), as Word lays out numbered headings.
         let fit = |v: f32| if v.is_finite() { v.clamp(0.0, 1584.0) } else { 0.0 };
         // A level with no indent states none, so LibreOffice uses its own (a tab after the number).
-        let place = if fit(indent) > 0.0 || fit(hanging) > 0.0 {
-            format!(
-                " text:list-tab-stop-position=\"{}\" fo:text-indent=\"{}\" fo:margin-left=\"{}\"",
-                pt(fit(indent)),
-                pt(-fit(hanging)),
-                pt(fit(indent))
-            )
+        let place = if fit(indent) > 0.0 || fit(hanging) > 0.0 || tab.is_some() {
+            format!("{} fo:text-indent=\"{}\" fo:margin-left=\"{}\"", super::writer::list_tab(tab), pt(-fit(hanging)), pt(fit(indent)))
         } else {
             String::new()
         };

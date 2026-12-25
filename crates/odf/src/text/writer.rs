@@ -47,6 +47,14 @@ pub(super) fn odf_num_format(f: craft_wordmodel::section::NumFormat) -> &'static
     }
 }
 
+/// The tab stop after a list label (`text:list-tab-stop-position`) of a level that has one of its
+/// own, at `tab` points. Without one the text starts at the paragraph's indent when the label
+/// hangs before it, else at the next tab stop, as in Word. The level's indent isn't one: a
+/// paragraph with indents of its own would still get it.
+pub(super) fn list_tab(tab: Option<f32>) -> String {
+    tab.filter(|t| t.is_finite()).map(|t| format!(" text:list-tab-stop-position=\"{}\"", pt(t.clamp(-1584.0, 1584.0)))).unwrap_or_default()
+}
+
 pub(super) fn x(s: &str) -> String {
     let mut o = String::with_capacity(s.len());
     for c in s.chars() {
@@ -1159,8 +1167,8 @@ impl Writer {
                     _ => "",
                 };
                 let props = format!(
-                    "<style:list-level-properties text:list-level-position-and-space-mode=\"label-alignment\"{align}><style:list-level-label-alignment text:label-followed-by=\"listtab\" text:list-tab-stop-position=\"{}\" fo:text-indent=\"{}\" fo:margin-left=\"{}\"/></style:list-level-properties>",
-                    pt(indent),
+                    "<style:list-level-properties text:list-level-position-and-space-mode=\"label-alignment\"{align}><style:list-level-label-alignment text:label-followed-by=\"listtab\"{} fo:text-indent=\"{}\" fo:margin-left=\"{}\"/></style:list-level-properties>",
+                    list_tab(out.label.and_then(|lb| lb.tab).map(|t| f32::from(t) / 20.0)),
                     pt(-hanging),
                     pt(indent)
                 );
