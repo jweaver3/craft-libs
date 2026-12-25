@@ -1114,6 +1114,17 @@ fn list_level(local: &str, a: &Attrs) -> ListLevel {
     }
 }
 
+/// A label doesn't show the levels without a number that it reaches first
+/// (`text:display-levels`): under one the next level is "1.", not ".1.".
+fn hide_unnumbered(levels: &mut [ListLevel]) {
+    let without: Vec<bool> = levels.iter().map(|l| !l.ordered && l.label.is_none()).collect();
+    for (i, level) in levels.iter_mut().enumerate() {
+        let Some(label) = level.label.as_mut().filter(|_| level.ordered) else { continue };
+        let reached = without.get((i + 1).saturating_sub(label.shown.into())..=i).unwrap_or_default();
+        label.shown = reached.iter().skip_while(|w| **w).count().max(1) as u8;
+    }
+}
+
 /// Widow and orphan control as `fo:widows`/`fo:orphans` state it (on with either above 0, off
 /// with both 0); `None` when neither is stated.
 fn widows(a: &Attrs) -> Option<bool> {
@@ -1312,6 +1323,7 @@ impl Styles {
             },
             Ev::Text(_) => {}
         });
+        self.lists.values_mut().chain(&mut self.outline).for_each(|levels| hide_unnumbered(levels));
     }
 
     /// The document's default font size: the Standard paragraph style's (the document's

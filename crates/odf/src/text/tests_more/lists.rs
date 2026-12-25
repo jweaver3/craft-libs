@@ -106,6 +106,27 @@ fn start_values_and_levels_shown() {
     assert_eq!(d.numbering.level(n.num, 1).unwrap().text, "%1.%2.");
 }
 
+/// The levels shown reach up to one without a number, which shows nothing, not even its ".".
+#[test]
+fn a_label_leaves_out_an_upper_level_without_a_number() {
+    let level = |n: u8, format: &str| {
+        format!(r#"<text:list-level-style-number text:level="{n}" style:num-format="{format}" style:num-suffix="." text:display-levels="{n}"/>"#)
+    };
+    let style = |first: String| format!(r#"<text:list-style style:name="L">{first}{}{}</text:list-style>"#, level(2, "1"), level(3, "1"));
+    let sub = |t: &str, inner: &str| format!("<text:list><text:list-item><text:p>{t}</text:p>{inner}</text:list-item></text:list>");
+    let body =
+        format!(r#"<text:list text:style-name="L"><text:list-item><text:p>1</text:p>{}</text:list-item></text:list>"#, sub("2", &sub("3", "")));
+    let texts = |first: String| {
+        let d = doc(&style(first), &body);
+        let numbers = d.body.iter().filter_map(|b| b.as_para()?.props.numbering);
+        numbers.skip(1).filter_map(|n| Some(d.numbering.level(n.num, n.level)?.text.clone())).collect::<Vec<_>>()
+    };
+    assert_eq!(texts(level(1, "")), ["%2.", "%2.%3."]);
+    // A numbered or bulleted one stays, as in LibreOffice.
+    assert_eq!(texts(level(1, "1")), ["%1.%2.", "%1.%2.%3."]);
+    assert_eq!(texts(r#"<text:list-level-style-bullet text:level="1" text:bullet-char="•"/>"#.into()), ["%1.%2.", "%1.%2.%3."]);
+}
+
 #[test]
 fn lists_round_trip() {
     let d =
