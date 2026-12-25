@@ -7,6 +7,8 @@ use super::styles::{StyleDef, drop_style_formatting, style_fmt};
 use super::{Arc, Cell, FBlock, FTable, Fmt, HashMap, HashSet, Inline, Kind, Meta, Para, Rgb, model};
 use crate::date::{dttm_to_iso, iso_date};
 
+pub(super) mod hyphenation;
+
 pub(super) struct BookmarkCapture {
     depth: usize,
     end: bool,
@@ -132,6 +134,7 @@ pub(super) struct Reader {
     /// it, and whether it is marked `\defshp`.
     pub(super) shape_read_at: Option<usize>,
     pub(super) pict_after_shape: bool,
+    pub(super) hyphenation: hyphenation::Hyphenation,
     /// The depth of the open `\*\shppict` group: a picture in it stands where the group does.
     pub(super) shppict_at: Option<usize>,
     pub(super) pict_defshp: bool,

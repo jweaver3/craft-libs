@@ -295,12 +295,18 @@ pub fn tabs_from_indent(doc: &Document) -> bool {
 }
 
 /// [`Para::extra`] of a paragraph for `opts`: all of [`para_extra`] with [`FlowOpts::paras`]; a
-/// tracked flow (RTF's writer) holds the one thing of it that it needs, widow control off.
+/// tracked flow (RTF's writer) holds what it needs of it: widow control off, and hyphenation off.
 fn flow_para_extra(doc: &Document, p: &craft_wordmodel::props::ParaProps, opts: FlowOpts) -> Option<Box<craft_wordmodel::props::ParaProps>> {
     if opts.paras {
         para_extra(doc, p)
-    } else if opts.tracked && !doc.styles.resolve_para(p).widow_control {
-        Some(Box::new(craft_wordmodel::props::ParaProps { widow_control: Some(false), ..Default::default() }))
+    } else if opts.tracked {
+        let look = doc.styles.resolve_para(p);
+        let x = craft_wordmodel::props::ParaProps {
+            widow_control: (!look.widow_control).then_some(false),
+            suppress_hyphens: look.suppress_hyphens.then_some(true),
+            ..Default::default()
+        };
+        (x != craft_wordmodel::props::ParaProps::default()).then(|| Box::new(x))
     } else {
         None
     }

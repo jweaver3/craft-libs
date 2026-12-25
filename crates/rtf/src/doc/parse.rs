@@ -20,6 +20,7 @@ fn parse_with_page(bytes: &[u8]) -> Result<(Flow, PageGeom, Option<String>), Str
 struct Parsed {
     flow: Flow,
     page: PageGeom,
+    hyphenation: super::reader::hyphenation::Hyphenation,
     /// The last section's properties (the others are on the paragraphs that end them).
     last_section: craft_wordmodel::SectionProps,
     default_font: Option<String>,
@@ -260,7 +261,8 @@ fn finalize(mut r: Reader) -> Parsed {
         blocks.push(FBlock::Para(Para::default()));
     }
     let default_font = r.fonts.get(&r.deff).filter(|n| !model::is_mono(n)).map(|n| n.to_string());
-    Parsed { flow: Flow { blocks, meta: r.meta }, page: r.page, last_section, default_font, headers_footers, notes: r.notes, comments: r.comments }
+    let flow = Flow { blocks, meta: r.meta };
+    Parsed { flow, page: r.page, hyphenation: r.hyphenation, last_section, default_font, headers_footers, notes: r.notes, comments: r.comments }
 }
 
 /// Most grid columns a table gets (the document model's own cap).
@@ -397,7 +399,7 @@ fn nearest_edge(grid: &[i32], x: i32) -> usize {
 /// Parse RTF bytes into a document.
 pub fn import(bytes: &[u8]) -> Result<Document, String> {
     model::begin_import();
-    let Parsed { flow, last_section, default_font, headers_footers, notes, comments, .. } = parse_full(bytes, true)?;
+    let Parsed { flow, hyphenation, last_section, default_font, headers_footers, notes, comments, .. } = parse_full(bytes, true)?;
     let mut doc = model::to_doc_in(&flow, last_section);
     // Each section's own headers and footers; those it leaves out stay linked to the previous.
     let mut sets = Vec::with_capacity(headers_footers.len());
@@ -430,6 +432,7 @@ pub fn import(bytes: &[u8]) -> Result<Document, String> {
         (doc.last_section.headers, doc.last_section.footers) = (h, f);
     }
     place_notes_and_comments(&mut doc, notes, comments);
+    hyphenation.apply(&mut doc);
     // RTF's paragraph defaults are single spacing and no space around paragraphs; what a file
     // wants beyond that it states on each paragraph.
     let dp = &mut Arc::make_mut(&mut doc.styles).default_para;
