@@ -33,6 +33,15 @@ struct ListOut {
     start: u32,
 }
 
+/// The attributes for the number format of a list or heading. Letters go on after Z as in
+/// Word: AA, BB (`style:num-letter-sync`), not AA, AB. Not for a page style: LibreOffice then
+/// shows no page numbers.
+pub(super) fn num_format_attrs(f: craft_wordmodel::section::NumFormat) -> String {
+    let format = odf_num_format(f);
+    let sync = if matches!(format, "a" | "A") { " style:num-letter-sync=\"true\"" } else { "" };
+    format!(" style:num-format=\"{format}\"{sync}")
+}
+
 /// WordCraft number format → ODF's `style:num-format` (ODF 1.3 §19.500); formats ODF lacks are
 /// written as decimal.
 pub(super) fn odf_num_format(f: craft_wordmodel::section::NumFormat) -> &'static str {
@@ -1169,7 +1178,7 @@ impl Writer {
                     // The level's own label, else WordCraft's default for the level.
                     let attrs = match out.label {
                         Some(lb) if lb.format != craft_wordmodel::section::NumFormat::Bullet => {
-                            let mut a = format!(" style:num-format=\"{}\"", odf_num_format(lb.format));
+                            let mut a = num_format_attrs(lb.format);
                             for (k, v) in [("style:num-prefix", lb.prefix.as_str()), ("style:num-suffix", lb.suffix.as_str())] {
                                 if !v.is_empty() {
                                     a.push_str(&format!(" {k}=\"{}\"", x(v)));
