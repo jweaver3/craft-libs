@@ -320,6 +320,7 @@ pub fn read_with_limits(bytes: &[u8], password: Option<&str>, limits: Limits) ->
     doc.body.clear();
     doc.styles = Arc::new(fmt::stylesheet(&raw_styles, &fonts, standard_fonts));
     doc.numbering = Arc::new(list::parse(&table, &fib, &fonts));
+    doc.settings.sum_paragraph_spacing = sums_paragraph_spacing(&table, &fib);
     let sheet: StyleSheet = StyleSheet::clone(&doc.styles);
     let revs = rmark::Revisions::new(&table, &fib);
     let sects = sections::parse(&word, &table, &fib, &revs);
@@ -486,6 +487,8 @@ fn read_word6(comp: &craft_cfb::CompoundFile<'_>, word: &[u8], limits: Limits) -
     let mut doc = Document::new();
     // Word opens these files in compatibility mode 11 too.
     doc.settings.compat_mode = Some(11);
+    // Older than the option to take the larger of two paragraphs' spaces.
+    doc.settings.sum_paragraph_spacing = true;
     if let Some(core) = metadata::read(comp) {
         doc.core = core;
     }
@@ -1249,6 +1252,19 @@ fn prm_paragraph_sprms(prm: PrmRef<'_>, work: &Work) -> Vec<u8> {
         PrmRef::None | PrmRef::Grpprl { grpprl: None, .. } => {}
     }
     out
+}
+
+/// Where a `Dop2000` ([MS-DOC] §2.7.5) holds the first compatibility options that Word 2000
+/// added: the byte after its `Copts`' `copts80`.
+pub(crate) const DOP_COPTS_HTML: usize = 512;
+/// `fDontUseHTMLParagraphAutoSpacing` in that byte (§2.7.13).
+pub(crate) const DONT_USE_HTML_SPACING: u8 = 1 << 2;
+
+/// Does the space after a paragraph add to the space before the next one, rather than the
+/// larger of them counting? It does in a file from before Word 2000, which can't state it.
+fn sums_paragraph_spacing(table: &[u8], fib: &fib::Fib) -> bool {
+    let dop = fib.pair(fib::pair::DOP).and_then(|(fc, lcb)| table.get(fc as usize..)?.get(..lcb as usize));
+    dop.is_none_or(|dop| dop.get(DOP_COPTS_HTML).is_none_or(|b| b & DONT_USE_HTML_SPACING != 0))
 }
 
 /// Apply paragraph sprms from `papx`, including numbering and tracked formatting revisions

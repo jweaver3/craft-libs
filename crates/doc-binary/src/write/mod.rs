@@ -40,8 +40,8 @@ const FIB_LEN: usize = 0x9A + 0x5D * 8 + 2;
 /// Most characters written: the WordDocument stream's FCs are 32-bit and each character takes
 /// two bytes; stay far inside.
 const MAX_CP: usize = 256 << 20;
-/// Size of a Dop97.
-const DOP97_LEN: usize = 500;
+/// Size of a Dop2000: a Dop97 (500 bytes) and what Word 2000 added.
+const DOP2000_LEN: usize = 544;
 
 /// Write `doc` as a Word 97-2003 document.
 pub fn write(doc: &Document) -> Result<Vec<u8>, DocbinError> {
@@ -385,10 +385,11 @@ fn fib(cb_mac: u32, ccp: [u32; 4], pairs: &HashMap<usize, (u32, u32)>, has_pic: 
 
 /// A Dop97 ([MS-DOC] §2.7.4): footnotes at the bottom of the page, endnotes at the end of the
 /// document, both numbered from 1; the default tab stop, hyphenation zone and the settings the
-/// document carries; 100 % zoom.
+/// document carries; 100 % zoom. It is as long as a Dop2000 (§2.7.5), whose compatibility options
+/// state how the spaces of two paragraphs join: a file without them is taken to add them up.
 fn dop(doc: &Document) -> Vec<u8> {
     let s = &doc.settings;
-    let mut v = vec![0u8; DOP97_LEN];
+    let mut v = vec![0u8; DOP2000_LEN];
     // fFacingPages (different odd and even headers), fpc = 1 (bottom of page).
     v[0] = u8::from(s.even_odd_headers) | (1 << 5);
     v[2..4].copy_from_slice(&(1u16 << 2).to_le_bytes()); // rncFtn 0, nFtn 1
@@ -416,6 +417,9 @@ fn dop(doc: &Document) -> Vec<u8> {
     v[52..54].copy_from_slice(&(1u16 << 2).to_le_bytes()); // rncEdn 0, nEdn 1
     v[54..56].copy_from_slice(&3u16.to_le_bytes()); // epc: end of document
     v[82..84].copy_from_slice(&((100u16 << 3) | (1 << 12)).to_le_bytes()); // pctWwdSaved, zkSaved
+    if s.sum_paragraph_spacing {
+        v[crate::DOP_COPTS_HTML] |= crate::DONT_USE_HTML_SPACING;
+    }
     v
 }
 

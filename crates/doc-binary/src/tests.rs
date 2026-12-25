@@ -12,6 +12,7 @@ mod encrypted;
 mod metadata;
 mod paragraph_shading;
 mod section_page_numbers;
+mod space_between_paragraphs;
 mod word6;
 
 /// Offset in the WordDocument stream where test text pieces are placed (past the FIB).
