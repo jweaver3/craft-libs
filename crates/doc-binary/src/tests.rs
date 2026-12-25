@@ -13,6 +13,7 @@ mod metadata;
 mod paragraph_shading;
 mod section_page_numbers;
 mod word6;
+mod word97_note_options;
 
 /// Offset in the WordDocument stream where test text pieces are placed (past the FIB).
 const TEXT_FC: u32 = 0x600;
