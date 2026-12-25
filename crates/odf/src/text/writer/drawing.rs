@@ -191,6 +191,19 @@ pub(in crate::text) fn shape_look_attrs(look: &model::BoxLook, defs: &mut crate:
     a
 }
 
+/// What a text box in a group needs besides [`box_look_attrs`]: LibreOffice draws it as a
+/// drawing shape, whose line is its stroke (§20.167 `draw:stroke`; without one said it gets the
+/// default thin blue line) and which grows to its text unless told not to.
+fn member_box_attrs(look: &model::BoxLook) -> String {
+    let line = match look.line {
+        Some((c, w)) if w.is_finite() && w > 0.0 => {
+            format!(" draw:stroke=\"solid\" svg:stroke-color=\"#{}\" svg:stroke-width=\"{}\"", c.hex().to_ascii_lowercase(), pt(w.min(12.0)))
+        }
+        _ => " draw:stroke=\"none\"".to_string(),
+    };
+    format!("{line} draw:auto-grow-height=\"{}\"", look.auto_fit)
+}
+
 /// A text box's default inner margins (left, top, right, bottom), points: WordCraft's and
 /// Word's (0.1" and 0.05").
 pub(in crate::text) const DEFAULT_BOX_INSET: [f32; 4] = [7.2, 3.6, 7.2, 3.6];
@@ -404,7 +417,10 @@ impl Writer {
     pub(in crate::text) fn text_box(&mut self, size: (f32, f32), place: Place<'_>, look: &model::BoxLook, blocks: &[FBlock], out: &mut String) {
         let reopen = self.open_ins.as_ref().map(|(m, _)| m.clone());
         self.close_ins(out);
-        let frame = box_look_attrs(look, &mut self.draw_defs, self.prefix);
+        let mut frame = box_look_attrs(look, &mut self.draw_defs, self.prefix);
+        if let Place::Member(..) = place {
+            frame.push_str(&member_box_attrs(look));
+        }
         let (anchor, props, xy) = placement(place, size.0, size.1);
         let style = self.graphic_style(format!("{}{props}{frame}", super::FRAME_PARENT));
         let mut body = self.story(blocks);

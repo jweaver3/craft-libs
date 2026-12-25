@@ -4,6 +4,9 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-odf: text boxes in a group keep their outline and size in LibreOffice
+- A text box in a group no longer gets a thin blue outline in LibreOffice when it has none, keeps the outline it has, and doesn't grow with its text unless it is meant to.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
