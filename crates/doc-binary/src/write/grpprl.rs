@@ -680,6 +680,9 @@ const S_DYA_TOP: u16 = 0x9023;
 const S_DYA_BOTTOM: u16 = 0x9024;
 const S_DZA_GUTTER: u16 = 0xB025;
 const S_EVENLY_SPACED: u16 = 0x3005;
+const S_COLUMN_WIDTH: u16 = 0xF203;
+const S_COLUMN_SPACING: u16 = 0xF204;
+const S_LINE_BETWEEN: u16 = 0x3019;
 const S_BIDI: u16 = 0x3228;
 
 /// The SEPX grpprl of a section: every page property, so the section reads the same whatever
@@ -703,7 +706,20 @@ pub(crate) fn sepx(s: &SectionProps) -> Grpprl {
     if cols > 1 {
         g.u16(S_CCOLUMNS, (cols - 1) as u16);
         g.u16(S_DXA_COLUMNS, twips(s.columns.space.max(0.0)) as u16);
-        g.u8(S_EVENLY_SPACED, 1);
+        let own_widths = s.columns.widths.len() == cols as usize;
+        g.u8(S_EVENLY_SPACED, u8::from(!own_widths));
+        if own_widths {
+            // Each column's number and width, then its number and the space after it.
+            for (col, (width, space)) in (0u8..).zip(&s.columns.widths) {
+                for (op, v) in [(S_COLUMN_WIDTH, width), (S_COLUMN_SPACING, space)] {
+                    let [lo, hi] = twips(v.max(0.0)).to_le_bytes();
+                    g.raw(op, &[col, lo, hi]);
+                }
+            }
+        }
+        if s.columns.separator {
+            g.u8(S_LINE_BETWEEN, 1);
+        }
     }
     if let Some(start) = s.page_num_start {
         g.u8(S_PGN_RESTART, 1);
