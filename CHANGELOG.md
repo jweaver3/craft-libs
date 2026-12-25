@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-docx: shapes in the older VML form keep their shadow
+
+- The shadow of a VML shape or text box (`v:shadow`) is read: its colour, opacity and offset. It used to be dropped, so it was missing on the page and gone after saving.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
