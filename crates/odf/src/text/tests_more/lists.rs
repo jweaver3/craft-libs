@@ -91,6 +91,17 @@ fn a_list_can_continue_another() {
     assert_ne!(got[0].1, got[3].1);
 }
 
+/// Word says `continue-numbering` of every list; one goes on only with a list in its own style.
+#[test]
+fn a_list_goes_on_after_one_in_another_style() {
+    let on = r#"text:continue-numbering="true""#;
+    let d = doc(&styles(), &[list("N1", &["1"], on), list("B1", &["dash"], on), list("N1", &["2"], on), list("N2", &["i"], on)].concat());
+    let got = items(&d);
+    let formats: Vec<_> = got.iter().map(|i| i.2).collect();
+    assert_eq!(formats, [NumFormat::Decimal, NumFormat::Bullet, NumFormat::Decimal, NumFormat::LowerRoman]);
+    assert_eq!(got[0].1, got[2].1);
+}
+
 #[test]
 fn start_values_and_levels_shown() {
     let styles = [number("S", "1", "", ".", r#"text:start-value="5" text:display-levels="1""#), {

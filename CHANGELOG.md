@@ -4,6 +4,9 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-odf: lists of different kinds in an ODT saved by Word stay apart
+- A bulleted list after a numbered one opened as its next numbers ("2." instead of "•"), and the numbers after it were off. This also numbered headings wrongly in some older files.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

@@ -439,7 +439,7 @@ pub(super) struct Body<'a> {
     /// The list being read (its flow number, [`ListInfo::list`]), the last one, the next number,
     /// lists by `xml:id`, and a start value an item set for the items from it on.
     list_id: u32,
-    last_list: Option<u32>,
+    last_lists: HashMap<Option<String>, u32>,
     next_list: u32,
     list_xml_ids: HashMap<String, u32>,
     item_start: Option<u32>,
@@ -557,7 +557,7 @@ impl<'a> Body<'a> {
             comment_names: HashMap::new(),
             next_comment: 0,
             list_id: 0,
-            last_list: None,
+            last_lists: HashMap::new(),
             next_list: 1,
             list_xml_ids: HashMap::new(),
             item_start: None,
@@ -572,10 +572,13 @@ impl<'a> Body<'a> {
     }
 
     /// A top-level `text:list` starting (ODF 1.3 §5.3.1): a list of its own, unless it continues
-    /// the one before it (`text:continue-numbering`) or the one it names (`text:continue-list`).
+    /// the last one in its style (`text:continue-numbering`; Word states that for lists in another
+    /// style than the one before, which don't go on with it) or the one it names (`text:continue-list`).
     fn start_list_id(&mut self, a: &Attrs) {
         let named = get(a, "text:continue-list").and_then(|n| self.list_xml_ids.get(n)).copied();
-        let before = (get(a, "text:continue-numbering").is_some_and(|v| v.trim() == "true")).then_some(self.last_list).flatten();
+        let style = get(a, "text:style-name").map(String::from);
+        let on = get(a, "text:continue-numbering").is_some_and(|v| v.trim() == "true");
+        let before = on.then(|| self.last_lists.get(&style)).flatten().copied();
         let id = match named.or(before) {
             Some(id) => id,
             None => self.new_list_id(),
@@ -586,7 +589,7 @@ impl<'a> Body<'a> {
             self.list_xml_ids.entry(x.to_string()).or_insert(id);
         }
         self.list_id = id;
-        self.last_list = Some(id);
+        self.last_lists.insert(style, id);
         self.item_start = None;
     }
 
@@ -2029,7 +2032,9 @@ impl Body<'_> {
                 // An item restarting the numbering begins a list of its own from there.
                 if let Some(v) = get(a, "text:start-value").and_then(|v| v.trim().parse::<u32>().ok()) {
                     self.list_id = self.new_list_id();
-                    self.last_list = Some(self.list_id);
+                    if let Some((style, _)) = self.lists.first() {
+                        self.last_lists.insert(style.clone(), self.list_id);
+                    }
                     self.item_start = Some(v.min(32_767));
                 }
                 if let Some(l) = self.lists.last_mut() {
