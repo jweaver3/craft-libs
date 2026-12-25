@@ -1061,7 +1061,7 @@ pub(super) fn num_format(f: &str) -> NumFormat {
         "I" => NumFormat::UpperRoman,
         "a" => NumFormat::LowerLetter,
         "A" => NumFormat::UpperLetter,
-        _ => NumFormat::Decimal,
+        f => super::sequences::from_name(f).unwrap_or(NumFormat::Decimal),
     }
 }
 
