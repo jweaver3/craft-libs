@@ -1230,6 +1230,13 @@ fn flow_blocks(doc: &Document, bl: &Blocks, depth: usize, tracked: FlowOpts, lin
             skip -= 1;
             continue;
         }
+        // A table deleted whole is left out with the deleted text.
+        if let Block::Table(t) = &**b
+            && !tracked.tracked
+            && deleted_table(t).is_some()
+        {
+            continue;
+        }
         // An index kept as read, while every paragraph it takes still is what was read: its
         // flow paragraphs, the first carrying its markup and how many there are.
         if tracked.paras
@@ -1396,6 +1403,12 @@ fn with_cell_text(doc: &Document, blocks: &Blocks, styled: &StyledCell, margins:
         .collect()
 }
 
+/// The tracked deletion of the whole table, when each of its rows is deleted.
+fn deleted_table(t: &Table) -> Option<u32> {
+    let first = t.rows.first()?.props.del?;
+    t.rows.iter().all(|r| r.props.del.is_some()).then_some(first)
+}
+
 fn flow_table(doc: &Document, t: &Table, depth: usize, tracked: FlowOpts, links: &mut DrawingLinks) -> FTable {
     let mut rows = Vec::new();
     // Formats that keep cell formatting get the table style's and the table's borders cell by cell.
@@ -1486,6 +1499,7 @@ fn flow_table(doc: &Document, t: &Table, depth: usize, tracked: FlowOpts, links:
             width_pct: t.props.width_pct,
             heights,
             keep_rows: t.rows.iter().map(|r| r.props.cant_split).collect(),
+            del: deleted_table(t).map(|i| rev_mark(doc, i)),
             fixed: t.props.fixed,
             space: [t.props.space_before, t.props.space_after],
             header_rows: t.rows.iter().take_while(|r| r.props.header).count(),

@@ -92,7 +92,7 @@ impl Body<'_> {
         }
     }
 
-    /// End a deletion's content: its paragraphs go to the region being read.
+    /// End a deletion's content: its paragraphs and tables go to the region being read.
     pub(in crate::text) fn close_deletion(&mut self) {
         if self.del.is_none() {
             return;
@@ -100,7 +100,7 @@ impl Body<'_> {
         self.end_para();
         let Some(d) = self.del.take() else { return };
         let base = d.containers.saturating_sub(1).min(self.containers.len());
-        let blocks: Vec<FBlock> = self.containers.split_off(base).into_iter().flatten().filter(|b| matches!(b, FBlock::Para(_))).collect();
+        let blocks: Vec<FBlock> = self.containers.split_off(base).into_iter().flatten().collect();
         if self.containers.is_empty() {
             self.containers.push(Vec::new());
         }
@@ -123,22 +123,11 @@ impl Body<'_> {
         }
     }
 
-    /// Put a deletion's paragraphs back at a `text:change` point, as deleted text. Inside a
+    /// Put a deletion's content back at a `text:change` point, as deleted text. Inside a
     /// paragraph, each deleted paragraph mark splits it; between paragraphs, each deleted
-    /// paragraph stands alone with its mark deleted.
-    pub(in crate::text) fn place_deletion(&mut self, blocks: Vec<FBlock>, mark: RevMark) {
-        let mut paras: Vec<Para> = Vec::new();
-        for b in blocks {
-            let FBlock::Para(mut p) = b else { continue };
-            // Pictures and other objects carry no revision mark: leave them out.
-            p.inlines.retain(|i| matches!(i, Inline::Text(..) | Inline::Anchor(_)));
-            for i in &mut p.inlines {
-                if let Inline::Text(_, f) = i {
-                    f.del = Some(mark.clone());
-                }
-            }
-            paras.push(p);
-        }
+    /// paragraph stands alone with its mark deleted. A table stands between them, deleted whole.
+    pub(in crate::text) fn place_deletion(&mut self, mut blocks: Vec<FBlock>, mark: RevMark) {
+        delete_blocks(&mut blocks, &mark);
         let append = |dst: &mut Para, src: Vec<Inline>| {
             for i in src {
                 match i {
@@ -149,16 +138,23 @@ impl Body<'_> {
         };
         let Some(mut cur) = self.para.take() else {
             self.para_cont = false;
-            for mut p in paras {
-                p.mark_del = Some(Box::new(mark.clone()));
-                self.finish_para(p);
-            }
+            self.deleted_blocks(blocks, &mark);
             return;
         };
-        let n = paras.len();
-        let mut it = paras.into_iter();
+        // A table that begins it stands before the rest of the host paragraph: what that has by
+        // now, a bookmark apart, is a paragraph before the table.
+        let text = blocks.split_off(blocks.iter().take_while(|b| matches!(b, FBlock::Table(_))).count());
+        if !blocks.is_empty() {
+            if !cur.inlines.iter().all(|i| matches!(i, Inline::Anchor(_))) {
+                let rest = Para { kind: cur.kind, list: cur.list, align: cur.align, ..Default::default() };
+                self.finish_para(std::mem::replace(&mut cur, rest));
+            }
+            self.deleted_blocks(blocks, &mark);
+        }
+        let n = text.len();
+        let mut it = text.into_iter();
         let mut first_mark_ins = None;
-        if let Some(first) = it.next() {
+        if let Some(FBlock::Para(first)) = it.next() {
             first_mark_ins = first.mark_ins;
             append(&mut cur, first.inlines);
         }
@@ -171,18 +167,31 @@ impl Body<'_> {
         cur.mark_del = Some(Box::new(mark.clone()));
         cur.mark_ins = first_mark_ins;
         self.finish_para(cur);
-        for (k, mut p) in it.enumerate() {
-            if k + 2 == n {
+        for (k, b) in it.enumerate() {
+            match b {
                 // The last deleted paragraph runs on into the rest of the body paragraph.
-                rest.kind = p.kind;
-                rest.align = p.align.or(rest.align);
-                append(&mut rest, p.inlines);
-            } else {
-                p.mark_del = Some(Box::new(mark.clone()));
-                self.finish_para(p);
+                FBlock::Para(p) if k + 2 == n => {
+                    rest.kind = p.kind;
+                    rest.align = p.align.or(rest.align);
+                    append(&mut rest, p.inlines);
+                }
+                b => self.deleted_blocks(vec![b], &mark),
             }
         }
         self.para = Some(rest);
+    }
+
+    /// Deleted paragraphs, their marks deleted too, and tables of their own.
+    fn deleted_blocks(&mut self, blocks: Vec<FBlock>, mark: &RevMark) {
+        for b in blocks {
+            match b {
+                FBlock::Para(mut p) => {
+                    p.mark_del = Some(Box::new(mark.clone()));
+                    self.finish_para(p);
+                }
+                table => self.container().push(table),
+            }
+        }
     }
 
     pub(in crate::text) fn tracked_context(&mut self, q: &str, a: &Attrs) -> bool {
@@ -210,5 +219,29 @@ impl Body<'_> {
             return true;
         }
         false
+    }
+}
+
+/// Mark the content of a deletion as deleted: its text, and its tables whole.
+fn delete_blocks(blocks: &mut [FBlock], mark: &RevMark) {
+    for b in blocks {
+        match b {
+            FBlock::Para(p) => {
+                // Pictures and other objects carry no revision mark: leave them out.
+                p.inlines.retain(|i| matches!(i, Inline::Text(..) | Inline::Anchor(_)));
+                for i in &mut p.inlines {
+                    if let Inline::Text(_, f) = i {
+                        f.del = Some(mark.clone());
+                    }
+                }
+            }
+            FBlock::Table(t) => {
+                t.kept = None;
+                t.extra.get_or_insert_with(Default::default).del = Some(mark.clone());
+                for c in t.rows.iter_mut().flatten() {
+                    delete_blocks(&mut c.blocks, mark);
+                }
+            }
+        }
     }
 }

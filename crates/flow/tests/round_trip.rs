@@ -90,6 +90,29 @@ fn a_flow_survives_a_document() {
 }
 
 #[test]
+fn a_deleted_table_is_left_out_with_the_deleted_text() {
+    let cell = || Cell { blocks: vec![FBlock::Para(para(Kind::Normal, vec![text("cell", Fmt::default())]))], ..Default::default() };
+    let deleted = Some(craft_flow::RevMark { author: "Ann".into(), ..Default::default() });
+    let extra = Some(Box::new(craft_flow::TableExtra { del: deleted, ..Default::default() }));
+    let mut flow = sample();
+    flow.blocks.push(FBlock::Table(FTable { rows: vec![vec![cell()], vec![cell()]], extra, ..Default::default() }));
+    flow.blocks.push(FBlock::Para(para(Kind::Normal, vec![text("end", Fmt::default())])));
+    let doc = to_doc(&flow);
+    let tables = |f: Flow| f.blocks.into_iter().filter_map(|b| if let FBlock::Table(t) = b { Some(t) } else { None }).collect::<Vec<_>>();
+    assert_eq!(tables(from_doc(&doc)).len() + 1, tables(craft_flow::from_doc_tracked(&doc)).len());
+    // A row deleted from a table that stays is that table's matter.
+    let mut doc = doc;
+    for b in doc.body.iter_mut() {
+        if let craft_wordmodel::Block::Table(t) = std::sync::Arc::make_mut(b)
+            && let Some(row) = t.rows.last_mut()
+        {
+            row.props.del = None;
+        }
+    }
+    assert_eq!(tables(from_doc(&doc)).len(), tables(craft_flow::from_doc_tracked(&doc)).len());
+}
+
+#[test]
 fn pictures_are_sniffed_and_sized_from_their_headers() {
     assert_eq!(craft_flow::sniff_image(PNG), Some("png"));
     assert_eq!(craft_flow::image_px(PNG), Some((1, 1)));

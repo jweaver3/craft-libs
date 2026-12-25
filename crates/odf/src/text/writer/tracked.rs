@@ -1,13 +1,14 @@
 //! Tracked changes written (ODF 1.3 §5.5): changed regions, insertions open around the text, and
 //! deleted content, paragraph marks included.
 
-use super::{FBlock, HashMap, Inline, Para, RevMark, Writer, x};
+use super::{FBlock, FTable, HashMap, Inline, Para, RevMark, Writer, x};
 
-/// One piece of a paragraph being written: an inline, or the deleted mark of a paragraph
-/// joined to the next one.
+/// One piece of a paragraph being written: an inline, the deleted mark of a paragraph joined to
+/// the next one, or a deleted table after one.
 pub(in crate::text) enum Item<'a> {
     Inl(&'a Inline),
     Mark(&'a Para),
+    Table(&'a FTable),
 }
 
 impl Item<'_> {
@@ -17,6 +18,7 @@ impl Item<'_> {
             Item::Inl(Inline::Text(_, f) | Inline::Ruby { fmt: f, .. } | Inline::Field { fmt: f, .. }) => (f.ins.as_ref(), f.del.as_ref()),
             Item::Inl(_) => (None, None),
             Item::Mark(p) => (p.mark_ins.as_deref(), p.mark_del.as_deref()),
+            Item::Table(t) => (None, table_del(t)),
         }
     }
 
@@ -32,7 +34,7 @@ impl Item<'_> {
     pub(in crate::text) fn inline(&self) -> Option<&Inline> {
         match self {
             Item::Inl(i) => Some(i),
-            Item::Mark(_) => None,
+            Item::Mark(_) | Item::Table(_) => None,
         }
     }
 }
@@ -44,39 +46,81 @@ pub(in crate::text) fn ins_close(st: &mut Option<(RevMark, String)>, out: &mut S
     }
 }
 
-/// The blocks after joining at deleted marks, and each joined run's paragraphs by the first one's index.
-pub(in crate::text) type JoinedMarks = (Vec<FBlock>, HashMap<usize, Vec<Para>>);
+/// The blocks after joining at deleted marks, and each joined run's blocks by the index of the
+/// paragraph that stands for it.
+pub(in crate::text) type JoinedMarks = (Vec<FBlock>, HashMap<usize, Vec<FBlock>>);
 
-/// `blocks` with each run of paragraphs joined at tracked deleted paragraph marks (ODF keeps
-/// such a deletion inside one body paragraph): the first paragraph stands for the run, and the
-/// whole run is returned by its index. `None` when nothing is joined. A deleted mark with no
-/// paragraph after it (before a table, at the end) is written as a plain mark.
+/// The tracked deletion of a whole table.
+fn table_del(t: &FTable) -> Option<&RevMark> {
+    t.extra.as_ref()?.del.as_ref()
+}
+
+/// Whether a deletion goes on after `b`, into the next block.
+fn joins_next(b: &FBlock) -> bool {
+    match b {
+        FBlock::Para(p) => p.mark_del.is_some(),
+        FBlock::Table(t) => table_del(t).is_some(),
+    }
+}
+
+/// `blocks` with each run of blocks joined at tracked deletions (ODF keeps such a deletion
+/// inside one body paragraph): paragraphs with a deleted mark and deleted tables, up to the
+/// paragraph after them. The first paragraph stands for the run, and the whole run is returned by
+/// its index. `None` when nothing is joined. A deleted mark or table with no paragraph after it
+/// (before another table, at the end) is written as a plain one.
 pub(in crate::text) fn join_deleted_marks(blocks: &[FBlock]) -> Option<JoinedMarks> {
-    if !blocks.iter().any(|b| matches!(b, FBlock::Para(p) if p.mark_del.is_some())) {
+    if !blocks.iter().any(joins_next) {
         return None;
     }
     let mut out = Vec::with_capacity(blocks.len());
     let mut chains = HashMap::new();
-    let mut i = 0;
-    while let Some(b) = blocks.get(i) {
-        i += 1;
-        let FBlock::Para(p) = b else {
-            out.push(b.clone());
-            continue;
-        };
-        let mut chain = vec![p.clone()];
-        while chain.last().is_some_and(|q| q.mark_del.is_some())
-            && let Some(FBlock::Para(q)) = blocks.get(i)
-        {
-            chain.push(q.clone());
-            i += 1;
+    let mut rest = blocks;
+    while !rest.is_empty() {
+        // As far as each block is joined to the next one, and that is a paragraph or a deleted table.
+        let joined = rest.windows(2).take_while(|w| matches!(w, [a, b] if joins_next(a) && (matches!(b, FBlock::Para(_)) || joins_next(b)))).count();
+        let run = rest.get(..=joined).unwrap_or(rest);
+        // It ends with a paragraph, which the text after the deletion goes on in.
+        let n = run.iter().rposition(|b| matches!(b, FBlock::Para(_))).map_or(run.len(), |k| k + 1);
+        let (run, after) = rest.split_at_checked(n).unwrap_or((rest, &[]));
+        match run.iter().find(|b| matches!(b, FBlock::Para(_))) {
+            Some(para) if run.len() > 1 => {
+                chains.insert(out.len(), run.to_vec());
+                out.push(para.clone());
+            }
+            _ => out.extend(run.iter().cloned()),
         }
-        if chain.len() > 1 {
-            chains.insert(out.len(), chain);
-        }
-        out.push(FBlock::Para(p.clone()));
+        rest = after;
     }
     Some((out, chains))
+}
+
+/// A deleted table as the deletion's region holds it, its own text not deleted again.
+fn undeleted(t: &FTable) -> FTable {
+    fn text(blocks: &mut [FBlock]) {
+        for b in blocks {
+            match b {
+                FBlock::Para(p) => {
+                    p.mark_del = None;
+                    for i in &mut p.inlines {
+                        if let Inline::Text(_, f) | Inline::Ruby { fmt: f, .. } | Inline::Field { fmt: f, .. } = i {
+                            f.del = None;
+                        }
+                    }
+                }
+                FBlock::Table(t) => table(t),
+            }
+        }
+    }
+    fn table(t: &mut FTable) {
+        t.kept = None;
+        if let Some(x) = &mut t.extra {
+            x.del = None;
+        }
+        t.rows.iter_mut().flatten().for_each(|c| text(&mut c.blocks));
+    }
+    let mut t = t.clone();
+    table(&mut t);
+    t
 }
 
 /// Now, as an `xsd:dateTime` (UTC).
@@ -188,7 +232,7 @@ impl Writer {
     }
 
     /// Deleted content: a region holding it (one paragraph per deleted paragraph mark plus
-    /// one; text inserted before it was deleted as change ranges inside) and a `text:change`
+    /// one, with the deleted tables between them; text inserted before it was deleted as change ranges inside) and a `text:change`
     /// point in the body.
     pub(in crate::text) fn deletion(&mut self, seg: &[Item<'_>], m: &RevMark, out: &mut String) {
         let mut body = String::new();
@@ -196,6 +240,10 @@ impl Writer {
         let mut start = 0;
         let mut first = true;
         loop {
+            while let Some(Item::Table(t)) = seg.get(start) {
+                self.deleted_table(t, &mut body);
+                start += 1;
+            }
             let end = seg.iter().skip(start).position(|i| matches!(i, Item::Mark(_))).map(|e| start + e);
             if !first {
                 self.part += 1;
@@ -217,6 +265,15 @@ impl Writer {
         }
         let ct = self.region("deletion", m, &body);
         out.push_str(&format!("<text:change text:change-id=\"{ct}\"/>"));
+    }
+
+    /// A deleted table, in the region of its deletion.
+    fn deleted_table(&mut self, t: &FTable, body: &mut String) {
+        // The paragraph being written, and the insertion open in it, go on after the table.
+        let saved = (std::mem::take(&mut self.cur_style), std::mem::take(&mut self.chain), self.part, self.note_parent.take(), self.open_ins.take());
+        self.table(&undeleted(t), body, 1);
+        self.close_ins(body);
+        (self.cur_style, self.chain, self.part, self.note_parent, self.open_ins) = saved;
     }
 
     /// Paragraph content, with tracked insertions as change ranges and deletions as change points.
