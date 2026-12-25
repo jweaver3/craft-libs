@@ -10,7 +10,7 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use craft_pptx::style::{Dash, LineCap, LineEnd, LineJoin, PictureFill, PictureMode, Shadow};
+use craft_pptx::style::{Dash, LineCap, LineEnd, LineJoin, PatternFill, PictureFill, PictureMode, Shadow};
 use craft_pptx::text::{Align, Anchor as TextAnchor, AutoFit, BodyProps, Bullet, LevelStyle, ListStyle, ParaProps, RunKind, Spacing, TabStop};
 use craft_pptx::{
     Background, ColorRef, Defaults, Effects, Fill, Layout, LayoutId, LayoutType, Line, Master, MediaId, Paragraph, PhType, Placeholder, Presentation,
@@ -675,6 +675,15 @@ impl<'a> Ctx<'a> {
         id
     }
 
+    /// The preset pattern of a pattern fill.
+    fn pattern(&self, props: &Props<'a>) -> Option<&'static str> {
+        let dib = match props.complex(prop::FILL_BLIP) {
+            Some(bytes) => crate::blip::Store::inline_dib(bytes),
+            None => props.get(prop::FILL_BLIP).and_then(|i| self.blips.dib((i as usize).checked_sub(1)?)),
+        };
+        crate::pattern::preset(dib, props.string(prop::FILL_BLIP_NAME).as_deref())
+    }
+
     fn media(&mut self, pib: usize) -> Option<MediaId> {
         if let Some(m) = self.media.get(&pib) {
             return *m;
@@ -724,6 +733,10 @@ impl<'a> Ctx<'a> {
         let fg = self.color_ref(prop::FILL_COLOR, 0x00FF_FFFF, Some(prop::FILL_OPACITY), props, scope);
         let bg = self.color_ref(prop::FILL_BACK_COLOR, 0x00FF_FFFF, Some(prop::FILL_BACK_OPACITY), props, scope);
         Some(match props.get(prop::FILL_TYPE).unwrap_or(0) {
+            1 => match self.pattern(props) {
+                Some(preset) => Fill::Pattern(PatternFill { preset: preset.into(), fg, bg }),
+                None => Fill::solid(fg),
+            },
             // Texture (tiled) and picture (stretched).
             t @ (2 | 3) => match self.picture(props, prop::FILL_BLIP) {
                 Some(media) => {
