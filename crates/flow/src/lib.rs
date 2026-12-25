@@ -202,6 +202,16 @@ mod tests {
         assert_eq!(c.label(ListInfo { ordered: false, level: 0, start: 1, ..Default::default() }), "•");
     }
 
+    /// Else a program widens a short row's last cell over the columns the row doesn't have.
+    #[test]
+    fn a_short_row_says_how_many_columns_it_leaves_empty() {
+        let wide = |colspan| Cell { colspan, ..Default::default() };
+        let rows = vec![vec![wide(1); 4], vec![wide(1)], vec![wide(1), wide(2)], vec![wide(4)]];
+        let doc = to_doc(&Flow { blocks: vec![FBlock::Table(FTable { rows, ..Default::default() })], ..Default::default() });
+        let table = doc.body.iter().find_map(|b| b.as_table()).unwrap();
+        assert_eq!(table.rows.iter().map(|r| r.grid_after()).collect::<Vec<_>>(), [0, 3, 1, 0]);
+    }
+
     #[test]
     fn covered_cells_inserted() {
         let mut t = FTable {
