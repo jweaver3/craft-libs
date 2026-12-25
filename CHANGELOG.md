@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-metadata: a photo's place is read from its IPTC block
+
+- `parse_iptc` and `extract` read sublocation (2:92), city (2:90), state or province (2:95) and country (2:101). They were skipped, so a photo with its place only in the IPTC block, as older press photos have it, showed none. When the XMP states any part of the place, the IPTC one is not mixed into it.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

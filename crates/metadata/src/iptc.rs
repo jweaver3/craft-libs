@@ -75,7 +75,7 @@ fn parse_created(date: Option<&str>, time: Option<&str>) -> Option<DateTime> {
 }
 
 /// Parse an IIM stream into the fields [`Metadata`] carries (title, keywords, artist, credit, copyright, caption,
-/// creation date/time).
+/// creation date/time, and the place: sublocation, city, state or province, country).
 pub fn parse_iptc(b: &[u8]) -> Metadata {
     let mut m = Metadata::default();
     let mut utf8 = false;
@@ -115,6 +115,10 @@ pub fn parse_iptc(b: &[u8]) -> Metadata {
             (2, 120) => m.caption = Some(decode(data, utf8)).filter(|s| !s.is_empty()),
             (2, 55) => date = Some(decode(data, utf8)),
             (2, 60) => time = Some(decode(data, utf8)),
+            (2, 90) => m.city = Some(decode(data, utf8)).filter(|s| !s.is_empty()),
+            (2, 92) => m.sublocation = Some(decode(data, utf8)).filter(|s| !s.is_empty()),
+            (2, 95) => m.state = Some(decode(data, utf8)).filter(|s| !s.is_empty()),
+            (2, 101) => m.country = Some(decode(data, utf8)).filter(|s| !s.is_empty()),
             _ => {}
         }
         i = at + size;
@@ -172,6 +176,21 @@ pub(crate) mod tests {
         assert_eq!(m.credit.as_deref(), Some("Agency"));
         assert_eq!(m.caption.as_deref(), Some("A caption"));
         assert_eq!(m.capture_time.unwrap().to_iso(), "2021-03-04T10:11:12+01:00");
+    }
+
+    #[test]
+    fn the_place_is_read() {
+        let mut b = Vec::new();
+        ds(&mut b, 2, 90, &[b'O', b'r', b'l', 0xe9, b'a', b'n', b's']);
+        ds(&mut b, 2, 92, b"Quai du Roi");
+        ds(&mut b, 2, 95, b"Loiret");
+        ds(&mut b, 2, 100, b"FRA");
+        ds(&mut b, 2, 101, b"France");
+        let m = parse_iptc(&b);
+        assert_eq!(m.city.as_deref(), Some("Orl\u{e9}ans"));
+        assert_eq!(m.sublocation.as_deref(), Some("Quai du Roi"));
+        assert_eq!(m.state.as_deref(), Some("Loiret"));
+        assert_eq!(m.country.as_deref(), Some("France"));
     }
 
     fn capture_time(time: Option<&[u8]>) -> Metadata {
