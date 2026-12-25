@@ -4,6 +4,9 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-wordmodel: lists in kana and Hangul start over after the last letter, as in Word
+- The 15th item of a 가, 나, 다 or ㄱ, ㄴ, ㄷ list showed 15, and the 47th of an ア, イ, ウ list 47. Now the first letter follows again.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

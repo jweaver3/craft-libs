@@ -1,8 +1,9 @@
 //! East Asian list and page number formats (ECMA-376 §17.18.59 ST_NumberFormat): Chinese,
 //! Japanese and Korean counting systems (with units 十/百/千 and myriads 万/億), legal (financial)
 //! numerals, digit-by-digit ideographs, the heavenly stems and earthly branches, kana and hangul
-//! sequences and enclosed numbers. Written from the number systems' rules; a value outside a
-//! sequence's range falls back to plain decimal.
+//! sequences and enclosed numbers. Written from the number systems' rules; after the last
+//! kana (in gojūon order) or hangul the first follows again; a value outside any other sequence's
+//! range falls back to plain decimal.
 
 /// Whether a counting system writes the "one" before a unit.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -292,14 +293,20 @@ fn nth_of(set: &str, n: u32) -> String {
     n.checked_sub(1).and_then(|i| set.chars().nth(i as usize)).map(|c| c.to_string()).unwrap_or_else(|| n.to_string())
 }
 
+/// As [`nth_of`], but after the last character the first follows again, as Word counts these.
+fn nth_again(set: &str, n: u32) -> String {
+    let len = set.chars().count().max(1) as u32;
+    nth_of(set, n.checked_sub(1).map_or(0, |i| i % len + 1))
+}
+
 /// Half-width katakana in gojūon order: ｱ, ｲ, ｳ …
 pub fn aiueo(n: u32) -> String {
-    nth_of(AIUEO_HALF, n)
+    nth_again(AIUEO_HALF, n)
 }
 
 /// Full-width katakana in gojūon order: ア, イ, ウ …
 pub fn aiueo_full_width(n: u32) -> String {
-    nth_of(AIUEO, n)
+    nth_again(AIUEO, n)
 }
 
 /// Half-width katakana in iroha order: ｲ, ﾛ, ﾊ …
@@ -314,12 +321,12 @@ pub fn iroha_full_width(n: u32) -> String {
 
 /// Hangul syllables: 가, 나, 다 …
 pub fn ganada(n: u32) -> String {
-    nth_of(GANADA, n)
+    nth_again(GANADA, n)
 }
 
 /// Hangul initial consonants: ㄱ, ㄴ, ㄷ …
 pub fn chosung(n: u32) -> String {
-    nth_of(CHOSUNG, n)
+    nth_again(CHOSUNG, n)
 }
 
 #[cfg(test)]
@@ -378,9 +385,10 @@ mod tests {
         assert_eq!([decimal_enclosed_circle_chinese(10), decimal_enclosed_circle_chinese(11)], ["⑩", "11"]);
         assert_eq!([decimal_enclosed_fullstop(1), decimal_enclosed_paren(20), ideograph_enclosed_circle(1)], ["⒈", "⒇", "㊀"]);
         assert_eq!(decimal_full_width(10), "１０");
-        assert_eq!([aiueo_full_width(1), aiueo_full_width(46), aiueo_full_width(47), aiueo(2)], ["ア", "ン", "47", "ｲ"]);
+        assert_eq!([aiueo_full_width(1), aiueo_full_width(46), aiueo_full_width(47), aiueo(48)], ["ア", "ン", "ア", "ｲ"]);
         assert_eq!([iroha_full_width(1), iroha_full_width(47), iroha(3)], ["イ", "ス", "ﾊ"]);
         assert_eq!([ganada(1), chosung(14), ganada(0)], ["가", "ㅎ", "0"]);
+        assert_eq!([ganada(15), chosung(16), ganada(29)], ["가", "ㄴ", "가"]);
         assert_eq!([AIUEO.chars().count(), AIUEO_HALF.chars().count(), IROHA.chars().count(), IROHA_HALF.chars().count()], [46, 46, 47, 47]);
     }
 }
