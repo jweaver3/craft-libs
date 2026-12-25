@@ -3,7 +3,7 @@
 //! properties), its wrapping (`\shpwr`, `\shpwrk`, `\shpfblwtxt`), its `\sp` name/value
 //! properties and a text box's text (`\shptxt`); `\shprslt` holds a copy for readers without
 //! shapes. A shape whose type is known here is read from `\shpinst` and its `\shprslt` skipped;
-//! any other (pictures, lines, shapes in a group) keeps the copy, as before.
+//! any other (pictures, shapes in a group) keeps the copy, as before.
 
 use craft_wordmodel::fill::Fill;
 use craft_wordmodel::para::{Anchor, Float, FloatAlign, ShapeKind, Wrap, WrapText};
@@ -18,6 +18,8 @@ const MAX_PROP: usize = 64;
 /// Twips in a point, and EMUs in a point.
 const TWIPS: f32 = 20.0;
 const EMUS: f32 = 12_700.0;
+
+mod line;
 
 /// A `\shp` group being read.
 #[derive(Default)]
@@ -56,6 +58,7 @@ struct Props {
     line_color: Option<Rgb>,
     line: Option<bool>,
     line_width: Option<i64>,
+    line_look: line::Props,
     posrelh: Option<i64>,
     posrelv: Option<i64>,
     posh: Option<i64>,
@@ -92,7 +95,7 @@ fn kind(shape_type: i64) -> Option<ShapeKind> {
         67 => ShapeKind::ArrowDown,
         68 => ShapeKind::ArrowUp,
         202 => ShapeKind::TextBox,
-        _ => return None,
+        _ => return line::kind(shape_type),
     })
 }
 
@@ -312,6 +315,7 @@ impl Reader {
             "lineColor" => p.line_color = v.and_then(colorref),
             "fLine" => p.line = on,
             "lineWidth" => p.line_width = v,
+            name if p.line_look.set(name, v) => {}
             "posrelh" => p.posrelh = v,
             "posrelv" => p.posrelv = v,
             "posh" => p.posh = v,
@@ -355,8 +359,9 @@ impl Reader {
         look.line = if p.line == Some(false) {
             None
         } else {
-            Some((p.line_color.unwrap_or(Rgb::BLACK), p.line_width.map_or(0.75, |w| points(w, EMUS).max(0.0))))
+            Some((p.line_color.unwrap_or(Rgb::BLACK), p.line_width.map_or(0.75, |w| line::width(points(w, EMUS)))))
         };
+        p.line_look.apply(kind, &mut look);
         if p.inset.iter().any(Option::is_some) {
             let [il, it, ir, ib] = p.inset;
             let get = |v: Option<i64>, d: f32| v.map_or(d, |v| points(v, EMUS).max(0.0));

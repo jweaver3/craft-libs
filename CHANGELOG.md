@@ -4,6 +4,11 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-rtf: lines drawn in RTF files are kept
+
+- Straight lines and connectors of RTF files are read with their place, colour, width, dashes and arrowheads. They were dropped.
+- A shape whose outline is 0 points wide has the thinnest outline, as in Word, and dashed outlines stay dashed.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
