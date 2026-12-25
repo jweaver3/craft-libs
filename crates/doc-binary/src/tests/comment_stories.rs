@@ -3,6 +3,7 @@
 
 use std::io::Read;
 
+use craft_wordmodel::CharProps;
 use craft_wordmodel::Document;
 use craft_wordmodel::para::InlineObject;
 
@@ -114,4 +115,53 @@ fn hostile_comment_tables_open() {
     let d = commented(&[(3, 9, 71), (4000, 0, -1), (13, 0, 72)], &[(71, 2, 9000, 0), (72, 5, 6, 40)], &[7, u32::MAX, 3]);
     assert_eq!(told(&d), [row("c0", "", "e two three"), row("c2", "Ann", "")]);
     assert_eq!(d.comments.values().map(|c| c.parent).collect::<Vec<_>>(), [None, Some(0)]);
+}
+
+/// A document of `text`, with comments on the byte ranges `at`, by `author` and reading `story`.
+fn with_comments(text: &str, at: &[(usize, usize, &str, &str)]) -> Document {
+    let mut d = Document::from_text(text);
+    for (i, &(start, end, author, story)) in at.iter().enumerate() {
+        let id = 10 + i as u32;
+        let blocks = Document::from_text(story).body;
+        let part = d.add_part(craft_wordmodel::PartKind::Comment, blocks);
+        let comment = craft_wordmodel::Comment { author: author.into(), initials: "XY".into(), part, ..Default::default() };
+        d.comments.insert(id, comment);
+        let craft_wordmodel::Block::Para(p) = std::sync::Arc::make_mut(&mut d.body[0]) else { panic!("a paragraph") };
+        // Objects put in before have moved the text on.
+        let place = |p: &craft_wordmodel::Paragraph, n: usize| {
+            p.text.char_indices().filter(|(_, c)| *c != '\u{FFFC}').nth(n).map_or(p.text.len(), |(i, _)| i)
+        };
+        let to = place(p, end);
+        p.insert_object(to, InlineObject::CommentEnd { id }, &CharProps::default()).unwrap();
+        let from = place(p, start);
+        p.insert_object(from, InlineObject::CommentStart { id }, &CharProps::default()).unwrap();
+    }
+    d
+}
+
+#[test]
+fn comments_survive_saving() {
+    let d = with_comments("One two three", &[(0, 13, "Zoë", "All of it"), (4, 7, "Ann", "A word\nAnd more"), (8, 13, "Zoë", "The end")]);
+    let saved = read(&crate::write(&d).expect("writes")).expect("opens");
+    assert_eq!(super::body_texts(&saved)[0].replace('\u{FFFC}', ""), "One two three");
+    let mut told = told(&saved);
+    told.sort();
+    assert_eq!(told, [row("A wordAnd more", "Ann", "two"), row("All of it", "Zoë", "One two three"), row("The end", "Zoë", "three")]);
+    assert!(saved.comments.values().all(|c| c.initials == "XY"));
+}
+
+#[test]
+fn a_comment_whose_marks_are_damaged_saves() {
+    // No comment has the first id, the second has no end, the third ends twice.
+    let mut d = with_comments("One two three", &[(0, 3, "Ann", "gone"), (4, 7, "Ann", "open"), (8, 13, "Ann", "kept")]);
+    d.comments.remove(&10);
+    let craft_wordmodel::Block::Para(p) = std::sync::Arc::make_mut(&mut d.body[0]) else { panic!("a paragraph") };
+    for o in &mut p.objects {
+        if matches!(o, InlineObject::CommentEnd { id: 11 }) {
+            *o = InlineObject::CommentEnd { id: 12 };
+        }
+    }
+    let saved = read(&crate::write(&d).expect("writes")).expect("opens");
+    assert_eq!(super::body_texts(&saved)[0].replace('\u{FFFC}', ""), "One two three");
+    assert_eq!(saved.comments.len(), 1);
 }

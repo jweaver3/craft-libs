@@ -25,6 +25,7 @@ const FIELD_SEP: u16 = 0x14;
 const FIELD_END: u16 = 0x15;
 const NOTE_REF: u16 = 0x02;
 const PICTURE: u16 = 0x01;
+const COMMENT_REF: u16 = 0x05;
 
 /// Deepest field nesting written; deeper fields keep their result text only.
 const MAX_FIELD_DEPTH: usize = 20;
@@ -49,6 +50,26 @@ pub(crate) struct NoteRefAt {
     pub(crate) kind: NoteKind,
     pub(crate) part: u32,
     pub(crate) auto: bool,
+}
+
+/// A comment in the main text: its id, and the CPs where the text it is about starts and where
+/// that text ends with the comment's mark.
+pub(crate) struct CommentAt {
+    pub(crate) id: u32,
+    pub(crate) start: u32,
+    pub(crate) mark: u32,
+}
+
+#[derive(Default)]
+pub(crate) struct MainComments {
+    /// Where each comment begun starts; `None` once it has its mark.
+    pub(crate) open: HashMap<u32, Option<u32>>,
+    /// The comments with a mark, in the order of their marks.
+    pub(crate) marked: Vec<CommentAt>,
+}
+
+fn has_comment(doc: &Document, id: u32) -> bool {
+    doc.comments.get(&id).is_some_and(|c| doc.parts.contains_key(&c.part))
 }
 
 /// What the writer needs to look up while building the text.
@@ -137,6 +158,7 @@ impl Interned {
 pub(crate) struct Dropped {
     pub(crate) shapes: usize,
     pub(crate) comments: usize,
+    pub(crate) comment_details: usize,
     pub(crate) nested_tables: usize,
     pub(crate) floating_pictures: usize,
     pub(crate) pictures: usize,
@@ -158,6 +180,8 @@ pub(crate) struct Text<'d> {
     /// Bookmarks: name, start CP, end CP (absolute), in the order they start.
     pub(crate) bookmarks: Vec<(String, u32, Option<u32>)>,
     pub(crate) notes: Vec<NoteRefAt>,
+    /// The comments of the main text, while it is written: a .doc has them nowhere else.
+    pub(crate) comments: Option<MainComments>,
     /// Section ends in the main text: the CP after each section mark, and its properties.
     pub(crate) sections: Vec<(u32, SectionProps)>,
     pub(crate) pictures: Pictures,
@@ -182,6 +206,7 @@ impl<'d> Text<'d> {
             fields: Vec::new(),
             bookmarks: Vec::new(),
             notes: Vec::new(),
+            comments: Some(MainComments::default()),
             sections: Vec::new(),
             pictures: Pictures::default(),
             dropped: Dropped::default(),
@@ -288,6 +313,36 @@ impl<'d> Text<'d> {
             self.text(r, chpx);
         }
         self.field_char(FIELD_END, end_flags(result.is_some(), locked, dirty, self.open_fields > 0), chpx);
+    }
+
+    fn comment_start(&mut self, id: u32) {
+        let at = self.cp();
+        match &mut self.comments {
+            Some(c) if has_comment(self.look.doc, id) => {
+                c.open.entry(id).or_insert(Some(at));
+            }
+            _ => self.dropped.comments += 1,
+        }
+    }
+
+    /// End a comment's text with the comment's mark. One without a start is about this place.
+    fn comment_end(&mut self, id: u32) {
+        let mark = self.cp();
+        let Some(c) = self.comments.as_mut().filter(|_| has_comment(self.look.doc, id)) else { return };
+        let start = match c.open.insert(id, None) {
+            Some(None) => return,
+            Some(Some(start)) => start,
+            None => mark,
+        };
+        c.marked.push(CommentAt { id, start, mark });
+        self.comment_mark();
+    }
+
+    /// A comment's reference mark, in the text and at the start of its story.
+    pub(crate) fn comment_mark(&mut self) {
+        let style = Some("CommentReference".to_string()).filter(|s| self.look.styles.contains_key(s));
+        let chpx = self.special(&CharProps { style, ..Default::default() });
+        self.emit(COMMENT_REF, chpx);
     }
 
     /// Write `blocks` as a story's paragraphs and tables.
@@ -479,13 +534,10 @@ impl<'d> Text<'d> {
             InlineObject::Ruby { base, .. } => self.text(base, chpx),
             InlineObject::PositionalTab { .. } => self.emit(0x09, chpx),
             InlineObject::Opaque { text, .. } => self.text(text, chpx),
-            InlineObject::CommentStart { .. } => self.dropped.comments += 1,
+            InlineObject::CommentStart { id } => self.comment_start(*id),
+            InlineObject::CommentEnd { id } => self.comment_end(*id),
             InlineObject::Shape { .. } | InlineObject::Group { .. } | InlineObject::Graphic { .. } => self.dropped.shapes += 1,
-            InlineObject::CommentEnd { .. }
-            | InlineObject::ControlStart { .. }
-            | InlineObject::ControlEnd
-            | InlineObject::PermStart { .. }
-            | InlineObject::PermEnd { .. } => {}
+            InlineObject::ControlStart { .. } | InlineObject::ControlEnd | InlineObject::PermStart { .. } | InlineObject::PermEnd { .. } => {}
         }
     }
 

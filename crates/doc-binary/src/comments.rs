@@ -9,12 +9,12 @@ use crate::notes::Mark;
 use crate::{DocbinError, MAX_PARTS, WalkCtx, media};
 
 /// FIB pairs of the tables read here.
-const PLCF_AND_REF: usize = 4;
-const PLCF_AND_TXT: usize = 5;
-const GRP_XST_ATN_OWNERS: usize = 36;
-const STTBF_ATN_BKMK: usize = 37;
-const PLCF_ATN_BKF: usize = 42;
-const PLCF_ATN_BKL: usize = 43;
+pub(crate) const PLCF_AND_REF: usize = 4;
+pub(crate) const PLCF_AND_TXT: usize = 5;
+pub(crate) const GRP_XST_ATN_OWNERS: usize = 36;
+pub(crate) const STTBF_ATN_BKMK: usize = 37;
+pub(crate) const PLCF_ATN_BKF: usize = 42;
+pub(crate) const PLCF_ATN_BKL: usize = 43;
 /// Written since Word 2002.
 const ATRD_EXTRA: usize = 112;
 

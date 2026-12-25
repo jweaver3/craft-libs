@@ -9,9 +9,10 @@
 //! Kept: text, character and paragraph formatting, styles, lists, tables (one level; nested
 //! tables become paragraphs of their cell), sections with headers and footers, footnotes and
 //! endnotes, fields and hyperlinks, bookmarks, inline pictures, tracked insertions and deletions,
-//! and the document properties. Floating pictures are written in line; shapes, charts, text
-//! boxes and comments are left out, each kind logged once per save.
+//! comments, and the document properties. Floating pictures are written in line; shapes, charts and
+//! text boxes are left out, each kind logged once per save.
 
+mod comments;
 mod fkp;
 mod grpprl;
 mod lists;
@@ -67,16 +68,19 @@ pub fn write(doc: &Document) -> Result<Vec<u8>, DocbinError> {
         t.mark(&Paragraph::new(), PARA, &Grpprl::default());
     }
     let ccp_text = t.cp();
+    let main_comments = t.comments.take().unwrap_or_default();
     let mut sections: Vec<(u32, SectionProps)> = std::mem::take(&mut t.sections);
     sections.push((ccp_text, doc.last_section.clone()));
 
-    // Footnotes, then the header document, then endnotes, each a subdocument.
+    // Footnotes, then the header document, comments and endnotes, each a subdocument.
     let (ccp_ftn, ftn_txt) = notes(&mut t, doc, NoteKind::Footnote);
     let hdd_start = t.cp();
     let hdd_stories = headers(&mut t, doc, &sections);
     let ccp_hdd = t.cp() - hdd_start;
+    let atn_start = t.cp();
+    let comments = comments::stories(&mut t, doc, main_comments);
     let (ccp_edn, edn_txt) = notes(&mut t, doc, NoteKind::Endnote);
-    if ccp_ftn + ccp_hdd + ccp_edn > 0 {
+    if ccp_ftn + ccp_hdd + comments.ccp + ccp_edn > 0 {
         // One more paragraph mark after the last subdocument ([MS-DOC] §2.8.35).
         t.mark(&Paragraph::new(), PARA, &Grpprl::default());
     }
@@ -149,6 +153,7 @@ pub fn write(doc: &Document) -> Result<Vec<u8>, DocbinError> {
         tcps.push(ccp);
         tbl.put(txt_pair, &fkp::plc(&tcps, &[]));
     }
+    comments.tables(&mut tbl, ccp_text);
     // Sections.
     let mut sed_cps = vec![0u32];
     sed_cps.extend(sections.iter().map(|(end, _)| *end));
@@ -172,8 +177,10 @@ pub fn write(doc: &Document) -> Result<Vec<u8>, DocbinError> {
     tbl.put(pair::PLCF_BTE_PAPX, &papx.plc_bte(papx_pn));
     // Fields, one PLC per subdocument with CPs relative to it.
     let ftn_start = ccp_text;
-    let edn_start = hdd_start + ccp_hdd;
-    for (i, a, len) in [(16usize, 0, ccp_text), (18, ftn_start, ccp_ftn), (17, hdd_start, ccp_hdd), (48, edn_start, ccp_edn)] {
+    let edn_start = atn_start + comments.ccp;
+    for (i, a, len) in
+        [(16usize, 0, ccp_text), (18, ftn_start, ccp_ftn), (17, hdd_start, ccp_hdd), (19, atn_start, comments.ccp), (48, edn_start, ccp_edn)]
+    {
         let f: Vec<&story::FieldChar> = t.fields.iter().filter(|f| f.cp >= a && f.cp < a + len).collect();
         if f.is_empty() {
             continue;
@@ -239,7 +246,7 @@ pub fn write(doc: &Document) -> Result<Vec<u8>, DocbinError> {
 
     // ---- FIB.
     let has_pic = !t.pictures.data.is_empty();
-    let fib = fib(cb_mac, [ccp_text, ccp_ftn, ccp_hdd, ccp_edn], &tbl.pairs, has_pic);
+    let fib = fib(cb_mac, [ccp_text, ccp_ftn, ccp_hdd, comments.ccp, ccp_edn], &tbl.pairs, has_pic);
     if let Some(head) = word.get_mut(..FIB_LEN) {
         head.copy_from_slice(&fib);
     }
@@ -327,7 +334,8 @@ fn headers(t: &mut Text<'_>, doc: &Document, sections: &[(u32, SectionProps)]) -
 fn log_dropped(d: &story::Dropped) {
     for (n, what) in [
         (d.shapes, "shapes, charts and text boxes are left out"),
-        (d.comments, "comments are left out"),
+        (d.comments, "comments outside the main text are left out"),
+        (d.comment_details, "comments lose their date and which comment they answer"),
         (d.nested_tables, "tables inside table cells become paragraphs of their cell"),
         (d.floating_pictures, "floating pictures are placed in line with the text"),
         (d.pictures, "pictures in formats a .doc can't hold are left out"),
@@ -345,8 +353,9 @@ fn pad_to(v: &mut Vec<u8>, align: usize) {
     }
 }
 
-/// The FIB for nFib 0x00C1 ([MS-DOC] §2.5): `ccp` is text, footnotes, headers, endnotes.
-fn fib(cb_mac: u32, ccp: [u32; 4], pairs: &HashMap<usize, (u32, u32)>, has_pic: bool) -> Vec<u8> {
+/// The FIB for nFib 0x00C1 ([MS-DOC] §2.5): `ccp` is text, footnotes, headers, comments,
+/// endnotes.
+fn fib(cb_mac: u32, ccp: [u32; 5], pairs: &HashMap<usize, (u32, u32)>, has_pic: bool) -> Vec<u8> {
     let mut v = vec![0u8; FIB_LEN];
     let put16 = |v: &mut Vec<u8>, at: usize, x: u16| {
         if let Some(b) = v.get_mut(at..at + 2) {
@@ -371,7 +380,8 @@ fn fib(cb_mac: u32, ccp: [u32; 4], pairs: &HashMap<usize, (u32, u32)>, has_pic: 
     put32(&mut v, 0x40 + 3 * 4, ccp[0]);
     put32(&mut v, 0x40 + 4 * 4, ccp[1]);
     put32(&mut v, 0x40 + 5 * 4, ccp[2]);
-    put32(&mut v, 0x40 + 8 * 4, ccp[3]);
+    put32(&mut v, 0x40 + 7 * 4, ccp[3]);
+    put32(&mut v, 0x40 + 8 * 4, ccp[4]);
     put16(&mut v, 0x98, 0x005D); // cbRgFcLcb
     for (&i, &(fc, lcb)) in pairs {
         if i < 0x5D {
