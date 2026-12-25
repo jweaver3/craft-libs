@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-rtf: the lists of WordPad and Word 95 files keep their bullets and numbers
+
+- An RTF file can state its lists with a list table (Word 97 and later) or, as Word 6.0 and 95 did and WordPad and other programs still do, with a `{\*\pn …}` group in the paragraph. The reader skipped that group, so these lists came in as plain paragraphs. It now reads the group's kind of list, level, number format, start number, text around the number and bullet.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

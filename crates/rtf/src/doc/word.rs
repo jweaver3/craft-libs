@@ -392,6 +392,8 @@ impl Reader {
             "info" => Some(Dest::InfoRoot),
             "listtable" => Some(Dest::ListTable),
             "leveltext" if self.st.dest == Dest::ListTable => Some(Dest::LevelText),
+            "pn" if self.st.dest == Dest::Body => Some(Dest::Pn),
+            "pntxtb" | "pntxta" if self.st.dest == Dest::Pn => Some(Dest::PnText { after: w == "pntxta" }),
             "revtbl" => Some(Dest::RevTbl),
             "oldcprops" => Some(Dest::OldProps(false)),
             "oldpprops" => Some(Dest::OldProps(true)),
@@ -540,6 +542,11 @@ impl Reader {
                 }
                 true
             }
+            Dest::Pn => {
+                self.old_list_word(word, value);
+                true
+            }
+            Dest::PnText { .. } => !matches!(word, "u" | "uc"),
             Dest::RevTbl if !matches!(word, "u" | "uc") => true,
             // A level text's characters: `\u` goes on to be read as one, other words are ignored.
             Dest::LevelText if !matches!(word, "u" | "uc") => true,

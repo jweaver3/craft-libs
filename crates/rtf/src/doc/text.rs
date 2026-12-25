@@ -327,6 +327,8 @@ impl Reader {
                     }
                 }
             }
+            Dest::Pn => {}
+            Dest::PnText { after } => self.old_list_text(after, s),
             Dest::LevelText => {
                 if let Some(level) = self.list_cur.last_mut() {
                     for c in s.chars() {
