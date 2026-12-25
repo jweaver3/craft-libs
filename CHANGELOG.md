@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-mcp-server: a whole number sent as `2.0` is taken for an integer
+
+- A tool call whose integer argument arrives as `2.0` runs, and the tool gets `2`. It was refused with "must be of type integer". This covers integers in lists and nested objects too. `2.5` is still refused.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

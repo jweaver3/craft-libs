@@ -147,6 +147,40 @@ fn arguments_break_the_schema_before_the_tool_runs() {
     assert!(check_arguments(&defs, "echo", &json!({"text": "a"})).is_ok());
 }
 
+/// A client that keeps every number as a double sends 2 as `2.0`, which JSON Schema takes for an
+/// integer. The tool gets an integer it can read, wherever its schema has one.
+#[test]
+fn a_whole_number_sent_as_a_double_reaches_the_tool_as_an_integer() {
+    struct Pages(Vec<Value>);
+    impl Tools for Pages {
+        fn instructions(&self) -> String {
+            String::new()
+        }
+        fn list(&mut self) -> Vec<Value> {
+            let integer = json!({"type": "integer"});
+            let props = json!({
+                "page": integer,
+                "zoom": {"type": "number"},
+                "until": {"anyOf": [{"type": "string"}, integer]},
+                "pages": {"type": "array", "items": integer},
+                "at": {"type": "object", "properties": {"row": integer}},
+            });
+            vec![tool("show", "Show", "Show a page.", object(props, &["page"]), Effect::ReadOnly)]
+        }
+        fn call(&mut self, _name: &str, args: &Value) -> Value {
+            self.0.push(args.clone());
+            text_result("", false)
+        }
+    }
+    let call = |args: Value| json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "show", "arguments": args}});
+    let (mut s, replies) = serve_with(
+        Pages(Vec::new()),
+        &[call(json!({"page": 2.0, "zoom": 1.5, "until": -3.0, "pages": [1.0, 4], "at": {"row": 7.0}})), call(json!({"page": 2.5}))],
+    );
+    assert!(replies[0].get("result").is_some() && replies[1]["error"]["code"] == -32602, "{replies:?}");
+    assert_eq!(s.tools().0, vec![json!({"page": 2, "zoom": 1.5, "until": -3, "pages": [1, 4], "at": {"row": 7}})]);
+}
+
 /// Hostile framing: oversized lines, bad UTF-8 and bad JSON are answered and the server goes on.
 #[test]
 fn hostile_lines_are_answered_and_serving_goes_on() {
