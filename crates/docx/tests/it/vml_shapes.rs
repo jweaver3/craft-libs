@@ -241,6 +241,31 @@ fn a_group_of_several_text_boxes_keeps_every_one() {
     }
 }
 
+/// WordArt letters fill their shape. In a group its height is in the group's units, so the
+/// letters are as large as those of the same shape on its own only when the units are scaled.
+#[test]
+fn wordart_in_a_vml_group_is_as_large_as_on_its_own() {
+    let art = |size: &str| {
+        format!(
+            r##"<v:shape type="#_x0000_t144" o:spt="144" style="{size}" fillcolor="black"><v:textpath style="font-family:Georgia" string="Lake"/></v:shape>"##
+        )
+    };
+    let font_size = |inner: &str| {
+        let d = read_body(&pict(inner));
+        assert_eq!(d.parts.len(), 1, "{inner}");
+        let part = d.parts.values().next().unwrap();
+        let p = part.blocks[0].as_para().unwrap();
+        assert_eq!(p.text, "Lake");
+        p.props_of_char(0).size.unwrap()
+    };
+    let alone = font_size(&art("width:200pt;height:40pt"));
+    let group =
+        |unit: u32, inner: &str| format!(r#"<v:group style="width:400pt;height:100pt" coordsize="{},{}">{inner}</v:group>"#, 400 * unit, 100 * unit);
+    assert_eq!(font_size(&group(20, &art("width:4000;height:800"))), alone);
+    let nested = format!(r#"<v:group style="width:4000;height:1600" coordsize="100,40">{}</v:group>"#, art("width:100;height:20"));
+    assert_eq!(font_size(&group(20, &nested)), alone, "in a group in the group");
+}
+
 #[test]
 fn a_group_member_finds_its_shapetype_beside_the_group() {
     // Word writes each `v:shapetype` once, at its first use, as a child of the `w:pict` -- so a
