@@ -1910,6 +1910,19 @@ fn fields_and_hyperlinks() {
     assert_eq!(result, "3");
 }
 
+/// Word stores a phonetic guide in a `.doc` as an EQ field without a result.
+#[test]
+fn a_phonetic_guide_field_keeps_its_base_text_and_reading() {
+    use craft_wordmodel::para::{InlineObject, RubyAlign};
+    let text = "A\u{13} EQ \\* jc3 \\* \"Font:MS Mincho\" \\* hps12 \\o\\al(\\s\\up 11(かんじ),漢字)\u{14}\u{15}.\r";
+    let doc = read(&struct_doc(&structured_spec(text, text.chars().count() as u32))).expect("opens");
+    let p = doc.body.first().and_then(|b| b.as_para()).expect("para");
+    assert_eq!(p.text, "A\u{FFFC}.");
+    let Some(InlineObject::Ruby { base, ruby, align, size, raise, .. }) = p.objects.first() else { panic!("no guide: {:?}", p.objects) };
+    assert_eq!((base.as_str(), ruby.as_str(), *align), ("漢字", "かんじ", RubyAlign::Left));
+    assert_eq!((*size, *raise), (6.0, 11.0));
+}
+
 #[test]
 fn hyperlink_target_sublocation_and_quotes() {
     assert_eq!(super::hyperlink_target(r#"HYPERLINK "http://example.com" \l "heading""#), Some("http://example.com#heading".into()));

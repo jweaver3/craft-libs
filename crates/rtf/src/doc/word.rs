@@ -557,6 +557,8 @@ impl Reader {
                 !matches!(word, "u" | "uc")
             }
             Dest::Info(_) if !metadata_text_word(word) => true,
+            // A phonetic guide's base text stands in the instruction, with its formatting.
+            Dest::FldInst if is_char_format_word(word) => false,
             Dest::FldInst | Dest::Bookmark if !matches!(word, "u" | "uc") => true,
             Dest::Info(_) | Dest::FldInst | Dest::Bookmark => false,
             Dest::OldProps(false) if matches!(word, "crauth" | "crdate") => {

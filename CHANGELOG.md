@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-rtf, craft-doc-binary, craft-wordmodel: text with a phonetic guide is read
+- Text under a phonetic guide (furigana, pinyin) was missing from an opened `.rtf` file and hidden in a `.doc`, where the guide is an `EQ` field without a result. Both readers now make it a ruby object with its base text, reading and, from a `.doc`, alignment, size and height.
+- New: `craft_wordmodel::eq::parse_phonetic_guide`. An `EQ \o` argument keeps a bracket that no switch opened.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
