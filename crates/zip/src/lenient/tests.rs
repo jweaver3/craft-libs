@@ -39,6 +39,17 @@ pub(crate) fn build(files: &[(&str, &[u8])]) -> Vec<u8> {
     out
 }
 
+#[test]
+fn an_empty_entry_marked_deflated_without_data_is_empty() {
+    let mut file = build(&[("entry", b"")]);
+    let central = 30 + "entry".len();
+    (file[8], file[central + 10]) = (8, 8);
+    let mut entry = parse(&file, 1).unwrap().entries.remove(0);
+    assert_eq!(read_entry(&file, &entry, 10).unwrap(), b"");
+    entry.uncompressed_size = 4;
+    assert!(matches!(read_entry(&file, &entry, 10), Err(ZipError::Corrupt(_))));
+}
+
 #[cfg(feature = "lenient-bzip2")]
 fn build_codec_entry(method: u16, compressed: &[u8], plain: &[u8]) -> Vec<u8> {
     let mut file = build(&[("entry", compressed)]);

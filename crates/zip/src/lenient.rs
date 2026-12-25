@@ -465,6 +465,8 @@ pub fn read_entry_unverified(data: &[u8], e: &ZipEntry, max_bytes: u64) -> Resul
     let out = match e.method {
         0 if raw.len() as u64 > max_bytes => return Err(ZipError::TooLarge(max_bytes)),
         0 => raw.to_vec(),
+        // An empty file or folder that some writers mark as deflated but store no data for.
+        8 if raw.is_empty() && e.uncompressed_size == 0 => Vec::new(),
         8 => miniz_oxide::inflate::decompress_to_vec_with_limit(raw, cap).map_err(|err| match err.status {
             miniz_oxide::inflate::TINFLStatus::HasMoreOutput => ZipError::TooLarge(max_bytes),
             _ => ZipError::Corrupt(format!("deflate stream for {} is damaged", e.name)),

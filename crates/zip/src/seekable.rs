@@ -307,7 +307,8 @@ impl<R: Read + Seek> SeekableArchive<R> {
         if declared > self.budget.remaining() {
             return Err(Error::BudgetSpent { name: name.to_string(), limit: self.budget.limit() });
         }
-        Ok(Some(EntryReader { file, budget: &mut self.budget, declared, limit: declared, read: 0, finished: false }))
+        let finished = crate::entry::has_no_data(&file);
+        Ok(Some(EntryReader { file, budget: &mut self.budget, declared, limit: declared, read: 0, finished }))
     }
 
     /// Read all bytes of entry `name` into memory, or `None` when there is no such entry.

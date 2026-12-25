@@ -4,6 +4,9 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-zip: an empty entry marked as deflated opens
+- A `.docx`, `.xlsx` or other ZIP file with empty files or folders that its writer marked as deflated but stored no data for was refused whole. They now read as empty.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

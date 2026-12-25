@@ -319,6 +319,9 @@ impl<'a> Archive<'a> {
         let entry = |msg: String| Error::Entry { name: name.to_string(), msg };
         let f = self.zip.by_index(index).map_err(|e| entry(e.to_string()))?;
         let declared = f.size();
+        if crate::entry::has_no_data(&f) {
+            return Ok(Vec::new());
+        }
         match read_entry(f, declared, max, &mut self.budget) {
             Ok(data) => Ok(data),
             Err(ReadError::DeclaredTooLarge { limit, .. }) | Err(ReadError::Overrun { limit }) => {
