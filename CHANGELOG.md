@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-print: a printer class is one destination
+
+- `cups::destinations_at` lists a CUPS class once, as a class. CUPS names its classes in the list of printers too, so each class came up twice, once as if it were a single printer.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
