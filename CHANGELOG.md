@@ -4,6 +4,11 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-evm: a contract's functions are the ones its dispatcher reaches
+
+- `analyze` follows the dispatcher from where it reads the selector. A number that a function compares something with is no longer listed as one more function, and the fallback is looked for after the last check instead of inside a function.
+- The function the Solidity optimizer checks last, with a subtraction, is listed. So are the functions of Vyper contracts that check with an exclusive or.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
