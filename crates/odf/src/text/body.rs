@@ -1212,6 +1212,7 @@ impl Body<'_> {
         }
         if let Some(lv) = self.lists.len().checked_sub(1)
             && self.lists.last().is_some_and(|l| l.1)
+            && !(heading.is_some() && self.on_outline_list())
         {
             let style = self.lists.iter().rev().find_map(|l| l.0.clone());
             let level = style.and_then(|s| self.styles.lists.get(&s)).and_then(|v| v.get(lv.min(9)).copied()).unwrap_or_default();
@@ -1268,6 +1269,20 @@ impl Body<'_> {
             None => &self.active_ins,
         };
         open.last().map(|(_, m)| m.clone())
+    }
+
+    /// The first paragraph of an item of a list in the outline style, which is no list style:
+    /// LibreOffice can write numbered headings so. All of them are the one heading numbering, which
+    /// numbers a heading without its list (see `import::number_headings`).
+    fn on_outline_list(&mut self) -> bool {
+        let style = self.lists.iter().rev().find_map(|l| l.0.as_deref());
+        let on = style.is_some_and(|s| s == "Outline" && !self.styles.lists.contains_key(s))
+            && self.styles.outline.is_some()
+            && self.item_used.last() == Some(&false);
+        if on && let Some(used) = self.item_used.last_mut() {
+            *used = true;
+        }
+        on
     }
 
     /// Add a finished paragraph to the current container.
