@@ -61,6 +61,62 @@ fn a_text_box_is_read_with_its_text_fill_and_wrapping() {
     assert!(!d.plain_text(craft_wordmodel::StoryRef::Body).contains("Boxed"), "{}", d.plain_text(craft_wordmodel::StoryRef::Body));
 }
 
+/// A drawing object as Word 6 and 95 write them, on its own.
+#[test]
+fn a_word_95_drawing_is_read() {
+    let d = import(
+        br"{\rtf1\ansi Before
+{\*\do\dobxpage\dobypara\dodhgt7\dptxbx\dptxbxmar40{\dptxbxtext\pard\plain Boxed note\par}\dpx200\dpy100\dpxsize5000\dpysize1400\dplinehollow}
+{\*\do\dobxcolumn\dobypage\dodhgt8\dprect\dproundr\dpx0\dpy0\dpxsize400\dpysize200\dpfillfgcr255\dpfillbgcr79\dpfillbgcg129\dpfillbgcb189\dpfillpat1\dplinecor242\dplinew60}
+{\*\do\dobxpage\dobypage\dpellipse\dpx0\dpy0\dpxsize400\dpysize200\dpfillbgcr79\dpfillpat0}
+{\*\do\dobxpage\dobypage\dodhgt9\dpline\dpptx0\dppty90\dpptx400\dppty0\dpx0\dpy0\dpxsize400\dpysize90}
+After\par}",
+    )
+    .unwrap();
+    let s = shapes(&d);
+    let kinds: Vec<_> = s.iter().map(|s| s.0).collect();
+    assert_eq!(kinds, [ShapeKind::TextBox, ShapeKind::RoundedRectangle, ShapeKind::Ellipse, ShapeKind::Line]);
+    let (_, w, h, fill, line, float, text) = &s[0];
+    assert_eq!((*w, *h, float.x, float.y), (250.0, 70.0, 10.0, 5.0));
+    assert_eq!((float.h_rel, float.v_rel), (Anchor::Page, Anchor::Paragraph));
+    assert_eq!((fill, line), (&None, &None));
+    assert_eq!(text, "Boxed note");
+    // A solid pattern shows the background colour.
+    assert_eq!((&s[1].3, s[1].4), (&Some(Fill::solid(Rgb(79, 129, 189))), Some(Rgb(242, 0, 0))));
+    assert!(s[1].5.z > float.z);
+    // Without a pattern there is no fill; without a place in the stack it is behind the text.
+    assert_eq!((&s[2].3, s[2].5.wrap), (&None, Wrap::BehindText));
+    assert_eq!((float.wrap, s[3].5.wrap), (Wrap::InFrontOfText, Wrap::InFrontOfText));
+    assert!(s[3].5.flip_v, "the line rises");
+    // Its text is in the box, once: not also in the body.
+    let body: String = d.body.iter().filter_map(|b| b.as_para()).map(|p| p.plain_text()).collect();
+    assert!(body.contains("Before") && body.contains("After") && !body.contains("Boxed"), "{body}");
+}
+
+/// The copy of a shape for older readers isn't a second shape, nor is a picture after a drawing
+/// object its copy.
+#[test]
+fn a_drawing_object_is_read_once() {
+    assert_eq!(shapes(&import(TEXT_BOX.as_bytes()).unwrap()).len(), 1);
+    let picture = r"{\pict\pngblip\picwgoal200\pichgoal200 89504E470D0A1A0A0000000D4948445200000001000000010802000000907753DE0000000C49444154789C63F8CFC0000003010100C9FE92EF0000000049454E44AE426082}";
+    let d = import(format!(r"{{\rtf1 {{\*\do\dprect\dpxsize400\dpysize200}}{picture}\par}}").as_bytes()).unwrap();
+    assert_eq!((shapes(&d).len(), images(&d)), (1, 1));
+}
+
+/// Groups of drawings aren't read, and broken ones do no harm.
+#[test]
+fn drawings_not_read_leave_the_text_alone() {
+    for drawing in [
+        r"{\*\do\dpgroup\dpcount2\dprect\dpx0\dpendgroup}",
+        r"{\*\do\dodhgt-2147483648\dpx2147483647\dpxsize-2147483648{\dptxbxtext a{\dptxbxtext b}{\*\do\dprect}}{\dptxbxtext c}}",
+        r"{\*\do}",
+    ] {
+        let d = import(format!(r"{{\rtf1 One {drawing}two\par}}").as_bytes()).unwrap();
+        assert!(shapes(&d).is_empty());
+        assert_eq!(d.body[0].as_para().unwrap().plain_text(), "One two");
+    }
+}
+
 #[test]
 fn text_box_column_controls_do_not_change_the_body_section() {
     let rtf = TEXT_BOX

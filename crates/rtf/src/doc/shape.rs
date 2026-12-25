@@ -8,6 +8,7 @@
 use craft_wordmodel::fill::Fill;
 use craft_wordmodel::para::{Anchor, Float, FloatAlign, ShapeKind, Wrap, WrapText};
 
+use super::drawing::Drawing;
 use super::reader::Reader;
 use super::state::{Dest, MAX_NOTE_BLOCKS, Output};
 use super::{FBlock, Inline, Rgb, model};
@@ -16,7 +17,7 @@ use super::{FBlock, Inline, Rgb, model};
 const MAX_PROP: usize = 64;
 
 /// Twips in a point, and EMUs in a point.
-const TWIPS: f32 = 20.0;
+pub(super) const TWIPS: f32 = 20.0;
 const EMUS: f32 = 12_700.0;
 
 /// A `\shp` group being read.
@@ -44,6 +45,8 @@ pub(super) struct ShapeSt {
     sn: String,
     sv: String,
     props: Props,
+    /// The group is a `\do`, not a `\shp`: it is described by words of its own.
+    drawing: Option<Drawing>,
 }
 
 /// The `\sp` properties read.
@@ -109,7 +112,7 @@ fn align(v: Option<i64>) -> Option<FloatAlign> {
 }
 
 /// A length in points from `v` in `per` units to the point, held to a page's reach.
-fn points(v: i64, per: f32) -> f32 {
+pub(super) fn points(v: i64, per: f32) -> f32 {
     (v.clamp(-31_680 * 12_700, 31_680 * 12_700) as f32 / per).clamp(-1584.0, 1584.0)
 }
 
@@ -128,12 +131,12 @@ impl Reader {
                 }
                 true
             }
-            Dest::Body => self.shape_body_word(w),
+            Dest::Body => self.shape_body_word(w, p),
             _ => false,
         }
     }
 
-    fn shape_body_word(&mut self, w: &str) -> bool {
+    fn shape_body_word(&mut self, w: &str, p: Option<i32>) -> bool {
         let depth = self.depth();
         match w {
             // A group's shapes are placed in the group's own coordinates: its copy is read.
@@ -143,6 +146,12 @@ impl Reader {
             }
             "shp" if self.boxes_on && self.shape.is_none() && self.sub.is_none() && !self.st.in_shpgrp && self.overflow == 0 => {
                 self.shape = Some(Box::new(ShapeSt { shp_depth: depth, ..Default::default() }));
+                true
+            }
+            "do" if self.boxes_on && self.shape.is_none() && self.sub.is_none() && !self.st.in_shpgrp && self.overflow == 0 => {
+                self.shape =
+                    Some(Box::new(ShapeSt { shp_depth: depth, inst_depth: Some(depth), drawing: Some(Drawing::default()), ..Default::default() }));
+                self.st.dest = Dest::ShpInst;
                 true
             }
             "shpinst" => match self.shape.as_deref_mut() {
@@ -157,17 +166,32 @@ impl Reader {
                 self.st.dest = Dest::Skip;
                 true
             }
+            // Some programs give the box's place inside its text.
+            _ if w.starts_with("dp") => match self.shape.as_deref_mut().and_then(|s| s.drawing.as_mut()) {
+                Some(d) => {
+                    d.word(w, p);
+                    true
+                }
+                None => false,
+            },
             _ => false,
         }
     }
 
     fn shape_inst_word(&mut self, w: &str, p: Option<i32>, first_in_group: bool) {
-        let depth = self.depth();
         let pv = p.unwrap_or(0);
         let Some(s) = self.shape.as_deref_mut() else {
             self.st.dest = Dest::Skip;
             return;
         };
+        if let Some(d) = s.drawing.as_mut() {
+            match w {
+                "dptxbxtext" => self.start_shape_text(),
+                _ if first_in_group => self.st.dest = Dest::Skip,
+                _ => d.word(w, p),
+            }
+            return;
+        }
         match w {
             "shpleft" => s.rect[0] = i64::from(pv),
             "shptop" => s.rect[1] = i64::from(pv),
@@ -193,18 +217,28 @@ impl Reader {
                 s.sv.clear();
                 self.st.dest = Dest::ShpSv;
             }
-            "shptxt" if s.saved.is_none() && s.txt_depth.is_none() => {
-                s.txt_depth = Some(depth);
-                let saved = self.swap_output(Output::default());
-                if let Some(s) = self.shape.as_deref_mut() {
-                    s.saved = Some(Box::new(saved));
-                }
-                self.st.dest = Dest::Body;
-                self.st.intbl = false;
-            }
+            "shptxt" => self.start_shape_text(),
             _ if first_in_group => self.st.dest = Dest::Skip,
             _ => {}
         }
+    }
+
+    /// The group of a shape's text opened: it is read into an output of its own, once per shape.
+    fn start_shape_text(&mut self) {
+        let depth = self.depth();
+        match self.shape.as_deref_mut() {
+            Some(s) if s.saved.is_none() && s.txt_depth.is_none() => s.txt_depth = Some(depth),
+            _ => {
+                self.st.dest = Dest::Skip;
+                return;
+            }
+        }
+        let saved = self.swap_output(Output::default());
+        if let Some(s) = self.shape.as_deref_mut() {
+            s.saved = Some(Box::new(saved));
+        }
+        self.st.dest = Dest::Body;
+        self.st.intbl = false;
     }
 
     /// `\defshp` in a picture's `\picprop` (which is otherwise skipped): the picture is the one
@@ -272,7 +306,7 @@ impl Reader {
         if self.shape.as_deref().is_some_and(|s| self.depth() < s.shp_depth) {
             self.end_shape_text();
             // Only a shape read has its picture skipped: one that wasn't keeps the next picture.
-            let read = self.shape.take().is_some_and(|s| s.read);
+            let read = self.shape.take().is_some_and(|s| s.read && s.drawing.is_none());
             self.shape_read_at = read.then_some(self.depth());
         }
     }
@@ -296,6 +330,21 @@ impl Reader {
         if let Some(s) = self.shape.as_deref_mut() {
             s.blocks = inner.body;
         }
+    }
+
+    /// Whether the group at the current depth is the `\do` being read.
+    pub(super) fn closes_drawing(&self) -> bool {
+        self.closes_shape_inst() && self.shape.as_deref().is_some_and(|s| s.drawing.is_some())
+    }
+
+    /// The `\do` group closed: its drawing goes in the paragraph.
+    pub(super) fn finish_drawing(&mut self) {
+        self.end_shape_text();
+        let Some(s) = self.shape.as_deref_mut() else { return };
+        let Some((kind, w, h, float, look)) = s.drawing.as_ref().and_then(Drawing::placed) else { return };
+        let blocks = std::mem::take(&mut s.blocks);
+        self.para.inlines.push(Inline::Shape { kind, w, h, float: Some(Box::new(float)), blocks, look, path: None, link: None });
+        self.para_has = true;
     }
 
     /// A `\sv` group closed: the property it gives.
