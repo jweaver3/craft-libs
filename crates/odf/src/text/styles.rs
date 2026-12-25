@@ -336,6 +336,9 @@ struct StyleInfo {
     para_shading: Option<Option<Rgb>>,
     /// `style:graphic-properties` of a graphic style: a frame's placement.
     graphic: Option<super::frames::Graphic>,
+    /// `style:writing-mode` of a graphic style's `style:paragraph-properties`: LibreOffice's
+    /// drawing shapes have their text direction there.
+    shape_vert: Option<craft_wordmodel::props::TextVert>,
     /// `style:tab-stops`: the style's whole set (it replaces the parent's, §17.7).
     tabs: Option<Vec<TabStop>>,
 }
@@ -668,7 +671,10 @@ fn table_background_of(a: &Attrs) -> Option<Option<Rgb>> {
 
 fn style_child(name: &str, q: &str, a: &Attrs, s: &mut StyleInfo) -> bool {
     match name {
-        "paragraph-properties" => paragraph_properties(a, s),
+        "paragraph-properties" => {
+            paragraph_properties(a, s);
+            s.shape_vert = super::frames::Graphic::read(a).vert().or(s.shape_vert);
+        }
         "tab-stops" => s.tabs = Some(Vec::new()),
         // One line drops nothing.
         "drop-cap" => {
@@ -767,7 +773,8 @@ fn style_child(name: &str, q: &str, a: &Attrs, s: &mut StyleInfo) -> bool {
 pub(super) fn writing_direction(m: &str) -> craft_wordmodel::props::TextDirection {
     use craft_wordmodel::props::TextDirection;
     match m.trim() {
-        "tb-rl" | "tb" => TextDirection::Down,
+        // LibreOffice's own `tb-rl90` turns East Asian letters too.
+        "tb-rl" | "tb" | "tb-rl90" => TextDirection::Down,
         "tb-lr" => TextDirection::DownLeftToRight,
         "bt-lr" => TextDirection::Up,
         _ => TextDirection::Horizontal,
@@ -1644,6 +1651,14 @@ impl Styles {
     /// over its chain and then the default graphic style.
     pub(super) fn shape_graphic(&self, name: Option<&str>) -> super::frames::Graphic {
         name.map(|n| self.graphic(n)).unwrap_or_default().or(&self.default_graphic)
+    }
+
+    /// Which way the text of a drawing shape of style `name` runs, whose graphic properties are
+    /// `g`: as they say, or else as the style's paragraph properties do.
+    pub(super) fn shape_vert(&self, name: Option<&str>, g: &super::frames::Graphic) -> craft_wordmodel::props::TextVert {
+        use craft_wordmodel::props::TextVert;
+        let by_paragraph = || self.chain(name?).iter().find_map(|(_, s)| s.shape_vert);
+        g.vert().filter(|v| *v != TextVert::Horz).or_else(by_paragraph).unwrap_or_default()
     }
 
     /// The Word date-time picture of date or time style `name`.
