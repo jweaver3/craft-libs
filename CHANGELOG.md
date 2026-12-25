@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-rtf: a table cell shaded by a percentage or pattern colour is filled
+
+- Table cells of RTF files shaded with a percentage (`\clshdng`) or a pattern colour (`\clcfpat`) show that shade. They were white, or had only their background colour.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
