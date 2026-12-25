@@ -29,6 +29,9 @@ const S_DXA_RIGHT: u16 = 0xB022;
 const S_DYA_TOP: u16 = 0x9023;
 const S_DYA_BOTTOM: u16 = 0x9024;
 const S_DXA_GUTTER: u16 = 0xB025;
+const S_CLM: u16 = 0x5032; // sprmSClm: the kind of document grid
+const S_DYA_LINE_PITCH: u16 = 0x9031;
+const S_DXT_CHAR_SPACE: u16 = 0x7030;
 
 /// One section: covers paragraphs up to (excluding) `end_cp`, with its properties.
 pub(crate) struct Section {
@@ -213,6 +216,36 @@ fn apply_section(s: &mut SectionProps, prl: &Prl) {
             if let Some(v) = s16(prl) {
                 s.gutter = tw(v as i32);
             }
+        }
+        S_CLM | S_DYA_LINE_PITCH | S_DXT_CHAR_SPACE => apply_doc_grid(s, prl),
+        _ => {}
+    }
+}
+
+/// Apply one of the sprms of a section's document grid.
+fn apply_doc_grid(s: &mut SectionProps, prl: &Prl) {
+    use craft_wordmodel::section::{DocGridType, MAX_CHAR_SPACE};
+    let grid = s.doc_grid.get_or_insert_default();
+    match (prl.op, prl.operand) {
+        // SClmOperand ([MS-DOC] §2.9.237).
+        (S_CLM, [kind, ..]) => {
+            grid.kind = match kind {
+                1 => DocGridType::LinesAndChars,
+                2 => DocGridType::Lines,
+                3 => DocGridType::SnapToChars,
+                _ => DocGridType::Default,
+            };
+        }
+        // Twips.
+        (S_DYA_LINE_PITCH, &[b0, b1, ..]) => {
+            let pitch = i16::from_le_bytes([b0, b1]);
+            if pitch > 0 {
+                grid.line_pitch = f32::from(pitch) / 20.0;
+            }
+        }
+        // 4096ths of a point.
+        (S_DXT_CHAR_SPACE, &[b0, b1, b2, b3, ..]) => {
+            grid.char_space = i32::from_le_bytes([b0, b1, b2, b3]).clamp(-MAX_CHAR_SPACE, MAX_CHAR_SPACE);
         }
         _ => {}
     }

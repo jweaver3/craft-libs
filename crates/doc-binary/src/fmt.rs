@@ -42,6 +42,10 @@ const P_DXA_RIGHT: u16 = 0x845D;
 const P_DXA_RIGHT80: u16 = 0x840E;
 const P_DXA_FIRST: u16 = 0x8460; // sprmPDxaLeft1
 const P_DXA_FIRST80: u16 = 0x8411; // sprmPDxaLeft1_80
+// Whether a paragraph or run keeps to the section's document grid (sprmPFUsePgsuSettings,
+// sprmCFUsePgsuSettings).
+const P_USE_GRID: u16 = 0x2447;
+const C_USE_GRID: u16 = 0x0868;
 // Indents in hundredths of a character (sprmPDxcRight, sprmPDxcLeft, sprmPDxcLeft1).
 const P_DXC_RIGHT: u16 = 0x4455;
 const P_DXC_LEFT: u16 = 0x4456;
@@ -222,6 +226,7 @@ pub(crate) fn apply_char(p: &mut CharProps, prl: &Prl, base: &CharProps, fonts: 
         C_SMALL_CAPS => set(&mut p.small_caps, sprm::toggle(prl), base.small_caps.unwrap_or(false)),
         C_CAPS => set(&mut p.caps, sprm::toggle(prl), base.caps.unwrap_or(false)),
         C_HIDDEN => set(&mut p.hidden, sprm::toggle(prl), base.hidden.unwrap_or(false)),
+        C_USE_GRID => set(&mut p.snap_to_grid, sprm::toggle(prl), base.snap_to_grid.unwrap_or(true)),
         C_KUL => {
             p.underline = match prl.operand.first().copied().unwrap_or(0) {
                 0x00 => Some(Underline::None),
@@ -487,6 +492,7 @@ pub(crate) fn apply_para(p: &mut ParaProps, prl: &Prl) {
                 });
             }
         }
+        P_USE_GRID => p.snap_to_grid = prl.operand.first().map(|&on| on != 0),
         P_KEEP => {
             if matches!(sprm::toggle(prl), Toggle::On) {
                 p.keep_lines = Some(true);
