@@ -620,6 +620,12 @@ pub(super) fn transform_attr(x: f32, y: f32, w: f32, h: f32, rot: f32) -> String
     format!(" draw:transform=\"rotate ({a}) translate ({} {})\"", pt(tx as f32), pt(ty as f32))
 }
 
+/// `rot` degrees the other way round. LibreOffice mirrors a custom shape after it is turned, and
+/// WordCraft before, so a shape mirrored one way (not both) is turned the other way in a file.
+pub(super) fn other_way(rot: f32) -> f32 {
+    if rot > 0.0 && rot < 360.0 { 360.0 - rot } else { -rot }
+}
+
 /// Whether `f` turns its object.
 pub(super) fn turned(f: &Float) -> bool {
     f.rot.is_finite() && f.rot.rem_euclid(360.0) > 0.001 && f.rot.rem_euclid(360.0) < 359.999

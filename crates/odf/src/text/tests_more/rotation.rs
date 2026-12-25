@@ -3,7 +3,7 @@
 //! (anticlockwise, about the shape's top left corner, then moved) opens as WordCraft's
 //! (clockwise about the centre of the unrotated box at its offset), and is written back.
 
-use crate::text::tests::{NS_T, content_of, package, zip_of};
+use crate::text::tests::{NS_T, content_of, export_model, package, zip_of};
 use crate::text::{export, import};
 use craft_wordmodel::Document;
 use craft_wordmodel::para::{Float, InlineObject, Wrap};
@@ -47,8 +47,9 @@ fn turned_shapes_open_turned_about_their_centre() {
             ((28.3, 14.2), 330.0, (false, false), true),
             ((198.4, 14.1), 270.0, (false, false), true),
             ((72.0, 144.0), 0.0, (true, false), true),
-            // In line with the text: turned 45° clockwise, mirrored, still in line.
-            ((0.0, 0.0), 45.0, (false, true), false),
+            // In line with the text: turned 45° clockwise and then mirrored, which is mirrored
+            // and then turned 45° anticlockwise. Still in line.
+            ((0.0, 0.0), 315.0, (false, true), false),
         ]
     );
 }
@@ -60,6 +61,32 @@ fn turned_shapes_round_trip() {
     let c = content_of(&bytes);
     assert!(c.contains("draw:transform=\"rotate (") && c.contains("draw:mirror-horizontal=\"true\""), "{c}");
     assert_eq!(placed(&import(&bytes).unwrap()), placed(&d));
+}
+
+/// LibreOffice mirrors a shape after turning it: one mirrored a single way leans the other way.
+#[test]
+fn a_shape_mirrored_one_way_turns_the_other_way() {
+    let shape = |mirror: &str| {
+        format!(
+            r#"<draw:custom-shape text:anchor-type="paragraph" svg:width="2in" svg:height="1in" draw:transform="rotate (0.523598775598299) translate (1in 3in)"><draw:enhanced-geometry draw:type="right-arrow"{mirror}/></draw:custom-shape>"#
+        )
+    };
+    let (h, v) = (r#" draw:mirror-horizontal="true""#, r#" draw:mirror-vertical="true""#);
+    let shapes = [shape(""), shape(h), shape(v), shape(&format!("{h}{v}"))].concat();
+    let content = format!(
+        r#"<office:document-content {NS_T} {NS_D}><office:body><office:text><text:p>{shapes}</text:p></office:text></office:body></office:document-content>"#
+    );
+    let d = import(&package(&content, None)).unwrap();
+    let was = placed(&d);
+    assert_eq!(was.iter().map(|p| p.1).collect::<Vec<_>>(), [330.0, 30.0, 30.0, 330.0]);
+    assert!(was.iter().all(|p| p.0 == was[0].0), "about the same centre: {was:?}");
+    // Written as LibreOffice wrote them: the same turn for all four.
+    let bytes = export_model(&d).unwrap();
+    let c = content_of(&bytes);
+    let turns: Vec<_> = c.split("draw:transform=\"").skip(1).filter_map(|t| t.split('"').next()).collect();
+    assert_eq!(turns.len(), 4, "{c}");
+    assert!(turns.iter().all(|t| *t == turns[0]), "{turns:?}");
+    assert_eq!(placed(&import(&bytes).unwrap()), was);
 }
 
 #[test]
