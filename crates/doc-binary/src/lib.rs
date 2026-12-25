@@ -736,6 +736,15 @@ impl ParaBuild {
         self.text.push(c);
     }
 
+    /// Append `text`, all of it with `props`.
+    fn push_run(&mut self, text: &str, props: CharProps) {
+        let mut chars = text.chars();
+        if let Some(first) = chars.next() {
+            self.push(first, props);
+            chars.for_each(|c| self.extend(c));
+        }
+    }
+
     /// Append `c` to the current run, whose properties the caller knows it matches.
     fn extend(&mut self, c: char) {
         if let Some(r) = self.runs.last_mut() {
@@ -834,6 +843,8 @@ fn walk<'a>(ctx: &WalkCtx<'a>, cp_start: u32, cp_end: u32, pics: &mut media::Pic
     let mut pb = ParaBuild::default();
     let mut cp = cp_start;
     let mut marks = MarkWalk::new(ctx.marks, cp_start, ctx.work);
+    // Fields kept as ranges, as their result has paragraphs of its own, and not ended yet.
+    let mut open_ranges = 0u32;
     // Field assembly state: instruction characters are swallowed, the result is kept until
     // the end character, then emitted as one object (hyperlinks keep their result text).
     let mut field: Option<FieldBuild> = None;
@@ -859,6 +870,9 @@ fn walk<'a>(ctx: &WalkCtx<'a>, cp_start: u32, cp_end: u32, pics: &mut media::Pic
                 if !ctx.paragraphs.spend() {
                     break;
                 }
+                let assembling = field.is_some();
+                field = field.and_then(|f| split_field(&mut pb, f, ctx.work));
+                open_ranges += u32::from(assembling && field.is_none());
                 // Paragraph mark: its PAPX covers the FC range of the paragraph it ends, so
                 // querying at the mark's own FC finds that paragraph's properties.
                 let fc_mark = ctx.pieces.fc_of_cp(cp).unwrap_or(0);
@@ -932,6 +946,10 @@ fn walk<'a>(ctx: &WalkCtx<'a>, cp_start: u32, cp_end: u32, pics: &mut media::Pic
                     } else {
                         finish_field(&mut pb, f, ctx.work);
                     }
+                } else if open_ranges > 0 {
+                    open_ranges -= 1;
+                    pb.push('\u{FFFC}', anchor_props(ctx, cp));
+                    pb.objects.push(InlineObject::FieldEnd);
                 }
                 cp = cp.saturating_add(1);
                 continue;
@@ -1070,26 +1088,49 @@ fn finish_field(pb: &mut ParaBuild, f: FieldBuild, work: &Work) {
     let result = f.sep.unwrap_or_default();
     if let Some(target) = hyperlink_target(&instr) {
         let cost = target.len() as u64;
-        let mut chars = result.text.chars();
+        let mut text = result.text.as_str();
         for (len, props) in result.runs {
+            let Some((run, rest)) = text.split_at_checked(len) else { break };
+            text = rest;
             let mut linked = props;
             if work.charge(cost, Cost::LinkTarget) {
                 linked.link = Some(target.clone());
             }
-            let mut left = len;
-            let Some(first) = chars.next() else { break };
-            pb.push(first, linked);
-            left = left.saturating_sub(first.len_utf8());
-            while left > 0 {
-                let Some(c) = chars.next() else { break };
-                pb.extend(c);
-                left = left.saturating_sub(c.len_utf8());
-            }
+            pb.push_run(run, linked);
         }
         return;
     }
     pb.push('\u{FFFC}', f.anchor);
     pb.objects.push(InlineObject::Field { instr, result: result.text, locked: false, dirty: false, code: false, form: String::new() });
+}
+
+/// The paragraph `pb` ends within the field `f`: what its result has so far is this paragraph's
+/// text, and the rest of the result belongs to the paragraphs after it. A HYPERLINK goes on being
+/// assembled, for the link of their text. Any other field becomes a range around its paragraphs,
+/// begun here, and is no longer assembled: `None`. A field whose instruction, or a field nested in
+/// it, goes over the paragraph's end is left as it is.
+fn split_field(pb: &mut ParaBuild, mut f: FieldBuild, work: &Work) -> Option<FieldBuild> {
+    if f.depth > 1 {
+        return Some(f);
+    }
+    let Some(result) = f.sep.take() else { return Some(f) };
+    let instr = f.instr.trim();
+    if hyperlink_target(instr).is_some() && work.charge(instr.len() as u64, Cost::LinkTarget) {
+        let part = FieldBuild { depth: 1, instr: instr.to_string(), sep: Some(result), anchor: CharProps::default() };
+        finish_field(pb, part, work);
+        f.sep = Some(FieldResult::default());
+        return Some(f);
+    }
+    let instr = instr.to_string();
+    pb.push('\u{FFFC}', f.anchor);
+    pb.objects.push(InlineObject::FieldStart { instr, locked: false, dirty: false, form: String::new() });
+    let mut text = result.text.as_str();
+    for (len, props) in result.runs {
+        let Some((run, rest)) = text.split_at_checked(len) else { break };
+        text = rest;
+        pb.push_run(run, props);
+    }
+    None
 }
 
 /// `sprmCPicLocation` from a CHPX grpprl: the fc of the picture in the Data stream.

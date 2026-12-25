@@ -4,6 +4,11 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-doc-binary: a field over several paragraphs keeps them
+
+- In a `.doc` file, a field's result can have paragraphs of its own: an address typed into a form field, a table of authorities. The paragraphs opened empty, with all their text joined in the last one. Each now has its text, and the field is kept around them.
+- A link over several paragraphs is a link in each.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
