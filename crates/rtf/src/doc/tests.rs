@@ -2428,6 +2428,38 @@ fn compound_borders_round_trip() {
     assert_eq!(tops(&back), want);
 }
 
+#[test]
+fn a_border_in_a_line_style_of_its_own_is_drawn() {
+    for line in ["brdroutset", "brdrinset", "brdremboss", "brdrengrave", "brdrframe", "brdrdashdotstr"] {
+        let rtf = format!(
+            r"{{\rtf1{{\colortbl;\red200\green0\blue0;}}\pard\brdrt\{line}\brdrw40\brdrcf1 Text\par\trowd\clbrdrl\{line}\brdrw40\brdrcf1\cellx3000\pard\intbl Cell\cell\row}}"
+        );
+        let d = import(rtf.as_bytes()).unwrap();
+        let top = d.body[0].as_para().and_then(|p| p.props.borders).and_then(|b| b.top).expect(line);
+        let left = d.body[1].as_table().and_then(|t| t.rows[0].cells[0].props.borders).and_then(|b| b.left).expect(line);
+        for b in [top, left] {
+            assert!(b.is_visible(), "{line}");
+            assert_eq!((b.width, b.color), (2.0, Some(Rgb(200, 0, 0))), "{line}");
+        }
+    }
+}
+
+#[test]
+fn a_border_keeps_its_distance_from_the_text() {
+    let rtf = r"{\rtf1\pard\brdrt\brdrs\brdrw10\brsp80\brdrb\brdrs\brdrw10 Text\par
+\pard\brdrt\brdrs\brsp-99\brdrb\brdrs\brsp2147483647 Text\par}";
+    let spaces = |d: &Document| -> Vec<(f32, f32)> {
+        let borders = d.body.iter().filter_map(|b| b.as_para()).filter_map(|p| p.props.borders);
+        borders.filter_map(|b| Some((b.top?.space, b.bottom?.space))).collect()
+    };
+    let d = import(rtf.as_bytes()).unwrap();
+    let read = spaces(&d);
+    assert_eq!(read[0], (4.0, 0.0));
+    // Held to the room Word has for it.
+    assert!(read[1].0 == 0.0 && (0.0..=31.0).contains(&read[1].1), "{read:?}");
+    assert_eq!(spaces(&import(export(&d).as_bytes()).unwrap()), read);
+}
+
 /// storytold/wordcraft#5764: a DOCX cell border of width 0 (`w:sz="0"`, or no `w:sz`) is a line
 /// Word draws without giving it room. RTF has no such border, so it is written at the thinnest
 /// line rather than dropped.

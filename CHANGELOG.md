@@ -4,6 +4,11 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-rtf: every border line is drawn, at its distance from the text
+
+- Outset, inset, embossed, engraved, frame and stroked dash-dot borders of RTF files are drawn. The first five are drawn as single lines, as from DOCX files. They were lost.
+- A paragraph border keeps its distance from the text (`\brsp`) when an RTF file is opened. It was written but not read.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
