@@ -101,6 +101,27 @@ fn a_vml_group_shifts_its_members_by_its_coordorigin() {
 }
 
 #[test]
+fn a_freeforms_holes_stay_open_when_saved() {
+    // Two squares, one in the other, then a line on its own. The squares are one path in the
+    // file, as in the original, so the inner one stays a hole; the open line isn't filled.
+    let d = read_body(&pict(
+        r##"<v:shape style="width:100pt;height:100pt" coordsize="100,100" path="m0,0l100,0,100,100,0,100xm30,30l30,70,70,70,70,30xm0,50l100,50e" fillcolor="red" strokecolor="black"/>"##,
+    ));
+    let paths = |d: &Document| match &objects(d)[0] {
+        InlineObject::Shape { freeform: Some(f), .. } => f.paths.iter().map(|p| (p.pts.len(), p.closed)).collect::<Vec<_>>(),
+        o => panic!("{o:?}"),
+    };
+    assert_eq!(paths(&d), [(4, true), (4, true), (2, false)]);
+    let bytes = craft_docx::write(&d).unwrap();
+    let mut xml = String::new();
+    let mut z = zip::ZipArchive::new(std::io::Cursor::new(&bytes)).unwrap();
+    std::io::Read::read_to_string(&mut z.by_name("word/document.xml").unwrap(), &mut xml).unwrap();
+    let moves: Vec<_> = xml.split("<a:path ").skip(1).map(|p| p.split("</a:path>").next().unwrap().matches("<a:moveTo>").count()).collect();
+    assert_eq!(moves, [2, 1], "{xml}");
+    assert_eq!(paths(&craft_docx::read(&bytes).unwrap()), paths(&d));
+}
+
+#[test]
 fn nested_vml_groups_are_flattened_into_the_outer_one() {
     // An inner group's members' space maps onto the inner group's own box, which is itself in
     // the outer group's space: 500 wide in a 1000-wide space inside a 1000-wide box halves it.

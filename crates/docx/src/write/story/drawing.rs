@@ -478,13 +478,23 @@ fn cust_geom(w: &mut W, f: &craft_wordmodel::freeform::Freeform, sw: f32, sh: f3
         w.empty("a:pt", &[("x", &emu(x)), ("y", &emu(y))]);
         w.close(tag);
     };
+    let mut joined = false;
     for p in f.paths.iter().take(craft_wordmodel::freeform::MAX_PATHS) {
         let mut attrs = vec![("w", emu(pw)), ("h", emu(ph))];
         if !p.closed || f.is_ink() {
             attrs.push(("fill", "none".to_string()));
         }
         let attrs: Vec<(&str, &str)> = attrs.iter().map(|(k, v)| (*k, v.as_str())).collect();
-        w.open("a:path", &attrs);
+        // Closed outlines in a row are one path, so that one inside another cuts a hole in it
+        // (the inside of an O): with a path of its own it would be filled.
+        let filled = p.closed && !f.is_ink();
+        if joined && !filled {
+            w.close("a:path");
+        }
+        if !(joined && filled) {
+            w.open("a:path", &attrs);
+        }
+        joined = filled;
         for (i, xy) in p.pts.iter().take(craft_wordmodel::freeform::MAX_POINTS).enumerate() {
             pt(w, if i == 0 { "a:moveTo" } else { "a:lnTo" }, *xy);
         }
@@ -495,6 +505,11 @@ fn cust_geom(w: &mut W, f: &craft_wordmodel::freeform::Freeform, sw: f32, sh: f3
         if p.closed {
             w.empty("a:close", &[]);
         }
+        if !joined {
+            w.close("a:path");
+        }
+    }
+    if joined {
         w.close("a:path");
     }
     w.close("a:pathLst");
