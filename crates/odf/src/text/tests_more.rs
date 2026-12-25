@@ -9,6 +9,7 @@ mod comments;
 mod connectors;
 mod custom_geometry;
 mod drop_caps;
+mod effects;
 mod encryption;
 mod equations;
 mod fields;
