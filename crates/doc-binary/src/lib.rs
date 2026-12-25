@@ -31,6 +31,7 @@ mod officeart;
 mod piece;
 mod rmark;
 mod sections;
+mod shape_look;
 mod sprm;
 mod stsh;
 mod table;

@@ -330,8 +330,8 @@ pub(crate) struct Props {
     /// Line width in EMUs.
     pub(crate) line_width: Option<u32>,
     pub(crate) line: Option<bool>,
-    /// An arrowhead at either end of a line.
-    pub(crate) arrowhead: bool,
+    /// How see-through its fill is, and its line's dashes and arrowheads.
+    pub(crate) look: crate::shape_look::Look,
     /// `posh`/`posrelh`/`posv`/`posrelv`: alignment and reference frame (Word 2000 and later).
     pub(crate) posh: Option<u32>,
     pub(crate) posrelh: Option<u32>,
@@ -385,7 +385,7 @@ impl Props {
                 0x01BF => {}
                 0x01C0 => self.line_color = color(op),
                 0x01CB => self.line_width = Some(op),
-                0x01D0 | 0x01D1 => self.arrowhead |= op != 0,
+                0x0182 | 0x01CE | 0x01D0..=0x01D7 => self.look.apply(pid, op),
                 // fLine (bit 3) is valid when fUsefLine (bit 19) is set.
                 0x01FF if op & (1 << 19) != 0 => self.line = Some(op & (1 << 3) != 0),
                 0x01FF => {}
