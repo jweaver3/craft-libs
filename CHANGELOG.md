@@ -4,6 +4,9 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-odf: gradients of more than two colours keep them in ODT
+- A gradient of three or more colours is read from ODT files of LibreOffice 7.6 and later, and written so that it opens there with all its colours.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

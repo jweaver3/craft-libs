@@ -157,6 +157,78 @@ fn every_dash_round_trips() {
     assert_eq!(looks(&back).into_iter().map(|l| l.1).collect::<Vec<_>>(), dashes);
 }
 
+/// The gradient fills of three shapes, filled with `definitions` named A, B and C.
+fn filled(definitions: &str) -> Document {
+    let shapes: String = ["A", "B", "C"]
+        .map(|n| format!(r#"<draw:rect text:anchor-type="as-char" draw:style-name="{n}" svg:width="1in" svg:height="1in"/>"#))
+        .concat();
+    let styles: String = ["A", "B", "C"]
+        .map(|n| format!(r#"<style:style style:name="{n}" style:family="graphic"><style:graphic-properties draw:fill="gradient" draw:fill-gradient-name="{n}"/></style:style>"#))
+        .concat();
+    let ns = format!(r#"{NS_T} {NS_D} xmlns:loext="urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0""#);
+    let content = format!(
+        r#"<office:document-content {ns}><office:automatic-styles>{styles}</office:automatic-styles><office:body><office:text><text:p>{shapes}</text:p></office:text></office:body></office:document-content>"#
+    );
+    let defs = format!(r#"<office:document-styles {ns}><office:styles>{definitions}</office:styles></office:document-styles>"#);
+    import(&package(&content, Some(&defs))).unwrap()
+}
+
+#[test]
+fn gradients_of_many_colours_keep_them() {
+    let (red, yellow, blue) = (Rgb(255, 0, 0), Rgb(255, 255, 0), Rgb(0, 0, 255));
+    // As LibreOffice writes them: offsets from the start colour's side, in the part the border
+    // leaves. Places compared with its drawing: a linear one starts on its first side, an axial
+    // one in the middle, a radial one at the edge.
+    let definition = |name: &str, look: &str| {
+        let stops: String = [("0", "#ff0000"), ("0.3", "#ffff00"), ("1", "#0000ff")]
+            .map(|(o, c)| format!(r#"<loext:gradient-stop svg:offset="{o}" loext:color-type="rgb" loext:color-value="{c}"/>"#))
+            .concat();
+        format!(r##"<draw:gradient draw:name="{name}" {look} draw:start-color="#ff0000" draw:end-color="#0000ff">{stops}</draw:gradient>"##)
+    };
+    let d = filled(
+        &[
+            definition("A", r#"draw:style="linear" draw:border="50%""#),
+            definition("B", r#"draw:style="axial""#),
+            definition("C", r#"draw:style="radial" draw:border="0%""#),
+        ]
+        .concat(),
+    );
+    let linear = GradientKind::Linear { angle: 90.0, scaled: false };
+    let round = GradientKind::Path { shape: PathShape::Circle, focus: [50.0; 4] };
+    let want = [
+        gradient(linear, &[(50.0, red), (65.0, yellow), (100.0, blue)]),
+        gradient(linear, &[(0.0, blue), (35.0, yellow), (50.0, red), (65.0, yellow), (100.0, blue)]),
+        gradient(round, &[(0.0, blue), (70.0, yellow), (100.0, red)]),
+    ];
+    let fills = |d: &Document| looks(d).into_iter().map(|l| l.2).collect::<Vec<_>>();
+    assert_eq!(fills(&d), want);
+    let bytes = crate::text::tests::export_model(&d).unwrap();
+    assert_eq!(fills(&import(&bytes).unwrap()), want);
+    // Programs that know two colours get the outer ones.
+    let s = styles_of(&bytes);
+    assert!(s.contains(r##"draw:start-color="#ff0000" draw:end-color="#0000ff""##), "{s}");
+}
+
+#[test]
+fn two_colours_are_written_without_stops_and_odd_stops_are_bounded() {
+    let many: String =
+        (0..50).map(|i| format!(r##"<loext:gradient-stop svg:offset="{}" loext:color-value="#0000{:02x}"/>"##, i as f32 / 49.0, i + 1)).collect();
+    let d = filled(&format!(
+        r##"<draw:gradient draw:name="A" draw:style="linear" draw:start-color="#ff0000" draw:end-color="#0000ff"><loext:gradient-stop svg:offset="0" loext:color-value="#ff0000"/><loext:gradient-stop svg:offset="1" loext:color-value="#0000ff"/></draw:gradient>
+<draw:gradient draw:name="B" draw:style="linear" draw:border="NaN%">{many}</draw:gradient>
+<draw:gradient draw:name="C" draw:style="axial"><loext:gradient-stop svg:offset="1e40" loext:color-value="#ff0000"/><loext:gradient-stop svg:offset="NaN" loext:color-value="#ff0000"/><loext:gradient-stop/><loext:gradient-stop svg:offset="-3" loext:color-value="#00ff00"/></draw:gradient>"##
+    ));
+    let stops = |f: &Option<Fill>| if let Some(Fill::Gradient(g)) = f { g.stops.clone() } else { panic!("{f:?}") };
+    let l = looks(&d);
+    assert_eq!(stops(&l[0].2).len(), 2);
+    // Fifty are more than WordCraft keeps, but the last colour is still the last.
+    assert_eq!(stops(&l[1].2).last().unwrap().color, Rgb(0, 0, 50));
+    let s = styles_of(&crate::text::tests::export_model(&d).unwrap());
+    let first = s.split("<draw:gradient ").find(|g| g.contains("#ff0000") && g.contains("#0000ff")).unwrap();
+    assert!(!first.contains("gradient-stop"), "{first}");
+    assert!(import(&crate::text::tests::export_model(&d).unwrap()).is_ok());
+}
+
 #[test]
 fn hostile_definitions_do_not_panic() {
     for def in [
