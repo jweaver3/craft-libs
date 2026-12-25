@@ -166,10 +166,11 @@ fn percent(v: Option<&str>) -> Option<f32> {
 }
 
 /// A `draw:gradient` (§16.40) as a fill. Linear and axial gradients run along their angle (ODF's
-/// 0° runs top to bottom, turning anticlockwise; WordCraft's 0° left to right, clockwise);
-/// radial, ellipsoid, square and rectangular ones run from their end colour in the middle to
-/// their start colour at the edge. The border is where the start colour stays plain; intensity
-/// darkens a colour.
+/// 0° runs top to bottom, turning anticlockwise; WordCraft's 0° left to right, clockwise), an
+/// axial one from its start colour in the middle to its end colour on both sides; radial,
+/// ellipsoid, square and rectangular ones run from their end colour in the middle to their start
+/// colour at the edge. The border is where the start colour stays plain (an axial one's end
+/// colour, half of it on each side); intensity darkens a colour.
 pub(super) fn gradient(a: &Attrs, legacy: bool) -> Option<Fill> {
     let color = |k: &str, intensity: &str, default: Rgb| {
         let c = get(a, k).and_then(parse_color).unwrap_or(default);
@@ -187,7 +188,14 @@ pub(super) fn gradient(a: &Attrs, legacy: bool) -> Option<Fill> {
         [cx, cy, 100.0 - cx, 100.0 - cy]
     };
     let (kind, stops) = match get(a, "draw:style").map(str::trim).unwrap_or("linear") {
-        "axial" => (GradientKind::Linear { angle: along, scaled: false }, vec![stop(0.0, start), stop(50.0, end), stop(100.0, start)]),
+        "axial" => {
+            let mut stops = vec![stop(0.0, end), stop(50.0, start), stop(100.0, end)];
+            if border > 0.0 {
+                stops.insert(1, stop(border / 2.0, end));
+                stops.insert(3, stop(100.0 - border / 2.0, end));
+            }
+            (GradientKind::Linear { angle: along, scaled: false }, stops)
+        }
         style @ ("radial" | "ellipsoid" | "square" | "rectangular") => {
             let shape = if matches!(style, "square" | "rectangular") { PathShape::Rect } else { PathShape::Circle };
             let mut stops = vec![stop(0.0, end)];
@@ -209,40 +217,67 @@ pub(super) fn gradient(a: &Attrs, legacy: bool) -> Option<Fill> {
     Fill::Gradient(Arc::new(Gradient { stops, kind, tile: None, rot_with_shape: true, flip: Default::default() })).sanitized()
 }
 
+/// How far (percent) the first colour of `stops` stays plain, from the first stop's end; 0 when
+/// they have no other colour.
+fn plain<'a>(stops: impl Iterator<Item = &'a GradStop>, at: impl Fn(&GradStop) -> f32) -> f32 {
+    let mut first = None;
+    let mut border = 0.0;
+    for s in stops {
+        if s.color != *first.get_or_insert(s.color) {
+            return border;
+        }
+        border = at(s);
+    }
+    0.0
+}
+
+/// The middle colour of `stops` when they run to it and back the same way, with no other colours
+/// than that and the outer one.
+fn axial_middle(stops: &[GradStop]) -> Option<Rgb> {
+    let mid = stops.get(stops.len() / 2).filter(|m| stops.len() % 2 == 1 && (m.pos - 50.0).abs() < 0.5)?;
+    let outer = stops.get(..stops.len() / 2)?;
+    let first = outer.first()?;
+    let same = |(a, b): (&GradStop, &GradStop)| a.color == first.color && b.color == first.color && (a.pos + b.pos - 100.0).abs() < 0.5;
+    outer.iter().zip(stops.iter().rev()).all(same).then_some(mid.color)
+}
+
 /// The `draw:gradient` named `name` for gradient fill `g` (the reverse of [`gradient`]): a
 /// gradient running out from its middle and back is axial; more colours than ODF's two keep
-/// the first and last.
+/// the first and last. The part that stays plain is its border.
 pub(super) fn gradient_def(name: &str, g: &Gradient) -> Option<String> {
     let hex = |c: Rgb| format!("#{}", c.hex().to_ascii_lowercase());
     let (first, last) = (g.stops.first()?, g.stops.last()?);
-    let body = match g.kind {
+    let (body, border) = match g.kind {
         GradientKind::Linear { angle, .. } => {
             let odf = (90.0 - if angle.is_finite() { angle } else { 0.0 }).rem_euclid(360.0);
-            let axial = g.stops.len() == 3 && first.color == last.color && g.stops.get(1).is_some_and(|m| (m.pos - 50.0).abs() < 0.5);
-            let (style, end) = match g.stops.get(1) {
-                Some(mid) if axial => ("axial", mid.color),
-                _ => ("linear", last.color),
+            let border = plain(g.stops.iter(), |s| s.pos);
+            let (style, start, end, border) = match axial_middle(&g.stops) {
+                Some(mid) => ("axial", mid, first.color, border * 2.0),
+                None => ("linear", first.color, last.color, border),
             };
-            format!(
+            let body = format!(
                 "draw:style=\"{style}\" draw:start-color=\"{}\" draw:end-color=\"{}\" draw:angle=\"{}deg\"",
-                hex(first.color),
+                hex(start),
                 hex(end),
                 odf.round()
-            )
+            );
+            (body, border)
         }
         GradientKind::Path { shape, focus: [l, t, r, b] } => {
             let style = if shape == PathShape::Rect { "rectangular" } else { "radial" };
             let mid = |a: f32, b: f32| if a.is_finite() && b.is_finite() { ((a + 100.0 - b) / 2.0).clamp(0.0, 100.0) } else { 50.0 };
-            format!(
+            let body = format!(
                 "draw:style=\"{style}\" draw:cx=\"{}%\" draw:cy=\"{}%\" draw:start-color=\"{}\" draw:end-color=\"{}\"",
                 mid(l, r),
                 mid(t, b),
                 hex(last.color),
                 hex(first.color)
-            )
+            );
+            (body, plain(g.stops.iter().rev(), |s| 100.0 - s.pos))
         }
     };
-    Some(format!("<draw:gradient draw:name=\"{name}\" {body} draw:start-intensity=\"100%\" draw:end-intensity=\"100%\" draw:border=\"0%\"/>"))
+    let border = if border.is_finite() { border.clamp(0.0, 100.0).round() } else { 0.0 };
+    Some(format!("<draw:gradient draw:name=\"{name}\" {body} draw:start-intensity=\"100%\" draw:end-intensity=\"100%\" draw:border=\"{border}%\"/>"))
 }
 
 /// The width an arrowhead is drawn at on a line `width` points wide: three times as wide, and
