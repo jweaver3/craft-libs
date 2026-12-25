@@ -4,6 +4,11 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-odf: floating objects in indented paragraphs keep their place in ODT
+
+- A picture, shape, text box, chart or group placed from its column is written to ODT as placed from the paragraph's whole width (`style:horizontal-rel="paragraph"`), not from inside its indents. In an indented or listed paragraph it used to move sideways by the indent in LibreOffice.
+- One that an ODT places from inside the indents (`paragraph-content`) is read with the indents of its paragraph, or of its list level, added to its position.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

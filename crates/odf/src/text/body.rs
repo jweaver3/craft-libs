@@ -301,6 +301,8 @@ pub(super) struct Body<'a> {
     fmt: Vec<Fmt>,
     /// For each paragraph being read: the size its heading, title or code style gives its text.
     para_sizes: Vec<(Option<f32>, bool)>,
+    /// For each: where its lines start, points from its column ([`super::frames::from_column`]).
+    para_starts: Vec<f32>,
     /// That size for the paragraph being finished.
     para_size: Option<f32>,
     para: Option<Para>,
@@ -489,6 +491,7 @@ impl<'a> Body<'a> {
             spaces_left: MAX_EXTRA_SPACES,
             para_cont: false,
             para_sizes: Vec::new(),
+            para_starts: Vec::new(),
             para_size: None,
             lists: Vec::new(),
             lists_saved: Vec::new(),
@@ -1224,6 +1227,10 @@ impl Body<'_> {
         } else {
             self.para_cont = false;
         }
+        // Its list level's indents hold where no style states any.
+        let (left, first) = look.indents;
+        let (level_left, hanging) = p.list.as_ref().and_then(|l| l.label?.position()).unwrap_or_default();
+        self.para_starts.push(left.unwrap_or(level_left) + first.unwrap_or(-hanging).min(0.0));
         let kind_size = matches!(kind, Kind::Code | Kind::Heading(_) | Kind::Title).then(|| style.and_then(|s| self.styles.named_size(s))).flatten();
         self.para_sizes.push((kind_size, style.is_some_and(|s| self.styles.states_size(s))));
         self.fmt.push(base);
@@ -1244,6 +1251,7 @@ impl Body<'_> {
         self.index_marks.clear();
         let Some(mut p) = self.para.take() else { return };
         self.glue_connectors(&mut p);
+        super::frames::from_column(&mut p.inlines, self.para_starts.pop().unwrap_or(0.0));
         self.para_size = self.para_sizes.pop().and_then(|(size, stated)| size.filter(|_| stated));
         // A paragraph without text has its own text formatting as its mark's: its size is its
         // height, and its drawings' runs have it.
