@@ -170,6 +170,13 @@ pub fn geometry(shape_type: u16, props: &Props) -> Geom {
     if shape_type == TRAPEZOID {
         return trapezoid(props.get(prop::ADJUST_VALUE));
     }
+    // Office gives this type, which no shape of its own has ([MS-ODRAW] §2.4.24: "SHOULD NOT be
+    // used"), to a shape drawn along a path that older programs can't name.
+    if shape_type == OWN_PATH
+        && let Some(paths) = custom_path(props)
+    {
+        return Geom::Custom { paths };
+    }
     if let Some(name) = preset_name(shape_type).filter(|n| craft_drawingml::preset::build(n, 100.0, 100.0, &[]).is_some()) {
         let mut adj = vec![];
         if shape_type == 2
@@ -187,6 +194,9 @@ pub fn geometry(shape_type: u16, props: &Props) -> Geom {
 pub(crate) fn round_rect_adjust(v: i32) -> f64 {
     f64::from(v).clamp(0.0, 10800.0) / 21600.0 * 100_000.0
 }
+
+/// `msosptNotchedCircularArrow`.
+const OWN_PATH: u16 = 100;
 
 /// `msosptTrapezoid`. It has no preset: DrawingML's `trapezoid` is wide at the bottom, OfficeArt's
 /// at the top.
@@ -424,6 +434,18 @@ mod tests {
         };
         assert_eq!(read(6), ("M 0 0 L 100 0 C 100 60 60 100 0 100 Z".to_string(), Some("Leaf".to_string())));
         assert_eq!(read(6), read(0));
+    }
+
+    /// A shape of type 100 is drawn along the path it holds, and one without a path as the type says.
+    #[test]
+    fn a_shape_of_type_100_has_its_own_path() {
+        let verts: Vec<u8> = [0i16, 100, 50, 0, 100, 100].iter().flat_map(|v| v.to_le_bytes()).collect();
+        let v = array(4, &verts);
+        let t = props(&[(prop::GEO_RIGHT, 100), (prop::GEO_BOTTOM, 100), (0x8000 | prop::VERTICES, v.len() as u32)], &v);
+        let mut p = Props::default();
+        p.add_table(&Rec::at(&t, 0).unwrap());
+        assert_eq!(geometry(100, &p), geometry(0, &p));
+        assert!(matches!(geometry(100, &Props::default()), Geom::Preset { .. }));
     }
 
     #[test]
