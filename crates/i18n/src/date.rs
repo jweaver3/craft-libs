@@ -336,6 +336,14 @@ enum Field {
     Day,
 }
 
+/// One of the region's date forms that write the month as a number.
+#[derive(Debug)]
+struct NumericForm {
+    order: [Field; 3],
+    /// The letters before, between and after the three numbers: `年`, `月` and `日`, or a final `г`.
+    letters: [String; 4],
+}
+
 #[derive(Debug, Default)]
 struct Cache {
     /// By date length (none, short, medium, long, full) times time precision (none, minutes,
@@ -348,7 +356,7 @@ struct Cache {
     year_offset: OnceLock<Option<i32>>,
     local_year_month: OnceLock<Option<DateTimeFormatter<YM>>>,
     local_months: OnceLock<Option<[[String; 12]; 2]>>,
-    order: OnceLock<[Field; 3]>,
+    numeric_forms: OnceLock<Vec<NumericForm>>,
 }
 
 /// The text a formatter writes, with the byte range of its year: a year past what ICU4X holds is
@@ -598,20 +606,20 @@ impl DateFormat {
         first.unwrap_or(Weekday::Monday)
     }
 
-    /// The order of the numeric fields in the region's short date, read off a date written in it.
-    fn field_order(&self) -> [Field; 3] {
-        *self.cache.order.get_or_init(|| {
+    /// The region's short, medium and long date where they write the month as a number, read off a
+    /// date written in each.
+    fn numeric_forms(&self) -> &[NumericForm] {
+        self.cache.numeric_forms.get_or_init(|| {
             // The year ends in 33 and the month and day are 11 and 22, in the display calendar,
             // since that is the order a typed date follows.
             let probe_year = self.century_start() + 33;
-            let numeric = |length: DateLength| -> Option<[Field; 3]> {
+            let numeric = |length: DateLength| -> Option<NumericForm> {
                 let date = self.from_local(LocalDate { year: probe_year, month: 11, day: 22 })?;
                 let (icu, _) = to_icu(DateTime { date, hour: 0, minute: 0, second: 0 })?;
                 let formatter = self.load_formatter(Some(length), None, true, false)?;
                 let mut out = Spliced::default();
                 formatter.write(&icu, &mut out).ok()?;
-                let runs = digit_runs(&out.text);
-                let [a, b, c] = runs.as_slice() else { return None };
+                let ([a, b, c], letters) = date_parts(&out.text)?;
                 let field = |run: &str| match run.parse::<i32>().ok()? {
                     11 => Some(Field::Month),
                     22 => Some(Field::Day),
@@ -619,10 +627,23 @@ impl DateFormat {
                     y if y == probe_year => Some(Field::Year),
                     _ => None,
                 };
-                Some([field(a)?, field(b)?, field(c)?])
+                Some(NumericForm { order: [field(a)?, field(b)?, field(c)?], letters })
             };
-            numeric(DateLength::Short).or_else(|| numeric(DateLength::Medium)).unwrap_or([Field::Month, Field::Day, Field::Year])
+            [DateLength::Short, DateLength::Medium, DateLength::Long].into_iter().filter_map(numeric).collect()
         })
+    }
+
+    /// The order of the numbers of a typed date whose first number has `first_len` digits and
+    /// that has `letters` around them. `None` when the region writes no such letters there.
+    fn typed_order(&self, first_len: usize, letters: &[String; 4]) -> Option<[Field; 3]> {
+        let forms = self.numeric_forms();
+        if letters.iter().all(String::is_empty) {
+            if first_len == 4 {
+                return Some([Field::Year, Field::Month, Field::Day]);
+            }
+            return Some(forms.first().map_or([Field::Month, Field::Day, Field::Year], |f| f.order));
+        }
+        forms.iter().find(|f| f.letters.iter().zip(letters).all(|(own, typed)| typed.is_empty() || typed == own)).map(|f| f.order)
     }
 
     /// The first year of the display calendar's century that holds 2026, where two-digit years
@@ -635,21 +656,19 @@ impl DateFormat {
     /// date field, in the display calendar, or as Gregorian ISO (`2026-10-31`, whatever the
     /// calendar): a Thai `31/10/2569` and a Persian
     /// `۱۴۰۵/۰۸/۰۹` are the Gregorian 2026-10-31. Two-digit years are in the display calendar's
-    /// current century (2000 to 2099, 1400 to 1499 in Persian). Digits are any script's.
+    /// current century (2000 to 2099, 1400 to 1499 in Persian). Digits are any script's. The
+    /// letters the region writes around the numbers may be there (`2026年10月31日`, Bulgarian
+    /// `31.10.2026 г.`); any other letter makes the text no date.
     /// `None` when the text isn't a valid date.
     pub fn parse_date(&self, text: &str) -> Option<CalendarDate> {
-        let text: String = text.chars().map(|c| ascii_digit(c).unwrap_or(c)).collect();
-        if text.chars().any(|c| c.is_alphanumeric() && !c.is_ascii_digit()) {
-            return None;
-        }
-        let runs = digit_runs(&text);
-        let [a, b, c] = runs.as_slice() else { return None };
+        let text: String = text.chars().map(|c| crate::decimal_digit(c).map_or(c, crate::DecimalDigit::ascii)).collect();
+        let ([a, b, c], letters) = date_parts(&text)?;
         // `2026-10-31`, the form `plain` writes, is Gregorian ISO in every locale.
         let iso = a.len() == 4 && text.trim().split('-').map(str::len).eq([4, b.len(), c.len()]);
         if iso {
             return CalendarDate::new(a.parse().ok()?, b.parse().ok()?, c.parse().ok()?);
         }
-        let order = if a.len() == 4 { [Field::Year, Field::Month, Field::Day] } else { self.field_order() };
+        let order = self.typed_order(a.len(), &letters)?;
         let (mut year, mut month, mut day) = (None, None, None);
         for (field, run) in order.into_iter().zip([a, b, c]) {
             let value: i64 = run.parse().ok()?;
@@ -667,16 +686,18 @@ impl DateFormat {
     }
 }
 
-/// The value of a decimal digit of any script that writes its ten digits in a row.
-fn ascii_digit(c: char) -> Option<char> {
-    const ZEROS: [u32; 18] =
-        [0x660, 0x6F0, 0x7C0, 0x966, 0x9E6, 0xA66, 0xAE6, 0xB66, 0xBE6, 0xC66, 0xCE6, 0xD66, 0xE50, 0xED0, 0xF20, 0x1040, 0x17E0, 0xFF10];
-    ZEROS.iter().find_map(|&zero| (c as u32).checked_sub(zero).filter(|d| *d < 10)).and_then(|d| char::from_digit(d, 10))
-}
-
-/// The maximal runs of `0`–`9` in `text`.
-fn digit_runs(text: &str) -> Vec<&str> {
-    text.split(|c: char| !c.is_ascii_digit()).filter(|run| !run.is_empty()).collect()
+/// The three numbers of a numeric date (runs of `0`–`9`), and the letters before, between and
+/// after them in lower case. `None` with more or fewer numbers.
+fn date_parts(text: &str) -> Option<([&str; 3], [String; 4])> {
+    let mut runs = text.split(|c: char| !c.is_ascii_digit()).filter(|run| !run.is_empty());
+    let numbers = [runs.next()?, runs.next()?, runs.next()?];
+    if runs.next().is_some() {
+        return None;
+    }
+    let mut around = text.split(|c: char| c.is_ascii_digit()).enumerate().filter(|(i, s)| *i == 0 || !s.is_empty()).map(|(_, s)| s);
+    let letters =
+        std::array::from_fn(|_| around.next().unwrap_or_default().chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect());
+    Some((numbers, letters))
 }
 
 /// `at` as ICU4X dates, with the true year when it had to be moved four hundred years' cycles to
@@ -765,6 +786,37 @@ pub fn utc_stamp(unix: i64, precision: TimePrecision) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A date reads back from the text the region writes it as, in the region's own digits and with
+    /// the letters it puts around the numbers.
+    #[test]
+    fn a_numeric_date_reads_back_from_the_regions_own_text() {
+        let date = CalendarDate::new(2026, 3, 4).unwrap();
+        let at = DateTime { date, hour: 0, minute: 0, second: 0 };
+        for (tag, length) in [
+            ("bg", DateLength::Short),
+            ("mk", DateLength::Medium),
+            ("zh-CN", DateLength::Medium),
+            ("zh-SG", DateLength::Short),
+            ("ja", DateLength::Long),
+            ("ko", DateLength::Long),
+            ("vi", DateLength::Medium),
+            ("ps", DateLength::Short),
+            ("mni-Mtei", DateLength::Short),
+            ("en-US", DateLength::Short),
+        ] {
+            let dates = DateFormat::from_tag(tag);
+            let text = dates.format(at, DateStyle { date: Some(length), time: None });
+            assert_eq!(dates.parse_date(&text), Some(date), "{tag}: {text:?}");
+        }
+        let (chinese, bulgarian) = (DateFormat::from_tag("zh-CN"), DateFormat::from_tag("bg"));
+        assert_eq!(chinese.parse_date("2026年3月4"), Some(date), "the last letter left out");
+        assert_eq!(bulgarian.parse_date("4.3.2026"), Some(date), "no letters");
+        for (dates, text) in [(&chinese, "2026月3年4日"), (&chinese, "2026年3月4日5"), (&bulgarian, "4.03.2026 x"), (&bulgarian, "г4.03.2026")]
+        {
+            assert_eq!(dates.parse_date(text), None, "{text:?}");
+        }
+    }
 
     // 1970-01-01 is day 0 and a Thursday; 2000-02-29 exists and 2100-02-29 doesn't; from_days
     // and days round-trip across ±400-year cycles and years past 9999; Jan 31 + 1 month is Feb 29
