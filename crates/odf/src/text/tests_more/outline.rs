@@ -313,6 +313,36 @@ fn a_heading_in_a_list_keeps_the_lists_number() {
     assert_eq!(d.numbering.level(n.num, n.level).map(|l| l.format), Some(NumFormat::LowerLetter));
 }
 
+/// LibreOffice can write numbered headings as lists in the outline style, one or more headings each,
+/// with other lists between them. They are one numbering.
+#[test]
+fn headings_in_lists_of_the_outline_style_are_numbered_by_it() {
+    let sub = |t: &str, attrs: &str| {
+        format!(
+            r#"<text:list text:style-name="Outline"{attrs}><text:list-item><text:list{attrs}><text:list-item><text:h text:style-name="Heading_20_2" text:outline-level="2">{t}</text:h></text:list-item></text:list></text:list-item></text:list>"#
+        )
+    };
+    let on = r#" text:continue-numbering="true""#;
+    let styles = format!(
+        r#"<office:document-styles {NS_T}><office:styles><style:style style:name="Heading_20_1" style:display-name="Heading 1" style:family="paragraph" style:default-outline-level="1"/><style:style style:name="Heading_20_2" style:display-name="Heading 2" style:family="paragraph" style:default-outline-level="2"/><text:list-style style:name="B"><text:list-level-style-bullet text:level="1" text:bullet-char="•"/></text:list-style>{NUMBERED}</office:styles></office:document-styles>"#
+    );
+    let content = format!(
+        r#"<office:document-content {NS_T}><office:body><office:text><text:list text:style-name="Outline"><text:list-item><text:h text:style-name="Heading_20_1" text:outline-level="1">One</text:h></text:list-item></text:list>{}<text:list text:style-name="B"><text:list-item><text:p>dot</text:p></text:list-item></text:list>{}</office:text></office:body></office:document-content>"#,
+        sub("First", on),
+        sub("Second", on)
+    );
+    let d = import(&package(&content, Some(&styles))).unwrap();
+    let mut counters = craft_wordmodel::numbering::Counters::default();
+    let labels: Vec<_> = d
+        .body
+        .iter()
+        .filter_map(|b| b.as_para())
+        .filter_map(|p| p.props.numbering.or(d.styles.resolve_para(&p.props).numbering))
+        .filter_map(|n| Some(counters.next_label(&d.numbering, n.num, n.level)?.0))
+        .collect();
+    assert_eq!(labels, ["1.", "1.1.", "•", "1.2."]);
+}
+
 /// A style based on Title with an outline level is a heading at that level, in its own name.
 #[test]
 fn a_title_based_style_with_an_outline_level_stays_a_heading() {

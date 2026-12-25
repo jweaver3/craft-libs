@@ -4,6 +4,9 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-odf: numbered headings written as lists keep their numbers
+- In some ODT files each numbered heading is in a list of its own in the outline style. Those headings opened with bullets; they now have the number the outline gives them.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
