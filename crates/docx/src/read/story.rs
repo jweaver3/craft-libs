@@ -8,7 +8,7 @@ use craft_wordmodel::effects::{Glow, Shadow, ShapeEffects};
 use craft_wordmodel::graphic::{Embedded, Graphic, GraphicItem, GraphicKind};
 use craft_wordmodel::para::{AltText, Anchor, Float, FloatAlign, NoteKind, PTabAlign, PTabBase, ShapeKind, Wrap, WrapText, cap_alt};
 use craft_wordmodel::props::{CharProps, NumChange, PropChange, Rgb, TextColor};
-use craft_wordmodel::table::{Cell, MAX_COLS, MAX_ROWS, Row, Table};
+use craft_wordmodel::table::{Cell, FileRow, MAX_COLS, MAX_FILE_COLS, MAX_ROWS, Row, Table};
 use craft_wordmodel::{Block, Blocks, InlineObject, Paragraph, PartKind, RevisionKind, Run, para_block};
 
 use super::Reader;

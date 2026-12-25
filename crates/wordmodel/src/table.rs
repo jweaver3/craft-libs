@@ -7,6 +7,9 @@ use crate::control::ControlWrap;
 use crate::props::{CellProps, RowProps, TableProps, VMerge};
 use crate::{Blocks, Paragraph, para_block};
 
+mod fit;
+pub use fit::{FileRow, MAX_FILE_COLS};
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Default)]
 pub struct Cell {
     #[serde(default)]
