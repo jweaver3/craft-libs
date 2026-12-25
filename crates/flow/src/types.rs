@@ -185,6 +185,8 @@ pub struct Img {
     pub crop: [f32; 4],
     /// This picture's own hyperlink target, when it is a paragraph drawing.
     pub link: Option<String>,
+    /// Its brightness, contrast and transparency, for formats that keep them (ODT).
+    pub fx: craft_wordmodel::picfx::PicFx,
 }
 
 /// An embedded object WordCraft shows but doesn't edit, kept whole for saving back (ODF 1.3
