@@ -4,6 +4,9 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-odf, craft-flow: headings without a number stay so in ODT files
+- A heading marked as unnumbered ("Introduction" before chapter 1) opened with a number, and every number after it was one too high. It now has none, also when a Word document is saved as ODT.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

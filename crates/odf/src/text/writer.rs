@@ -785,7 +785,9 @@ impl Writer {
             Kind::Heading(n) => {
                 // Its own outline level when it sets one apart from its style's.
                 let level = p.extra.as_ref().and_then(|x| x.outline_level).map_or(n.into(), |l| u32::from(l) + 1);
-                out.push_str(&format!("<text:h text:style-name=\"{style}\" text:outline-level=\"{}\">", level.clamp(1, 10)));
+                let off = p.extra.as_ref().is_some_and(|x| x.numbering.is_some_and(|n| n.num == 0));
+                let off = if off { " text:is-list-header=\"true\"" } else { "" };
+                out.push_str(&format!("<text:h text:style-name=\"{style}\" text:outline-level=\"{}\"{off}>", level.clamp(1, 10)));
                 "</text:h>"
             }
             _ => {
