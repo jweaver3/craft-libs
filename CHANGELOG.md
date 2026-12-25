@@ -4,6 +4,9 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-ods: a cell keeps the text of its fields
+- The text of a date, title, sheet name or other field inside a cell was left out (`Sheet name is .`). It is now read as part of the cell's text.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
