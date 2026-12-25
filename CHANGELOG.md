@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-doc-binary: shapes in .doc files keep their dashes, arrowheads and see-through fills
+
+- A drawn shape's line keeps its dash pattern, line ends and arrowheads (kind, width and length), and its fill how see-through it is. A shape with a fully transparent fill was drawn as an opaque box over the text.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

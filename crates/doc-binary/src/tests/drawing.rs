@@ -332,6 +332,46 @@ fn dib_becomes_png_and_compressed_metafiles_inflate() {
     assert_eq!((blip.ext, blip.bytes), ("wmf", wmf));
 }
 
+/// The fill and the extra properties of a shape of type `spt` with `props`, floating in a document.
+fn drawn(spt: u16, props: &[(u16, u32)]) -> (Option<Fill>, craft_wordmodel::connector::ShapeExtra) {
+    let art = art_content(&[], &[sp(&[fsp(spt, 1026, 0xA00), fopt(props, &[])])]);
+    let spas = plc(&[0, 2], &spa(1026, [0, 0, 1440, 1440], spa_flags(2, 2, 3, false)));
+    let spec = StructSpec { extra_pairs: vec![(40, spas), (50, art)], ..structured_spec("\u{8}\r", 2) };
+    let doc = read(&struct_doc(&spec)).expect("opens");
+    match doc.body.first().and_then(|b| b.as_para()).and_then(|p| p.objects.first()) {
+        Some(InlineObject::Shape { fill, extra, .. }) => (fill.clone(), extra.clone()),
+        o => panic!("{o:?}"),
+    }
+}
+
+#[test]
+fn a_shapes_line_keeps_its_dashes_and_arrowheads() {
+    use craft_wordmodel::connector::{ArrowKind, ArrowSize, LineCap};
+    use craft_wordmodel::line_dash::LineDash;
+    // A line dashed with round ends: an open arrowhead at its start, a narrow, long diamond at its end.
+    let look = [(0x01CE, 6), (0x01D0, 5), (0x01D1, 3), (0x01D4, 0), (0x01D5, 2), (0x01D7, 0)];
+    let line = drawn(20, &look).1;
+    assert_eq!((line.dash.clone(), line.cap), (LineDash::Dash, LineCap::Round));
+    assert!(line.arrow_start && line.arrow_end);
+    assert_eq!((line.start_style.kind, line.start_style.width), (ArrowKind::Arrow, ArrowSize::Medium));
+    assert_eq!((line.end_style.kind, line.end_style.width, line.end_style.length), (ArrowKind::Diamond, ArrowSize::Small, ArrowSize::Large));
+    // An outline that closes has no ends to put arrowheads on.
+    let ellipse = drawn(3, &look).1;
+    assert_eq!(ellipse.dash, LineDash::Dash);
+    assert!(!ellipse.arrow_start && !ellipse.arrow_end);
+    // Unknown values are a plain line.
+    assert_eq!(drawn(3, &[(0x01CE, u32::MAX)]).1.dash, LineDash::Solid);
+}
+
+#[test]
+fn a_shapes_fill_is_as_see_through_as_stated() {
+    let transparency = |opacity: u32| match drawn(3, &[(0x0181, 0x0000_00FF), (0x0182, opacity)]).0 {
+        Some(Fill::Solid { color: Rgb(255, 0, 0), transparency }) => transparency,
+        o => panic!("{o:?}"),
+    };
+    assert_eq!([0, 0x8000, 0x1_0000, u32::MAX].map(transparency), [100.0, 50.0, 0.0, 0.0]);
+}
+
 #[test]
 fn deeply_nested_groups_and_lying_lengths_are_bounded() {
     // 2000 nested group containers: the walk stops at its depth cap (no stack overflow).
