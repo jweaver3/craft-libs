@@ -24,6 +24,7 @@ mod image_tiles;
 mod mac_custom_papers;
 /// Plan the two passes of manual two-sided printing and handle spooler replies.
 pub mod manual_duplex;
+mod ppd_names;
 /// Print as image: the pixel grid a printed region is drawn on.
 pub mod raster;
 pub mod spool;
@@ -522,13 +523,14 @@ fn name_label(s: &str) -> (&str, &str) {
 /// options Craft sets itself ([`HANDLED_OPTIONS`]). Lenient: malformed lines are skipped.
 pub fn parse_ppd(ppd: &str) -> Vec<PrinterOption> {
     let mut out: Vec<PrinterOption> = Vec::new();
+    let names = ppd_names::Encoding::of(ppd);
     let (mut group, mut group_key) = (String::new(), String::new());
     let mut open: Option<PrinterOption> = None;
     for line in ppd.lines() {
         let line = line.trim_end_matches('\r');
         if let Some(rest) = line.strip_prefix("*OpenGroup:") {
             let (k, l) = name_label(rest);
-            (group_key, group) = (k.to_string(), ppd_label(l));
+            (group_key, group) = (k.to_string(), ppd_label(&names.read(l)));
         } else if line.starts_with("*CloseGroup") {
             (group_key, group) = (String::new(), String::new());
         } else if let Some(rest) = line.strip_prefix("*OpenUI") {
@@ -536,7 +538,7 @@ pub fn parse_ppd(ppd: &str) -> Vec<PrinterOption> {
             let (key, label) = name_label(head.trim().trim_start_matches('*'));
             open = is_ppd_keyword(key).then(|| PrinterOption {
                 key: key.to_string(),
-                label: ppd_label(label),
+                label: ppd_label(&names.read(label)),
                 group: group.clone(),
                 choices: Vec::new(),
                 default: String::new(),
@@ -559,7 +561,7 @@ pub fn parse_ppd(ppd: &str) -> Vec<PrinterOption> {
                 let head = rest.split_once(':').map_or(rest, |(h, _)| h);
                 let (choice, label) = name_label(head);
                 if is_ppd_keyword(choice) && o.choices.len() < MAX_CHOICES && o.choices.iter().all(|(c, _)| c != choice) {
-                    o.choices.push((choice.to_string(), ppd_label(label)));
+                    o.choices.push((choice.to_string(), ppd_label(&names.read(label))));
                 }
             }
         }
