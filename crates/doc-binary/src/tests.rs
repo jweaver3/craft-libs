@@ -1919,6 +1919,27 @@ fn hyperlink_target_sublocation_and_quotes() {
     assert_eq!(super::hyperlink_target(r#"HYPERLINK \l "bm" \o "tip""#), Some("#bm".into()));
 }
 
+/// A field's result may have paragraphs of its own: an address typed into a form field, a link
+/// over two lines. Each keeps its text, in the field.
+#[test]
+fn a_field_over_several_paragraphs_keeps_them() {
+    use craft_wordmodel::Paragraph;
+    use craft_wordmodel::para::InlineObject;
+    let text = "To: \u{13} FORMTEXT \u{14}EPSRC\rNorth Star Avenue\rSwindon\u{15}, UK\r\
+                \u{13}HYPERLINK http://x\u{14}one\rtwo\u{15} three\r";
+    let doc = read(&text_doc(&[Piece { compressed: true, text: text.into() }], &[], 0)).expect("opens");
+    let paras: Vec<&Paragraph> = doc.body.iter().filter_map(|b| b.as_para()).collect();
+    let shown: Vec<String> = paras.iter().map(|p| p.plain_text()).collect();
+    assert_eq!(shown, ["To: EPSRC", "North Star Avenue", "Swindon, UK", "one", "two three"]);
+    assert!(matches!(&paras[0].objects[..], [InlineObject::FieldStart { instr, .. }] if instr == "FORMTEXT"));
+    assert!(paras[1].objects.is_empty());
+    assert!(matches!(paras[2].objects[..], [InlineObject::FieldEnd]) && paras[2].text.starts_with("Swindon\u{FFFC}"));
+    for (p, linked) in [(paras[3], "one"), (paras[4], "two")] {
+        let links: Vec<&str> = p.run_ranges().filter(|(_, c)| c.link.as_deref() == Some("http://x")).map(|(r, _)| &p.text[r]).collect();
+        assert_eq!(links, [linked]);
+    }
+}
+
 /// A field whose name only starts with HYPERLINK is not a hyperlink.
 #[test]
 fn hyperlink_target_needs_the_whole_field_name() {
