@@ -3,6 +3,7 @@
 
 use craft_pptx::{CustomPath, Geom};
 
+use crate::adjust::adjusts;
 use crate::draw::{Props, prop};
 
 /// The preset for a shape type, `None` for a freeform (`msosptNotPrimitive`) or a type with no
@@ -164,19 +165,21 @@ pub fn is_connector(shape_type: u16) -> bool {
     (32..=40).contains(&shape_type)
 }
 
-/// The geometry of a shape: its preset (checked against the presets `craft_drawingml` draws, with a
-/// rounded rectangle's corner carried over), else its freeform path, else a rectangle.
-pub fn geometry(shape_type: u16, props: &Props) -> Geom {
+/// The geometry of a shape on a frame of `w` × `h`: its preset (checked against the presets
+/// `craft_drawingml` draws, with its handles carried over), else its freeform path, else a
+/// rectangle.
+pub fn geometry(shape_type: u16, props: &Props, w: f64, h: f64) -> Geom {
     if shape_type == TRAPEZOID {
         return trapezoid(props.get(prop::ADJUST_VALUE));
     }
     if let Some(name) = preset_name(shape_type).filter(|n| craft_drawingml::preset::build(n, 100.0, 100.0, &[]).is_some()) {
-        let mut adj = vec![];
-        if shape_type == 2
-            && let Some(v) = props.get(prop::ADJUST_VALUE)
-        {
-            adj.push(round_rect_adjust(v as i32));
-        }
+        let adj = match props.get(prop::ADJUST_VALUE) {
+            Some(v) if shape_type == 2 => vec![round_rect_adjust(v as i32)],
+            _ => {
+                let mut ids = prop::ADJUST_VALUE..;
+                adjusts(shape_type, &std::array::from_fn(|_| ids.next().and_then(|id| props.get(id)).map(|v| v as i32)), w, h)
+            }
+        };
         return Geom::Preset { name: name.into(), adj };
     }
     custom_path(props).map(|paths| Geom::Custom { paths }).unwrap_or_default()
@@ -385,7 +388,7 @@ mod tests {
             if let Some(r) = Rec::at(&table, 0) {
                 p.add_table(&r);
             }
-            let Geom::Custom { paths } = geometry(8, &p) else { panic!("not custom") };
+            let Geom::Custom { paths } = geometry(8, &p, 100.0, 100.0) else { panic!("not custom") };
             assert_eq!((paths[0].w, paths[0].h), (21600.0, 21600.0));
             paths[0].d.clone()
         };
@@ -413,7 +416,7 @@ mod tests {
         );
         let mut p = Props::default();
         p.add_table(&Rec::at(&t, 0).unwrap());
-        let Geom::Custom { paths } = geometry(0, &p) else { panic!("not custom") };
+        let Geom::Custom { paths } = geometry(0, &p, 100.0, 100.0) else { panic!("not custom") };
         assert_eq!(paths[0].d, "M 0 100 L 50 0 L 100 100 Z");
         assert_eq!((paths[0].w, paths[0].h), (100.0, 100.0));
     }
@@ -426,7 +429,7 @@ mod tests {
         let t = props(&[(0x8000 | prop::VERTICES, v.len() as u32)], &v);
         let mut p = Props::default();
         p.add_table(&Rec::at(&t, 0).unwrap());
-        let Geom::Custom { paths } = geometry(0, &p) else { panic!("not custom") };
+        let Geom::Custom { paths } = geometry(0, &p, 100.0, 100.0) else { panic!("not custom") };
         let d = &paths[0].d;
         assert_eq!(d.matches('M').count() + d.matches('L').count(), MAX_POINTS);
     }
@@ -445,7 +448,7 @@ mod tests {
         let t = props(&entries, &complex);
         let mut p = Props::default();
         p.add_table(&Rec::at(&t, 0).unwrap());
-        geometry(0, &p)
+        geometry(0, &p, 100.0, 100.0)
     }
 
     fn path_of(g: Geom) -> String {
@@ -488,7 +491,7 @@ mod tests {
         let t = props(&[(prop::ADJUST_VALUE, 5400)], &[]);
         let mut p = Props::default();
         p.add_table(&Rec::at(&t, 0).unwrap());
-        assert_eq!(geometry(2, &p), Geom::Preset { name: "roundRect".into(), adj: vec![25000.0] });
-        assert_eq!(geometry(9999, &Props::default()), Geom::default());
+        assert_eq!(geometry(2, &p, 100.0, 100.0), Geom::Preset { name: "roundRect".into(), adj: vec![25000.0] });
+        assert_eq!(geometry(9999, &Props::default(), 100.0, 100.0), Geom::default());
     }
 }
