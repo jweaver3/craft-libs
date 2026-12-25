@@ -33,6 +33,7 @@ mod page_setup;
 mod para_borders;
 mod paragraph_shading;
 mod parts;
+mod picture_colors;
 mod placeholders;
 mod polygons;
 mod rotation;

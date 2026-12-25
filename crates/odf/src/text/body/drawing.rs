@@ -167,6 +167,7 @@ impl Body<'_> {
                 (None, None) => img.and_then(|data| picture(data, w, h, alt.trim())).map(|mut img| {
                     fit_to(&mut img, fit);
                     img.float = float.map(Box::new);
+                    img.fx = std::mem::take(&mut self.frame_fx);
                     if let Some(clip) = self.frame_clip.take() {
                         img.crop = crop_fractions(clip, &img.data);
                     }
