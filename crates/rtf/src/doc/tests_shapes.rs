@@ -117,22 +117,22 @@ fn the_picture_after_a_shape_read_is_not_a_second_copy() {
     let field = |t: u32| format!(r"{{\rtf1\ansi {{\field{{\*\fldinst SHAPE }}{{\fldrslt {}{pict}}}}} caption\par}}", shape(t));
     let d = import(field(13).as_bytes()).unwrap();
     assert_eq!((shapes(&d).len(), images(&d)), (1, 0));
-    // A shape not read here (a line) keeps its picture.
-    let d = import(field(20).as_bytes()).unwrap();
+    // A shape not read here (an arc) keeps its picture.
+    let d = import(field(19).as_bytes()).unwrap();
     assert_eq!((shapes(&d).len(), images(&d)), (0, 1));
     // A `\defshp` picture with no shape read before it is kept.
     let d = import(format!(r"{{\rtf1\ansi {pict} caption\par}}").as_bytes()).unwrap();
     assert_eq!(images(&d), 1);
-    // Only the picture right after a shape read is its copy: a line read earlier in the same
+    // Only the picture right after a shape read is its copy: an arrow read earlier in the same
     // group doesn't take the picture of a later shape not read here.
-    let d = import(format!(r"{{\rtf1\ansi {}{}{pict} caption\par}}", shape(13), shape(20)).as_bytes()).unwrap();
+    let d = import(format!(r"{{\rtf1\ansi {}{}{pict} caption\par}}", shape(13), shape(19)).as_bytes()).unwrap();
     assert_eq!((shapes(&d).len(), images(&d)), (1, 1));
     let d = import(format!(r"{{\rtf1\ansi {}{pict}{pict} caption\par}}", shape(13)).as_bytes()).unwrap();
     assert_eq!((shapes(&d).len(), images(&d)), (1, 1));
     // The picture may come wrapped in `\*\shppict`: still the shape's copy.
     let d = import(format!(r"{{\rtf1\ansi {}{{\*\shppict{pict}}} caption\par}}", shape(13)).as_bytes()).unwrap();
     assert_eq!((shapes(&d).len(), images(&d)), (1, 0));
-    let d = import(format!(r"{{\rtf1\ansi {}{{\*\shppict{pict}}} caption\par}}", shape(20)).as_bytes()).unwrap();
+    let d = import(format!(r"{{\rtf1\ansi {}{{\*\shppict{pict}}} caption\par}}", shape(19)).as_bytes()).unwrap();
     assert_eq!((shapes(&d).len(), images(&d)), (0, 1));
 }
 
