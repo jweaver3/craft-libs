@@ -96,6 +96,24 @@ fn shapes_open_with_their_kind_size_look_and_text() {
     assert_eq!(*transparency, 50.0);
 }
 
+/// LibreOffice makes a shape with a text box a child of its style for text frames, and draws it
+/// in the shape's own colours.
+#[test]
+fn a_shape_with_a_text_box_has_no_frames_look() {
+    let drawn = |parent: &str| {
+        let styles = format!(
+            r##"<office:document-styles {NS_T} {NS_D}><office:styles><style:default-style style:family="graphic"><style:graphic-properties svg:stroke-color="#3465a4" draw:fill-color="#729fcf"/></style:default-style><style:style style:name="Frame" style:family="graphic"><style:graphic-properties style:wrap="parallel" draw:fill="none" draw:stroke="none" fo:border="2pt solid #000000"/></style:style></office:styles></office:document-styles>"##
+        );
+        let content = format!(
+            r#"<office:document-content {NS_T} {NS_D}><office:automatic-styles><style:style style:name="gr1" style:family="graphic"{parent}><style:graphic-properties draw:auto-grow-height="false"/></style:style></office:automatic-styles><office:body><office:text><text:p><draw:custom-shape text:anchor-type="paragraph" draw:style-name="gr1" svg:width="2in" svg:height="1in"><text:p>Text</text:p><draw:enhanced-geometry draw:type="rectangle"/></draw:custom-shape></text:p></office:text></office:body></office:document-content>"#
+        );
+        import(&package(&content, Some(&styles))).unwrap()
+    };
+    let (own, framed) = (drawn(""), drawn(r#" style:parent-style-name="Frame""#));
+    assert!(shapes(&own)[0].2.is_some(), "a shape has a fill unless its style says otherwise");
+    assert_eq!(own.body[0].as_para().unwrap().objects, framed.body[0].as_para().unwrap().objects);
+}
+
 #[test]
 fn shapes_round_trip() {
     let d = open();
