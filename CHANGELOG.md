@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-i18n: a date field reads the date it shows in every language
+
+- `DateFormat::parse_date` takes the letters a region writes around the numbers: Bulgarian `4.03.2026 г.`, Chinese and Japanese `2026年3月4日`, Korean `2026년 3월 4일`. It refused them, so a Bulgarian date field refused its own text once edited. Digits of every script are read now, too.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
