@@ -18,6 +18,7 @@
 #[doc = include_str!("../README.md")]
 struct ReadmeExamples;
 
+mod comments;
 mod crypt;
 mod drawing;
 mod fib;
@@ -431,11 +432,16 @@ pub fn read_with_limits(bytes: &[u8], password: Option<&str>, limits: Limits) ->
             note_links.push((cp, NoteKind::Endnote, id));
         }
     }
+    // Comments: each story becomes a part, and marks in the main text show what it is about.
+    let atn_base = hdd_base.saturating_add(fib.ccp.hdd);
+    let mut main_marks = notes::parse_bookmarks(&table, &fib);
+    main_marks.extend(comments::read(&ctx, &table, &fib, atn_base, &mut doc, &mut pics)?);
+    notes::sort_marks(&mut main_marks);
     // Sorted so the main walk finds each reference by binary search.
     note_links.sort_by_key(|(cp, _, _)| *cp);
     let mut sect_ends: Vec<u32> = sects.iter().map(|s| s.end_cp).collect();
     sect_ends.sort_unstable();
-    let ctx = WalkCtx { notes: &note_links, sect_ends: &sect_ends, ..ctx };
+    let ctx = WalkCtx { notes: &note_links, marks: &main_marks, sect_ends: &sect_ends, ..ctx };
 
     // Sections: each section's properties attach to the paragraph that ends it (its story of
     // header/footer parts included); the section reaching the end of the text is the final one.
@@ -786,6 +792,8 @@ impl<'a> MarkWalk<'a> {
                     }
                     _ => continue,
                 },
+                notes::Mark::CommentStart(id) => InlineObject::CommentStart { id: *id },
+                notes::Mark::CommentEnd(id) => InlineObject::CommentEnd { id: *id },
             };
             pb.push('\u{FFFC}', CharProps::default());
             pb.objects.push(obj);

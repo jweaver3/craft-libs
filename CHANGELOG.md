@@ -4,6 +4,11 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-doc-binary: comments are kept in .doc files
+
+- The comments of a .doc file are read, with their author, initials, date, formatted text, replies and the text each is about. They were lost.
+- Saving a .doc file keeps the main text's comments. The Word 97 layout it is written in has no place for a comment's date or for which comment a reply answers; the log says so.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
