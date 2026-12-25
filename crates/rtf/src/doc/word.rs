@@ -288,7 +288,7 @@ impl Reader {
             "intbl" => self.st.intbl = true,
             "ls" => self.st.ls = Some(pv),
             "ilvl" => self.st.ilvl = pv.clamp(0, 8) as u8,
-            "brdrb" | "brdrt" | "brdrl" | "brdrr" if self.cell_side.is_none() => {
+            "brdrb" | "brdrt" | "brdrl" | "brdrr" | "brdrbtw" if self.cell_side.is_none() => {
                 if w == "brdrb" && self.st.dest == Dest::Body {
                     self.rule_pending = true;
                 }

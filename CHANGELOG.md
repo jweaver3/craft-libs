@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-rtf: the line between two paragraphs is kept
+
+- The border Word draws between neighbouring paragraphs (`\brdrbtw`) is read from RTF files and written to them. It was lost both ways.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

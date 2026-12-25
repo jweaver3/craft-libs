@@ -357,7 +357,7 @@ impl Writer {
         out.push_str(rtf_border_style(b.style));
         let w = ((b.width * 20.0).round() as i64).clamp(1, 150);
         out.push_str(&format!("\\brdrw{w}"));
-        if prefix == "brdr" {
+        if matches!(prefix, "brdr" | "brdrbt") {
             let sp = (b.space * 20.0).round() as i64;
             if sp > 0 {
                 out.push_str(&format!("\\brsp{sp}"));
@@ -758,6 +758,9 @@ impl Writer {
                 if let Some(border) = opt.filter(|x| x.is_visible()) {
                     self.write_border("brdr", side, border, out);
                 }
+            }
+            if let Some(border) = b.between.filter(|x| x.is_visible()) {
+                self.write_border("brdrbt", 'w', border, out);
             }
         }
     }

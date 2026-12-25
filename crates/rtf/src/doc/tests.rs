@@ -2398,6 +2398,24 @@ fn rtf_backslash_space_and_special_breaks() {
 }
 
 #[test]
+fn a_line_between_paragraphs_is_kept() {
+    let rtf = r"{\rtf1{\colortbl;\red200\green0\blue0;}\pard\brdrbtw\brdrdb\brdrw40\brdrcf1 One\par Two\par\pard\brdrt\brdrs Three\par}";
+    let between = |d: &Document| -> Vec<Option<(craft_wordmodel::props::BorderStyle, f32, Option<Rgb>)>> {
+        let paras = d.body.iter().filter_map(|b| b.as_para()).filter(|p| !p.plain_text().is_empty());
+        paras.map(|p| p.props.borders.and_then(|b| b.between).map(|b| (b.style, b.width, b.color))).collect()
+    };
+    let d = import(rtf.as_bytes()).unwrap();
+    let line = Some((craft_wordmodel::props::BorderStyle::Double, 2.0, Some(Rgb(200, 0, 0))));
+    assert_eq!(between(&d), [line, line, None]);
+    assert_eq!(between(&import(export(&d).as_bytes()).unwrap()), between(&d));
+    // Its distance from the text is written with it.
+    let mut spaced = d;
+    let craft_wordmodel::Block::Para(p) = std::sync::Arc::make_mut(&mut spaced.body[0]) else { panic!() };
+    p.props.borders.as_mut().and_then(|b| b.between.as_mut()).unwrap().space = 4.0;
+    assert!(export(&spaced).contains(r"\brdrbtw\brdrdb\brdrw40\brsp80"));
+}
+
+#[test]
 fn compound_borders_round_trip() {
     use craft_wordmodel::props::BorderStyle;
     let lines = [
