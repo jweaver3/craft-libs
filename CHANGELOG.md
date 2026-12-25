@@ -4,6 +4,9 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-ppt-binary: a shape in a .ppt file keeps where its handles are
+- Block arrows, speech bubbles, stars, braces, line callouts, connectors and other shapes from a `.ppt` file came in with their usual proportions whatever had been done with their yellow handles, and wide or tall ones not even with those. They now look as they were drawn.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
