@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-doc-binary: shapes keep their gradient fills
+
+- A shape or text box of a .doc file that is filled with a gradient along a line shows both its colours, in the file's direction, instead of the first one alone. So does a gradient of one colour, which fades to a darker or lighter shade of it.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

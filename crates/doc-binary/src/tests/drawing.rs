@@ -333,6 +333,19 @@ fn dib_becomes_png_and_compressed_metafiles_inflate() {
 }
 
 #[test]
+fn a_shape_filled_with_a_gradient_has_both_its_colours() {
+    // Yellow to green down the shape (msofillShadeScale, focus 100 %).
+    let shape = sp(&[fsp(1, 1026, 0xA00), fopt(&[(0x0180, 7), (0x0181, 0x0000_FFFF), (0x0183, 0x0050_B000), (0x018C, 100)], &[])]);
+    let spas = plc(&[1, 3], &spa(1026, [0, 0, 1440, 720], spa_flags(0, 0, 3, false)));
+    let text = "A\u{8}B\r";
+    let extra_pairs = vec![(40, spas), (50, art_content(&[], &[shape]))];
+    let doc = read(&struct_doc(&StructSpec { text, extra_pairs, ..structured_spec(text, 4) })).expect("opens");
+    let p0 = doc.body.first().and_then(|b| b.as_para()).expect("para");
+    let Some(InlineObject::Shape { fill: Some(Fill::Gradient(g)), .. }) = p0.objects.first() else { panic!("{:?}", p0.objects) };
+    assert_eq!(g.stops.iter().map(|s| s.color).collect::<Vec<_>>(), [Rgb(255, 255, 0), Rgb(0, 176, 80)]);
+}
+
+#[test]
 fn deeply_nested_groups_and_lying_lengths_are_bounded() {
     // 2000 nested group containers: the walk stops at its depth cap (no stack overflow).
     let mut g = sp(&[fsp(1, 2000, 0)]);
