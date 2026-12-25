@@ -170,6 +170,13 @@ pub fn geometry(shape_type: u16, props: &Props) -> Geom {
     if shape_type == TRAPEZOID {
         return trapezoid(props.get(prop::ADJUST_VALUE));
     }
+    // Office gives this type, which no shape of its own has ([MS-ODRAW] §2.4.24: "SHOULD NOT be
+    // used"), to a shape drawn along a path that older programs can't name.
+    if shape_type == OWN_PATH
+        && let Some(paths) = custom_path(props)
+    {
+        return Geom::Custom { paths };
+    }
     if let Some(name) = preset_name(shape_type).filter(|n| craft_drawingml::preset::build(n, 100.0, 100.0, &[]).is_some()) {
         let mut adj = vec![];
         if shape_type == 2
@@ -187,6 +194,9 @@ pub fn geometry(shape_type: u16, props: &Props) -> Geom {
 pub(crate) fn round_rect_adjust(v: i32) -> f64 {
     f64::from(v).clamp(0.0, 10800.0) / 21600.0 * 100_000.0
 }
+
+/// `msosptNotchedCircularArrow`.
+const OWN_PATH: u16 = 100;
 
 /// `msosptTrapezoid`. It has no preset: DrawingML's `trapezoid` is wide at the bottom, OfficeArt's
 /// at the top.
@@ -393,6 +403,49 @@ mod tests {
         assert_eq!(outline(Some(3000)), "M 0 0 L 3000 21600 L 18600 21600 L 21600 0 Z");
         assert_eq!(outline(Some(20000)), "M 0 0 L 10800 21600 L 10800 21600 L 21600 0 Z");
         assert_eq!(outline(Some(u32::MAX)), "M 0 0 L 0 21600 L 21600 21600 L 21600 0 Z", "a negative adjust is 0");
+    }
+
+    /// Some files state an array's length without its header: the points and the segments are all read,
+    /// and what follows them is in its place.
+    #[test]
+    fn an_array_whose_length_leaves_out_its_header_is_read_whole() {
+        let verts: Vec<u8> = [0i16, 0, 100, 0, 100, 60, 60, 100, 0, 100].iter().flat_map(|v| v.to_le_bytes()).collect();
+        // moveTo, lineTo, curveTo, close, end
+        let segs: Vec<u8> = [0x4000u16, 0x0001, 0x2001, 0x6001, 0x8000].iter().flat_map(|v| v.to_le_bytes()).collect();
+        let name: Vec<u8> = "Leaf\0".encode_utf16().flat_map(u16::to_le_bytes).collect();
+        // 0xFFF0: elements of 4 bytes.
+        let v = [&5u16.to_le_bytes()[..], &5u16.to_le_bytes(), &0xFFF0u16.to_le_bytes(), &verts].concat();
+        let s = array(2, &segs);
+        let read = |left_out: usize| {
+            let t = props(
+                &[
+                    (prop::GEO_RIGHT, 100),
+                    (prop::GEO_BOTTOM, 100),
+                    (0x8000 | prop::VERTICES, (v.len() - left_out) as u32),
+                    (0x8000 | prop::SEGMENT_INFO, (s.len() - left_out) as u32),
+                    (0x8000 | prop::NAME, name.len() as u32),
+                ],
+                &[&v[..], &s, &name].concat(),
+            );
+            let mut p = Props::default();
+            p.add_table(&Rec::at(&t, 0).unwrap());
+            let Geom::Custom { paths } = geometry(0, &p) else { panic!("not custom") };
+            (paths[0].d.clone(), p.string(prop::NAME))
+        };
+        assert_eq!(read(6), ("M 0 0 L 100 0 C 100 60 60 100 0 100 Z".to_string(), Some("Leaf".to_string())));
+        assert_eq!(read(6), read(0));
+    }
+
+    /// A shape of type 100 is drawn along the path it holds, and one without a path as the type says.
+    #[test]
+    fn a_shape_of_type_100_has_its_own_path() {
+        let verts: Vec<u8> = [0i16, 100, 50, 0, 100, 100].iter().flat_map(|v| v.to_le_bytes()).collect();
+        let v = array(4, &verts);
+        let t = props(&[(prop::GEO_RIGHT, 100), (prop::GEO_BOTTOM, 100), (0x8000 | prop::VERTICES, v.len() as u32)], &v);
+        let mut p = Props::default();
+        p.add_table(&Rec::at(&t, 0).unwrap());
+        assert_eq!(geometry(100, &p), geometry(0, &p));
+        assert!(matches!(geometry(100, &Props::default()), Geom::Preset { .. }));
     }
 
     #[test]
