@@ -57,6 +57,26 @@ fn wrap_modes_and_offsets() {
 }
 
 #[test]
+fn a_picture_placed_from_where_the_lines_start_is_placed_from_the_column() {
+    // Lines start at the left indent and the hanging first line's own, or their list level's.
+    let place = |para: &str, pos: &str| {
+        let content = format!(
+            r##"<office:document-content {NS_T} {NS_D}><office:automatic-styles><style:style style:name="P" style:family="paragraph"><style:paragraph-properties {para}/></style:style><style:style style:name="fr1" style:family="graphic"><style:graphic-properties style:wrap="run-through" style:horizontal-pos="{pos}" style:horizontal-rel="paragraph-content" style:vertical-pos="from-top" style:vertical-rel="paragraph"/></style:style><text:list-style style:name="L"><text:list-level-style-number text:level="1" style:num-format="1"><style:list-level-properties text:list-level-position-and-space-mode="label-alignment"><style:list-level-label-alignment fo:margin-left="50pt" fo:text-indent="-20pt"/></style:list-level-properties></text:list-level-style-number></text:list-style></office:automatic-styles><office:body><office:text><text:list text:style-name="L"><text:list-item><text:p text:style-name="P"><draw:frame draw:style-name="fr1" text:anchor-type="paragraph" svg:x="10pt" svg:y="0pt" svg:width="20pt" svg:height="20pt"><draw:image xlink:href="Pictures/a.png"/></draw:frame>text</text:p></text:list-item></text:list></office:text></office:body></office:document-content>"##
+        );
+        let png = [b"\x89PNG\r\n\x1a\n".as_slice(), &[7u8; 64]].concat();
+        let d = import(&zip_of(&[("content.xml", content.as_bytes()), ("Pictures/a.png", &png)])).unwrap();
+        // The column's edge has no indent to add when it is saved and read again.
+        let again = import(&crate::text::tests::export_model(&d).unwrap()).unwrap();
+        [&d, &again].map(|d| (float(d).x, float(d).h_align))
+    };
+    let at = |x: f32| [(x, None); 2];
+    assert_eq!(place(r#"fo:margin-left="72pt" fo:text-indent="-36pt""#, "from-left"), at(46.0));
+    assert_eq!(place(r#"fo:margin-left="72pt" fo:text-indent="36pt""#, "from-left"), at(82.0));
+    assert_eq!(place(r#"fo:margin-left="72pt" fo:text-indent="0pt""#, "left"), at(72.0));
+    assert_eq!(place("", "from-left"), at(40.0));
+}
+
+#[test]
 fn an_inline_frame_placed_against_the_text_is_raised_from_its_size() {
     // LibreOffice's style templates: a logo centred on the text (`middle` relative to `text`)
     // stands with its middle at the text's (measured: half the text's ascent less its descent
