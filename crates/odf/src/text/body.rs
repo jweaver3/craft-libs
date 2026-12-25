@@ -2166,7 +2166,8 @@ impl Body<'_> {
                 self.lists.pop();
                 self.item_used.pop();
             }
-            "list-item" | "list-header" => {
+            // (Not LibreOffice's `loext:list-item`, a choice of a drop-down control in a paragraph.)
+            "list-item" | "list-header" if q.starts_with("text:") => {
                 self.end_para();
                 if let Some(l) = self.lists.last_mut() {
                     l.1 = false;

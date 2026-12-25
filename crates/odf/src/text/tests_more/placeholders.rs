@@ -47,6 +47,18 @@ fn placeholders_are_written_back_while_they_show() {
     assert_eq!(controls(&saved), controls(&bytes));
 }
 
+/// LibreOffice's drop-down content control lists its choices as `loext:list-item`s before the text
+/// it shows: no items of a list.
+#[test]
+fn a_drop_down_controls_choices_do_not_end_its_paragraph() {
+    let control = r#"<loext:content-control loext:dropdown="true"><loext:list-item loext:display-text="Red" loext:value="R"/><loext:list-item loext:display-text="Blue" loext:value="B"/>Blue</loext:content-control>"#;
+    let item = |body: &str| format!("<text:list-item><text:p>{body}</text:p></text:list-item>");
+    let list = format!("<text:list>{}{}</text:list>", item(&format!("Colour: {control}, please")), item("Next"));
+    let d = import(&doc(&format!("<text:p>Colour: {control}, please</text:p>{list}"))).unwrap();
+    let got: Vec<_> = d.body.iter().filter_map(|b| b.as_para()).map(|p| (p.text.as_str(), p.props.numbering.is_some())).collect();
+    assert_eq!(got, [("Colour: Blue, please", false), ("Colour: Blue, please", true), ("Next", true)]);
+}
+
 #[test]
 fn an_empty_or_hostile_placeholder_never_panics() {
     let long = "x".repeat(200_000);

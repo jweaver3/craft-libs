@@ -4,6 +4,9 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-odf: text with a drop-down or combo box control is no longer lost
+- A paragraph of an ODT file with LibreOffice's drop-down or combo box content control lost the control's text and everything after it.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
