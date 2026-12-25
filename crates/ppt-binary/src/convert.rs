@@ -1063,6 +1063,7 @@ impl<'a> Ctx<'a> {
                 None
             },
             default_tab: pf.default_tab.map(|t| f64::from(t) / MU),
+            rtl: pf.rtl,
             tabs: pf.tabs.as_ref().map(|t| {
                 t.iter()
                     .map(|(pos, kind)| TabStop {
