@@ -450,6 +450,8 @@ const P_DXA_LEFT: u16 = 0x845E;
 const P_DXA_FIRST: u16 = 0x8460;
 const P_DYA_BEFORE: u16 = 0xA413;
 const P_DYA_AFTER: u16 = 0xA414;
+const P_BEFORE_AUTO: u16 = 0x245B;
+const P_AFTER_AUTO: u16 = 0x245C;
 const P_CHG_TABS_PAPX: u16 = 0xC60D;
 const P_SHD: u16 = 0xC64D;
 const P_BRC: [u16; 5] = [0xC64E, 0xC64F, 0xC650, 0xC651, 0xC652];
@@ -510,6 +512,8 @@ pub(crate) fn papx(p: &ParaProps, ctx: &dyn ParaCtx) -> Grpprl {
         (P_KEEP_FOLLOW, p.keep_next),
         (P_PAGE_BREAK_BEFORE, p.page_break_before),
         (P_WIDOW, p.widow_control),
+        (P_BEFORE_AUTO, p.space_before_auto),
+        (P_AFTER_AUTO, p.space_after_auto),
         (P_CONTEXTUAL, p.contextual_spacing),
         (P_NO_AUTO_HYPH, p.suppress_hyphens),
         (P_NO_LINE_NUMB, p.suppress_line_numbers),

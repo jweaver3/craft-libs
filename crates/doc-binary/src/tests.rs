@@ -7,6 +7,7 @@ use proptest::prelude::*;
 
 use super::read;
 
+mod automatic_spacing;
 mod drawing;
 mod encrypted;
 mod metadata;
