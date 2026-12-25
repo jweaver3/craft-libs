@@ -239,7 +239,8 @@ fn extra_of(e: &CharProps) -> Option<Box<CharProps>> {
         bold: e.bold.filter(|b| !*b),
         italic: e.italic.filter(|b| !*b),
         strike: e.strike.filter(|b| !*b),
-        underline: e.underline.filter(|u| *u != Underline::Single),
+        // A link's underline is not in the format itself (see [`fmt_of`]): any it states is here.
+        underline: e.underline.filter(|u| *u != Underline::Single || e.link.is_some()),
         underline_color: e.underline_color,
         double_strike: set(e.double_strike),
         caps: e.caps,

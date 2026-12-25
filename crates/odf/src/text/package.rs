@@ -1290,10 +1290,7 @@ fn export_as(doc: &Document, mime: &str) -> Result<Vec<u8>, String> {
     let mut draw_defs = std::mem::take(&mut w.draw_defs.defs);
     draw_defs.append(&mut hw.draw_defs.defs);
     let mut draw_xml: String = draw_defs.into_values().collect();
-    // The plain character style index entries' links are in (LibreOffice's Index Link).
-    if w.indexes + hw.indexes > 0 {
-        draw_xml.push_str("<style:style style:name=\"Index_20_Link\" style:display-name=\"Index Link\" style:family=\"text\"/>");
-    }
+    draw_xml.push_str(&super::writer::link_styles([&w, &hw]));
     let styles = page_background(doc, &mut w, styles_xml(doc, &pages, &parts, &hw.style_defs(), &named));
     let styles = styles.replacen(
         "</office:styles>",

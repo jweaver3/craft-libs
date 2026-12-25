@@ -214,6 +214,8 @@ pub(super) struct Writer {
     pub(super) sequences: std::collections::BTreeSet<String>,
     /// Indexes written so far (their names).
     pub(super) indexes: usize,
+    /// Whether a link that doesn't look like one was written (see [`Writer::link_style`]).
+    pub(super) plain_links: bool,
     /// An index's entries are being written: their links are in LibreOffice's Index Link style.
     in_index: bool,
     /// The named dashes, gradients and arrowheads its graphic styles use.
@@ -347,10 +349,42 @@ pub(super) struct Writer {
     part: usize,
 }
 
+/// The plain character styles `writers`' links are in: index entries' (LibreOffice's Index Link),
+/// and those of links that don't look like links.
+pub(super) fn link_styles(writers: [&Writer; 2]) -> String {
+    let index = writers.iter().any(|w| w.indexes > 0).then_some("Index_20_Link");
+    let plain = writers.iter().any(|w| w.plain_links).then_some("Plain_20_Link");
+    let style = |name: &str| {
+        let shown = name.replace("_20_", " ");
+        format!("<style:style style:name=\"{name}\" style:display-name=\"{shown}\" style:family=\"text\"/>")
+    };
+    index.into_iter().chain(plain).map(style).collect()
+}
+
+/// Whether the text of a link, formatted `f`, states an underline.
+fn underlined_link(f: &Fmt) -> bool {
+    f.link.is_some() && f.extra.as_deref().and_then(|e| e.underline).is_some_and(|u| u != craft_wordmodel::props::Underline::None)
+}
+
 impl Writer {
     /// A writer whose names all start with `prefix`.
     pub(super) fn with_prefix(prefix: &'static str) -> Self {
         Writer { prefix, ..Default::default() }
+    }
+
+    /// The attributes naming the style of a link whose text is formatted `f`. LibreOffice shows a
+    /// link that names none in its Internet Link style, underlined and blue: right for a link
+    /// with both an underline and a colour of its own to put over that one. Any other shows no
+    /// more than its text says, and an index entry's looks like the entry.
+    fn link_style(&mut self, f: &Fmt) -> &'static str {
+        if self.in_index {
+            " text:style-name=\"Index_20_Link\" text:visited-style-name=\"Index_20_Link\""
+        } else if underlined_link(f) && f.color.is_some() {
+            ""
+        } else {
+            self.plain_links = true;
+            " text:style-name=\"Plain_20_Link\" text:visited-style-name=\"Plain_20_Link\""
+        }
     }
 
     pub(in crate::text) fn text_style(&mut self, f: &Fmt) -> Option<String> {
@@ -532,11 +566,10 @@ impl Writer {
                         out.push_str(&format!("<text:change-start text:change-id=\"{ct}\"/>"));
                     }
                     if let Some(l) = link {
-                        // An index entry's link looks like the entry, not like a web link.
-                        let look = if self.in_index { " text:style-name=\"Index_20_Link\" text:visited-style-name=\"Index_20_Link\"" } else { "" };
+                        let look = self.link_style(f);
                         out.push_str(&format!("<text:a xlink:type=\"simple\" xlink:href=\"{}\"{look}>", x(l)));
                     }
-                    let fs = Fmt { link: None, ..f.clone() };
+                    let fs = Fmt { link: None, underline: f.underline || (!self.in_index && underlined_link(f)), ..f.clone() };
                     match self.text_style(&fs) {
                         Some(n) => out.push_str(&format!("<text:span text:style-name=\"{n}\">{body}</text:span>")),
                         None => out.push_str(&body),

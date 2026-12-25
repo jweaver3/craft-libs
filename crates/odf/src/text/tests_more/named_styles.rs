@@ -21,6 +21,59 @@ fn styles_of(d: &Document) -> Vec<Option<String>> {
     d.body.iter().filter_map(|b| b.as_para()).map(|p| p.props.style.clone()).collect()
 }
 
+/// "a link", a link with `props`.
+fn linked(props: craft_wordmodel::CharProps) -> Document {
+    let mut d = Document::from_text("a link");
+    let craft_wordmodel::Block::Para(p) = std::sync::Arc::make_mut(&mut d.body[0]) else { panic!("a paragraph") };
+    p.runs[0].props = craft_wordmodel::CharProps { link: Some("https://example.com/".into()), ..props };
+    d
+}
+
+/// The `text:style-name` of the link in `xml`.
+fn link_style(xml: &str) -> Option<&str> {
+    let tag = xml.split("<text:a ").nth(1).expect("a link").split('>').next()?;
+    tag.split("text:style-name=\"").nth(1)?.split('"').next()
+}
+
+/// LibreOffice shows a link that names no style underlined and blue.
+#[test]
+fn a_link_that_looks_like_text_stays_so() {
+    use craft_wordmodel::props::{Rgb, TextColor, Underline};
+    let red = Some(TextColor::Rgb(Rgb(200, 0, 0)));
+    let single = Some(Underline::Single);
+    for (props, own_look) in [
+        (craft_wordmodel::CharProps { style: Some("Hyperlink".into()), ..Default::default() }, true),
+        (craft_wordmodel::CharProps { color: red, underline: single, ..Default::default() }, true),
+        (craft_wordmodel::CharProps::default(), false),
+        (craft_wordmodel::CharProps { color: red, ..Default::default() }, false),
+        (craft_wordmodel::CharProps { underline: single, ..Default::default() }, false),
+    ] {
+        let d = linked(props.clone());
+        let look = |d: &Document| {
+            let p = d.body[0].as_para().unwrap();
+            let c = d.styles.resolve_char(p.props.style.as_deref(), &p.runs[0].props);
+            (c.link.is_some(), c.color, c.underline)
+        };
+        let saved = crate::text::tests::export_model(&d).unwrap();
+        let xml = crate::text::tests::content_of(&saved);
+        match link_style(&xml) {
+            // LibreOffice's own look, under the underline and colour of this link.
+            None => assert!(own_look, "{props:?} {xml}"),
+            Some(name) => {
+                assert!(!own_look, "{props:?} {xml}");
+                let defined = format!(r#"<style:style style:name="{name}""#);
+                assert_eq!(crate::text::tests::styles_of(&saved).matches(&defined).count(), 1, "{props:?}");
+            }
+        }
+        let back = import(&saved).unwrap();
+        assert_eq!(look(&back), look(&d), "{props:?}");
+        // Written again: the style is there once.
+        let again = crate::text::tests::export_model(&back).unwrap();
+        assert_eq!(link_style(&crate::text::tests::content_of(&again)), link_style(&xml), "{props:?}");
+        assert!(crate::text::tests::styles_of(&again).matches("style:name=\"Plain_20_Link\"").count() <= 1);
+    }
+}
+
 #[test]
 fn paragraphs_keep_their_custom_style() {
     let d = open();
