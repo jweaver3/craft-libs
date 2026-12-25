@@ -41,6 +41,7 @@ mod body;
 mod cell_formula;
 mod chart;
 mod datastyle;
+mod effects;
 mod fields;
 mod flat_doc;
 mod forms;

@@ -356,6 +356,9 @@ pub struct BoxLook {
     pub vert: craft_wordmodel::props::TextVert,
     /// A custom shape's geometry as read (ODT; see `ShapeExtra::odf_geometry`).
     pub geometry: Option<std::sync::Arc<String>>,
+    /// Its shadow, glow and soft edges; the shadow is cast in the page's direction, however the
+    /// shape is turned.
+    pub effects: craft_wordmodel::effects::ShapeEffects,
 }
 
 /// A text box's name, and the name of the box its text continues in ([`BoxLook::chain`]).
@@ -387,6 +390,7 @@ impl Default for BoxLook {
             chain: None,
             vert: Default::default(),
             geometry: None,
+            effects: Default::default(),
         }
     }
 }

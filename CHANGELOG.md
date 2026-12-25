@@ -4,6 +4,11 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-odf, craft-flow: a shape keeps its shadow, glow and soft edges in ODT
+
+- A shape's shadow is written and read as `draw:shadow` with its offset, colour and opacity; its blur, a glow and soft edges as LibreOffice's own `loext:` attributes. They used to be lost both ways. `craft_flow::BoxLook` holds them as `effects`.
+- A shadow that turns with its shape is written with the offset it has on the page, as ODF has no other.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

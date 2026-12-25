@@ -21,6 +21,7 @@ pub(in crate::text) fn box_look_attrs(look: &model::BoxLook, defs: &mut crate::t
         pt(b)
     ));
     a.push_str(&fill_attrs(look.fill.as_ref(), true, defs, prefix));
+    a.push_str(&crate::text::effects::effect_attrs(&look.effects));
     // Which way its text runs (§20.404; upward is LibreOffice's own `bt-lr`; stacked letters
     // have no ODF form).
     a.push_str(match look.vert {
@@ -175,6 +176,7 @@ pub(in crate::text) fn shape_look_attrs(look: &model::BoxLook, defs: &mut crate:
         _ => " draw:stroke=\"none\"".to_string(),
     };
     a.push_str(&fill_attrs(look.fill.as_ref(), false, defs, prefix));
+    a.push_str(&crate::text::effects::effect_attrs(&look.effects));
     // Its size is its own unless it resizes to fit its text (LibreOffice otherwise grows and
     // shrinks a shape with text to it).
     a.push_str(&format!(" draw:auto-grow-height=\"{}\" draw:auto-grow-width=\"false\"", look.auto_fit));
@@ -471,6 +473,18 @@ impl Writer {
             // (LibreOffice fills no part of a path with an open part).
             ("draw:path", _) if path.is_some_and(crate::text::path::is_mixed) => ("draw:custom-shape", Some("non-primitive")),
             e => e,
+        };
+        // LibreOffice draws a glow and soft edges only on a custom shape.
+        let (element, geometry) = match element {
+            "draw:rect" | "draw:ellipse" | "draw:path" if look.effects.glow.is_some() || look.effects.soft_edge.is_some() => {
+                let geometry = match element {
+                    "draw:rect" => "rectangle",
+                    "draw:ellipse" => "ellipse",
+                    _ => "non-primitive",
+                };
+                ("draw:custom-shape", Some(geometry))
+            }
+            _ => (element, geometry),
         };
         let mut custom_path = String::new();
         let len = |v: f32, least: f32| if v.is_finite() { v.clamp(least, 1584.0) } else { 72.0 };

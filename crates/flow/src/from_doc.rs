@@ -532,6 +532,24 @@ fn frame_freeform(corner: Option<u32>, w: f32, h: f32) -> craft_wordmodel::freef
 
 /// Comment `c` (a reply to `parent`) of `doc` as a flow comment: its text holds no comments or
 /// notes of its own.
+/// A shape's effects with its shadow in the page's direction: one cast in the shape's own turns
+/// with it, after the shape is mirrored.
+fn page_effects(effects: &craft_wordmodel::effects::ShapeEffects, float: &craft_wordmodel::para::Float) -> craft_wordmodel::effects::ShapeEffects {
+    let mut out = effects.sanitized();
+    if let Some(s) = out.shadow.as_mut().filter(|s| s.rot_with_shape) {
+        if float.flip_h {
+            s.angle = 180.0 - s.angle;
+        }
+        if float.flip_v {
+            s.angle = -s.angle;
+        }
+        s.angle += float.rot;
+        s.rot_with_shape = false;
+        *s = s.sanitized();
+    }
+    out
+}
+
 /// The flow inline for picture, shape or group `o` of `doc` (a member of groups `depth` deep),
 /// its size scaled by `scale` (a group's members are in its own coordinates). A shape or text
 /// box keeps its text, but not notes, comments or boxes of its own. `None` for what a flow has
@@ -541,7 +559,7 @@ fn drawing_inline(doc: &Document, o: &InlineObject, opts: FlowOpts, depth: usize
     let (sx, sy) = scale;
     match o {
         // A freeform needs its paths.
-        InlineObject::Shape { kind, w, h, float, story, fill, stroke, stroke_width, extra, freeform, .. }
+        InlineObject::Shape { kind, w, h, float, story, fill, stroke, stroke_width, extra, freeform, effects, .. }
             if *kind != ShapeKind::Freeform || freeform.is_some() =>
         {
             // A connector stays one in formats that glue them (ODT, with boxes); elsewhere it is a
@@ -558,6 +576,7 @@ fn drawing_inline(doc: &Document, o: &InlineObject, opts: FlowOpts, depth: usize
             let part = story.and_then(|id| doc.parts.get(&id));
             let blocks = part.map(|p| flow_blocks(doc, &p.blocks, 0, inner, links)).unwrap_or_default();
             let look = BoxLook {
+                effects: page_effects(effects, float),
                 fill: fill.clone().filter(|_| kind != ShapeKind::Line),
                 line: stroke.filter(|_| stroke_width.is_finite() && *stroke_width > 0.0).map(|c| (c, stroke_width.min(12.0))),
                 dash: extra.dash.clone(),

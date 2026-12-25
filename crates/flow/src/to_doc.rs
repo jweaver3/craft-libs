@@ -486,7 +486,7 @@ impl<'a> Builder<'a> {
                         .clone()
                         .filter(|_| *kind == craft_wordmodel::para::ShapeKind::Freeform)
                         .map(|f| std::sync::Arc::new((*f).clone().sanitized())),
-                    effects: Default::default(),
+                    effects: look.effects.sanitized(),
                     extra: craft_wordmodel::connector::ShapeExtra {
                         dash: look.dash.clone(),
                         arrow_start: look.arrows.0,

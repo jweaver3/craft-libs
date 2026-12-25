@@ -52,6 +52,8 @@ pub(super) struct Graphic {
     fill_color: Option<Rgb>,
     /// `draw:opacity` (§20.130), percent.
     opacity: Option<f32>,
+    /// Its shadow, glow and soft edges.
+    effects: super::effects::Effects,
     background: Option<Option<Rgb>>,
     /// A drawing shape's line: its style (`draw:stroke`: none, solid, dash), colour and width.
     stroke: Option<String>,
@@ -156,6 +158,7 @@ impl Graphic {
             fill: s("draw:fill"),
             fill_color: get(a, "draw:fill-color").and_then(parse_color),
             opacity: get(a, "draw:opacity").and_then(|v| v.trim().strip_suffix('%')?.trim().parse::<f32>().ok()).filter(|v| v.is_finite()),
+            effects: super::effects::Effects::read(a),
             background: get(a, "fo:background-color").map(|v| parse_color(v).filter(|_| !v.trim().eq_ignore_ascii_case("transparent"))),
             stroke: s("draw:stroke"),
             stroke_color: get(a, "svg:stroke-color").and_then(parse_color),
@@ -210,6 +213,7 @@ impl Graphic {
         fill(&mut self.fill, &parent.fill);
         self.fill_color = self.fill_color.or(parent.fill_color);
         self.opacity = self.opacity.or(parent.opacity);
+        self.effects = self.effects.or(&parent.effects);
         self.background = self.background.or(parent.background);
         fill(&mut self.stroke, &parent.stroke);
         self.stroke_color = self.stroke_color.or(parent.stroke_color);
@@ -284,6 +288,7 @@ impl Graphic {
             chain: None,
             vert: Default::default(),
             geometry: None,
+            effects: self.effects.of_shape(),
         }
     }
 
@@ -312,6 +317,7 @@ impl Graphic {
             chain: None,
             vert: self.vert.unwrap_or_default(),
             geometry: None,
+            effects: self.effects.of_shape(),
         }
     }
 }
