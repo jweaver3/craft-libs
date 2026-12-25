@@ -629,6 +629,11 @@ impl Reader {
                     level.start = value.clamp(0, 32_767) as u32;
                 }
             }
+            "f" => {
+                if let Some(level) = self.list_cur.last_mut() {
+                    level.font = self.fonts.get(&value).cloned();
+                }
+            }
             "listid" => {
                 self.list_cur_id = value;
                 if self.lists.len() < 4096 {
