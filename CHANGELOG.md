@@ -4,6 +4,9 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-pptx: a table keeps its shadow, glow, reflection and soft edges
+- They were left out on opening and on saving a `.pptx`. They are now on the table's shape (`Shape::effects`), as for other shapes.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

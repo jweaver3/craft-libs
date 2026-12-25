@@ -246,6 +246,19 @@ fn table_direction_and_column_order_survive_two_saves() {
     }
 }
 
+/// The effects of a table are a property of the table (`a:tblPr`), not of its frame.
+#[test]
+fn a_tables_effects_survive_a_save() {
+    let glow = craft_pptx::style::Glow { color: ColorRef::rgb(Rgba::rgb(10, 20, 30)), radius: 4.0 };
+    let effects = craft_pptx::Effects { glow: Some(glow), soft_edge: Some(2.5), ..Default::default() };
+    let mut p = deck();
+    for effects in [Some(effects.clone()), None] {
+        add(&mut p, Shape { kind: ShapeKind::Table(Table::new(1, 1, 200.0, 30.0)), effects, ..Default::default() });
+    }
+    let q = round_trip(&p);
+    assert_eq!(q.slides[0].shapes.iter().map(|s| s.effects.clone()).collect::<Vec<_>>(), [Some(effects), None]);
+}
+
 /// From DeckCraft's `crates/pptx/src/lib.rs`: the theme of a written deck, and of a `.thmx`
 /// holding that theme part.
 #[test]
