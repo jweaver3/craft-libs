@@ -4,7 +4,7 @@
 //! (`table:align`, `style:rel-width`) and its rows' heights (`style:row-height`,
 //! `style:min-row-height`), read into WordCraft's document and written back.
 
-use crate::text::tests::{NS_T, content_of, package};
+use crate::text::tests::{NS_T, content_of, export_model, package};
 use crate::text::{export, import};
 use craft_wordmodel::Align;
 use craft_wordmodel::props::HeightRule;
@@ -304,6 +304,25 @@ fn a_table_in_a_cell_shares_out_no_page_width() {
         // The equal split main gives, which layout fits to the cell (not two page-wide columns).
         let equal = inner.grid.windows(2).all(|w| (w[0] - w[1]).abs() < 0.01);
         assert!(equal && inner.grid.first().is_some_and(|w| *w < 300.0), "{style}: {:?}", inner.grid);
+    }
+}
+
+/// A table narrower than the cell it stands in keeps the width it states: as a part of the page's
+/// text width, it would be that part of the cell.
+#[test]
+fn an_aligned_table_in_a_cell_keeps_its_own_width() {
+    let styles = r#"<style:style style:name="W" style:family="table-column"><style:table-column-properties style:column-width="150pt"/></style:style><style:style style:name="N" style:family="table-column"><style:table-column-properties style:column-width="100pt"/></style:style><style:style style:name="R" style:family="table"><style:table-properties style:width="100pt" table:align="right"/></style:style>"#;
+    let table = r#"<table:table table:style-name="R"><table:table-column table:style-name="N"/><table:table-row><table:table-cell><text:p>a</text:p></table:table-cell></table:table-row></table:table>"#;
+    let body = format!(
+        r#"<table:table><table:table-column table:style-name="W"/><table:table-row><table:table-cell>{table}</table:table-cell></table:table-row></table:table>"#
+    );
+    let read = doc(styles, &body);
+    let saved = import(&export_model(&read).unwrap()).unwrap();
+    for d in [read, saved] {
+        let outer = d.body.iter().find_map(|b| b.as_table()).unwrap();
+        let props = &outer.rows[0].cells[0].blocks.iter().find_map(|b| b.as_table()).unwrap().props;
+        assert!(props.align == Some(Align::Right) && props.width_pct.is_none(), "{props:?}");
+        assert!(props.width.is_some_and(|w| (w - 100.0).abs() < 0.1), "{props:?}");
     }
 }
 
