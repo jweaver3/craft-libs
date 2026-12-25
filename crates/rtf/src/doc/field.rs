@@ -8,6 +8,11 @@
 //! it: a field's result is drawn as one piece that does not wrap, so a long `MERGEFIELD` result
 //! in a narrow table cell would overflow it. Only `import` keeps fields: `parse`, the flow
 //! reader, reads their results as text.
+//!
+//! A phonetic guide is an `EQ` field without a result: both of its texts stand in the
+//! instruction. Both readers make it an [`Inline::Ruby`].
+
+use craft_wordmodel::eq::parse_phonetic_guide;
 
 use super::reader::Reader;
 use super::state::Dest;
@@ -35,6 +40,8 @@ pub(super) struct OpenField {
     hidden: bool,
     /// Opened in hidden text: a `\plain` inside the group cannot reveal it at the close.
     opened_hidden: bool,
+    /// The formatting of an `EQ` instruction's last text, a phonetic guide's base text.
+    base_fmt: Option<Fmt>,
 }
 
 impl Reader {
@@ -42,7 +49,7 @@ impl Reader {
     pub(super) fn open_field(&mut self) {
         // A field inside hidden text opens anyway: the hidden text of its result drops with
         // it (the field's own close then refuses to make it, #7116).
-        if !self.marks_on || self.st.dest != Dest::Body || self.open_fields.len() >= MAX_OPEN {
+        if self.st.dest != Dest::Body || self.open_fields.len() >= MAX_OPEN {
             return;
         }
         let Some(index) = self.st.field else { return };
@@ -61,7 +68,20 @@ impl Reader {
             locked: false,
             hidden: false,
             opened_hidden: self.st.hidden,
+            base_fmt: None,
         });
+    }
+
+    /// `s` was added to the instruction of the field being read.
+    pub(super) fn note_guide_format(&mut self, s: &str) {
+        let Some(index) = self.st.field.filter(|_| s.chars().any(|c| !c.is_whitespace() && c != ')')) else { return };
+        let guide = |instr: &String| instr.trim_start().get(..2).is_some_and(|name| name.eq_ignore_ascii_case("eq"));
+        if self.open_fields.last().is_some_and(|f| f.index == index) && self.fields.get(index).is_some_and(guide) {
+            let fmt = self.text_fmt();
+            if let Some(f) = self.open_fields.last_mut() {
+                f.base_fmt = Some(fmt);
+            }
+        }
     }
 
     /// `\fldrslt` and `\fldlock`, read in a field's group.
@@ -108,18 +128,23 @@ impl Reader {
         let Some(f) = self.open_fields.pop() else { return };
         // Hidden at the close — or at the open, which a `\plain` inside the group cannot
         // undo: the whole field sits in hidden text, and stays out with it.
-        if !f.result || f.hidden || f.para != self.para_seq || self.st.hidden || f.opened_hidden {
+        if f.hidden || f.para != self.para_seq || self.st.hidden || f.opened_hidden {
             return;
         }
         let instr = self.fields.get(f.index).map_or("", |s| s.trim());
-        if !page_dependent(instr) {
+        let guide = parse_phonetic_guide(instr);
+        if guide.is_none() && !(f.result && self.marks_on && page_dependent(instr)) {
             return;
         }
         let instr = instr.to_string();
         // An empty result has no run to carry the group's revision marks.
         let group = self.text_fmt();
         let Some((result, fmt)) = result_text(&self.para.inlines, &f, &group) else { return };
-        let field = Inline::Field { instr, result, fmt, locked: f.locked };
+        let field = match guide {
+            Some(g) if result.is_empty() => Inline::Ruby { base: g.base, ruby: g.ruby, fmt: f.base_fmt.unwrap_or(fmt) },
+            Some(_) => return,
+            None => Inline::Field { instr, result, fmt, locked: f.locked },
+        };
         let inlines = &mut self.para.inlines;
         inlines.truncate(f.start);
         if let (Some(n), Some(Inline::Text(t, _))) = (f.tail_from, inlines.last_mut()) {

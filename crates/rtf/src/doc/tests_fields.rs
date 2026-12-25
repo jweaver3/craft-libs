@@ -48,6 +48,26 @@ fn a_page_field_in_the_footer_is_a_field_not_its_stored_number() {
     assert_eq!(f[0].0.matches("Pag. ").count(), 1, "{f:?}");
 }
 
+/// Word and LibreOffice store a phonetic guide as an EQ field without a result.
+#[test]
+fn a_phonetic_guide_field_keeps_its_base_text_and_reading() {
+    // The base text's formatting is set inside the instruction, after the reading's.
+    let rtf = br#"{\rtf1\ansi\pard A{\field{\*\fldinst {EQ \\* jc2 \\* "Font:MS Mincho" \\* hps10 \\o\\ad(\\s\\up 9(}{\fs10 \u12363?\u12435?}{),}{\b\fs30 \u28450?\u23383?}{)}}{\fldrslt }}B
+\par {\field{\*\fldinst EQ \\* jc0 \\* hps10 \\o(\\s\\up 9(r),b)}{\fldrslt shown}}\par}"#;
+    let d = import(rtf).unwrap();
+    let paras: Vec<_> = d.body.iter().filter_map(|b| b.as_para()).collect();
+    assert!(paras[0].text.starts_with('A') && paras[0].text.ends_with('B'), "{:?}", paras[0].text);
+    let [InlineObject::Ruby { base, ruby, .. }] = paras[0].objects.as_slice() else { panic!("{:?}", paras[0].objects) };
+    assert_eq!((base.as_str(), ruby.as_str()), ("漢字", "かん"));
+    let props = paras[0].props_of_char(1);
+    assert_eq!((props.bold, props.size), (Some(true), Some(15.0)));
+    // One with a result shows that.
+    assert_eq!((paras[1].text.as_str(), paras[1].objects.len()), ("shown", 0));
+    // The flow reader, which makes no fields, keeps the guide too.
+    let flow = parse(rtf).unwrap();
+    assert!(format!("{flow:?}").contains(r#"Ruby { base: "漢字", ruby: "かん""#));
+}
+
 #[test]
 fn page_fields_in_the_body_keep_their_code_result_and_lock() {
     let rtf = br#"{\rtf1\ansi

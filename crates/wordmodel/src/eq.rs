@@ -7,6 +7,12 @@
 //! `\* enlarge` (the app's own; nothing is written for the default "shrink text" style). In a
 //! `.docx` the style is Word's: the font sizes of the field code's runs (the text smaller than the
 //! symbol, or the symbol larger than the text), so the marker never reaches a file.
+//!
+//! In `.doc` and `.rtf` files a phonetic guide is an EQ field too, its reading raised over its base
+//! text: ` EQ \* jc2 \* "Font:MS Mincho" \* hps10 \o\ad(\s\up 9(かんじ),漢字)`
+//! ([`parse_phonetic_guide`]).
+
+use crate::para::RubyAlign;
 
 /// How the overstruck arguments line up.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -59,56 +65,109 @@ pub fn parse_overstrike(instr: &str) -> Option<Overstrike> {
         };
         rest = r.get(2..)?;
     }
-    // Arguments up to the matching `)`, split at top-level `,` or `;` (the list separator).
     let mut args = Vec::new();
-    let mut cur = String::new();
-    let mut depth = 0usize;
-    let mut chars = rest.chars();
-    let mut closed = false;
-    while let Some(c) = chars.next() {
-        match c {
-            '\\' => {
-                cur.push(c);
-                if let Some(n) = chars.next() {
-                    cur.push(n);
-                }
-            }
-            '(' => {
-                depth = depth.saturating_add(1);
-                cur.push(c);
-            }
-            ')' if depth == 0 => {
-                closed = true;
-                break;
-            }
-            ')' => {
-                depth -= 1;
-                cur.push(c);
-            }
-            ',' | ';' if depth == 0 => {
-                if args.len() < MAX_ARGS {
-                    args.push(arg_text(&cur));
-                }
-                cur.clear();
-            }
-            c => cur.push(c),
-        }
-    }
-    if !closed {
-        return None;
-    }
-    if args.len() < MAX_ARGS {
-        args.push(arg_text(&cur));
+    let mut list = argument_list(rest)?;
+    while args.len() < MAX_ARGS {
+        let Some(i) = separator(list) else {
+            args.push(arg_text(list));
+            break;
+        };
+        args.push(arg_text(list.get(..i)?));
+        list = list.get(i + 1..)?;
     }
     Some(Overstrike { align, args })
+}
+
+/// A phonetic guide stored as an EQ field.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct PhoneticGuide {
+    pub base: String,
+    /// The reading over the base text.
+    pub ruby: String,
+    pub align: RubyAlign,
+    /// Font size of the reading, in points.
+    pub size: f32,
+    /// How far the reading is raised, baseline to baseline, in points.
+    pub raise: Option<f32>,
+}
+
+/// Parse the EQ field of a phonetic guide; `None` for any other field. What tells a guide from
+/// another overstrike is its `\* hps` (the reading's size in half-points) and a raised first
+/// argument. `\* jc` numbers the alignments in the order of [`RubyAlign::ALL`].
+pub fn parse_phonetic_guide(instr: &str) -> Option<PhoneticGuide> {
+    let t = instr.trim_start();
+    if !t.get(..2)?.eq_ignore_ascii_case("eq") {
+        return None;
+    }
+    let mut rest = t.get(2..)?.trim_start();
+    let (mut align, mut size) = (RubyAlign::default(), None);
+    while let Some(r) = rest.strip_prefix("\\*") {
+        let r = r.trim_start();
+        let end = match r.strip_prefix('"') {
+            Some(quoted) => quoted.find('"')? + 2,
+            None => r.find(|c: char| c.is_whitespace() || c == '\\')?,
+        };
+        let (word, after) = r.split_at_checked(end)?;
+        if let Some(n) = word.strip_prefix("hps") {
+            size = n.parse::<u16>().ok().filter(|n| *n > 0);
+        } else if let Some(n) = word.strip_prefix("jc") {
+            align = n.parse::<usize>().ok().and_then(|n| RubyAlign::ALL.get(n)).copied().unwrap_or_default();
+        }
+        rest = after.trim_start();
+    }
+    // `\o`, and `\al`, `\ac`, `\ar` or `\ad`, which say again what `\* jc` said.
+    let (switches, list) = rest.split_once('(')?;
+    if !switches.get(..2)?.eq_ignore_ascii_case("\\o") {
+        return None;
+    }
+    let list = argument_list(list)?;
+    let i = separator(list)?;
+    // A comma in the base text is not always escaped: all that follows the reading is the base.
+    let (reading, base) = (list.get(..i)?.trim(), list.get(i + 1..)?);
+    let raised = reading.get(..5).filter(|s| s.eq_ignore_ascii_case("\\s\\up")).and(reading.get(5..))?.trim_start();
+    let raise = raised.split('(').next().and_then(|n| n.trim().parse::<u16>().ok()).map(f32::from);
+    let (base, ruby) = (arg_text(base).trim().to_string(), arg_text(reading).trim().to_string());
+    (!base.is_empty() && !ruby.is_empty()).then_some(PhoneticGuide { base, ruby, align, size: f32::from(size?) / 2.0, raise })
+}
+
+/// What stands before the `)` that closes an argument list.
+fn argument_list(s: &str) -> Option<&str> {
+    top_level(s, |c| c == ')').and_then(|i| s.get(..i))
+}
+
+/// Where the first argument ends: at the list separator, `,` or `;`.
+fn separator(s: &str) -> Option<usize> {
+    top_level(s, |c| matches!(c, ',' | ';'))
+}
+
+/// The first character `wanted` that is neither escaped nor inside brackets.
+fn top_level(s: &str, wanted: impl Fn(char) -> bool) -> Option<usize> {
+    let mut depth = 0usize;
+    let mut chars = s.char_indices();
+    while let Some((i, c)) = chars.next() {
+        match c {
+            '\\' => {
+                chars.next();
+            }
+            c if depth == 0 && wanted(c) => return Some(i),
+            '(' => depth = depth.saturating_add(1),
+            ')' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+    }
+    None
 }
 
 /// An argument's text: escapes (`\,` `\(` `\)` `\\`) become the character, nested switches
 /// (`\s\up4(…)`) and their brackets are dropped, leaving what they show.
 fn arg_text(s: &str) -> String {
     let mut out = String::new();
+    // A switch was just read: a bracket now is its own. The open brackets, and which are a switch's.
+    let (mut switch, mut open) = (false, Vec::new());
     let mut it = s.chars().peekable();
     while let Some(c) = it.next() {
+        let after_switch = std::mem::take(&mut switch);
         match c {
             '\\' => match it.peek().copied() {
                 Some(n @ (',' | '(' | ')' | '\\' | ';')) => {
@@ -120,10 +179,17 @@ fn arg_text(s: &str) -> String {
                     while it.next_if(char::is_ascii_alphabetic).is_some() {}
                     while it.next_if(|n| *n == ' ').is_some() {}
                     while it.next_if(|n| n.is_ascii_digit() || *n == '-' || *n == '.').is_some() {}
+                    switch = true;
                 }
                 None => {}
             },
-            '(' | ')' => {}
+            '(' => {
+                open.push(after_switch);
+                if !after_switch {
+                    out.push(c);
+                }
+            }
+            ')' if open.pop() == Some(true) => {}
             c => out.push(c),
         }
     }
@@ -306,6 +372,34 @@ mod tests {
         assert!(parse_overstrike("PAGE").is_none());
         assert!(parse_overstrike("eq \\o(unclosed").is_none());
         assert!(Enclosure::parse("eq \\o(a,b)").is_none());
+        // A bracket that no switch opened is text.
+        assert_eq!(parse_overstrike("eq \\o(\\s\\up 4(f(x)),y)").unwrap().args, ["f(x)", "y"]);
         assert!(fits_enclosure("字") && fits_enclosure("12") && !fits_enclosure("字字") && !fits_enclosure("123") && !fits_enclosure(""));
+    }
+
+    #[test]
+    fn parses_phonetic_guides() {
+        let g = parse_phonetic_guide(" EQ \\* jc2 \\* \"Font:MS Mincho\" \\* hps10 \\o\\ad(\\s\\up 9(かんじ),漢字)").unwrap();
+        assert_eq!((g.base.as_str(), g.ruby.as_str(), g.align), ("漢字", "かんじ", RubyAlign::DistributeSpace));
+        assert_eq!((g.size, g.raise), (5.0, Some(9.0)));
+        // A comma or bracket in the base text, escaped or not, belongs to it.
+        for base in ["f\\(1\\,2\\)", "f(1,2)", "f(1),2"] {
+            let g = parse_phonetic_guide(&format!("eq \\* jc0 \\* hps12 \\o(\\s\\up 10(r),{base})")).unwrap();
+            assert_eq!((g.base, g.ruby), (base.replace('\\', ""), "r".to_string()));
+        }
+        let not_guides = [
+            "eq \\o\\ac(○,字)",
+            "eq \\o(\\s\\up 5(2),\\s\\do 5(1))",
+            "eq \\* hps10 \\o(a,b)",
+            "eq \\* hps10 \\o(\\s\\up 9(a),b",
+            "eq \\* hps10 \\o(\\s\\up 9(a))",
+            "eq \\* \"hps10",
+            "eq",
+            "漢字",
+            "PAGE",
+        ];
+        for other in not_guides {
+            assert_eq!(parse_phonetic_guide(other), None, "{other}");
+        }
     }
 }

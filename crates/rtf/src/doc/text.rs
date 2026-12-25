@@ -291,6 +291,7 @@ impl Reader {
                     && f.len() < 4096
                 {
                     f.push_str(s);
+                    self.note_guide_format(s);
                 }
             }
             Dest::Pict => {

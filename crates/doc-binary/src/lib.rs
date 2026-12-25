@@ -41,11 +41,13 @@ pub use write::write;
 
 use std::sync::Arc;
 
+use craft_wordmodel::eq::parse_phonetic_guide;
 use craft_wordmodel::link::hyperlink_target;
 use craft_wordmodel::para::InlineObject;
 use craft_wordmodel::para::NoteKind;
 use craft_wordmodel::para::Paragraph;
 use craft_wordmodel::para::Run;
+use craft_wordmodel::para::ruby_raise;
 use craft_wordmodel::props::CharProps;
 use craft_wordmodel::props::NumRef;
 use craft_wordmodel::section::HeaderSet;
@@ -1066,6 +1068,7 @@ fn anchor_props(ctx: &WalkCtx<'_>, cp: u32) -> CharProps {
 /// and each copy is charged to `work` ([`MAX_WORK`]); once that is spent the rest of the
 /// result is kept as plain text (#3708).
 fn finish_field(pb: &mut ParaBuild, f: FieldBuild, work: &Work) {
+    let Some(f) = phonetic_guide(pb, f) else { return };
     let instr = f.instr.trim().to_string();
     let result = f.sep.unwrap_or_default();
     if let Some(target) = hyperlink_target(&instr) {
@@ -1116,6 +1119,33 @@ fn symbol_operand(chpx: &[u8]) -> Option<(u16, u16)> {
         }
     }
     None
+}
+
+/// Emit a phonetic guide: an EQ field without a result, both its texts stand in the instruction.
+/// Any other field is handed back.
+fn phonetic_guide(pb: &mut ParaBuild, f: FieldBuild) -> Option<FieldBuild> {
+    let shown = f.sep.as_ref().is_some_and(|result| !result.text.trim().is_empty());
+    let Some(guide) = parse_phonetic_guide(&f.instr).filter(|_| !shown) else { return Some(f) };
+    let base_size = f.anchor.size.unwrap_or(guide.size * 2.0).clamp(1.0, 1584.0);
+    let size = guide.size.clamp(1.0, 1584.0);
+    let raise = guide.raise.unwrap_or_else(|| ruby_raise(0.0, base_size, size)).clamp(0.0, 1584.0);
+    pb.push('\u{FFFC}', f.anchor);
+    pb.objects.push(InlineObject::Ruby {
+        base: guide.base,
+        ruby: guide.ruby,
+        align: guide.align,
+        size,
+        raise,
+        base_size,
+        lang: String::new(),
+        props: Default::default(),
+    });
+    None
+}
+
+/// An EQ field's instruction, as far as it was read.
+fn is_eq(instr: &str) -> bool {
+    instr.trim_start().get(..2).is_some_and(|name| name.eq_ignore_ascii_case("eq"))
 }
 
 /// `sprmPIlfo` operand (a signed 16-bit value, [MS-DOC] §2.6.2) → the num id, if the
@@ -1193,7 +1223,13 @@ fn push_formatted<'a>(pb: &mut ParaBuild, cp: u32, c: char, ctx: &WalkCtx<'a>, f
             // Inside a field, characters are recorded for the field object instead of shown;
             // `finish_field` emits the visible text (hyperlink runs or one object anchor).
             Some(result) => result.push(c, props),
-            None => f.instr.push(c),
+            None => {
+                f.instr.push(c);
+                // An EQ field shows what its instruction says, in that text's formatting.
+                if !c.is_whitespace() && c != ')' && is_eq(&f.instr) {
+                    f.anchor = props;
+                }
+            }
         },
         None => pb.push(c, props),
     }
