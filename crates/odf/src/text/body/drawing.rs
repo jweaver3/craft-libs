@@ -102,6 +102,9 @@ impl Body<'_> {
                 let (h, v) = std::mem::take(&mut self.shape_flip);
                 f.flip_h |= h;
                 f.flip_v ^= v;
+                if h != v {
+                    f.rot = crate::text::frames::other_way(f.rot);
+                }
             }
             // Kept when it floats, or turns or mirrors the object in line.
             let float = float.filter(|f| {
