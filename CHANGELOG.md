@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-doc-binary: footnotes and endnotes keep their numbering
+
+- The place, number format, first number and restart rule of footnotes and endnotes are kept when a .doc file is read or saved. Every file read as 1, 2, 3 and i, ii, iii from the start, and endnotes in a saved file were numbered 1, 2, 3.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

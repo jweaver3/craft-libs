@@ -26,6 +26,7 @@ mod fmt;
 mod list;
 mod media;
 mod metadata;
+mod note_options;
 mod notes;
 mod officeart;
 mod piece;
@@ -322,7 +323,8 @@ pub fn read_with_limits(bytes: &[u8], password: Option<&str>, limits: Limits) ->
     doc.numbering = Arc::new(list::parse(&table, &fib, &fonts));
     let sheet: StyleSheet = StyleSheet::clone(&doc.styles);
     let revs = rmark::Revisions::new(&table, &fib);
-    let sects = sections::parse(&word, &table, &fib, &revs);
+    let mut sects = sections::parse(&word, &table, &fib, &revs);
+    note_options::settle(&mut sects, &word, &table, &fib, &mut doc);
     let stories = sections::header_stories(&table, &fib);
     // Subdocument layout in the CP space: main document, footnotes, headers, comments,
     // endnotes, text boxes, header text boxes.

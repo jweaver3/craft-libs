@@ -5,6 +5,7 @@ use craft_wordmodel::props::PropChange;
 use craft_wordmodel::section::{Columns, SectionProps, SectionStart};
 
 use crate::fib::{Fib, pair};
+use crate::note_options::{S_FPC, S_N_EDN, S_N_FTN, S_NFC_EDN, S_NFC_FTN, S_RNC_EDN, S_RNC_FTN};
 use crate::rmark::{self, PropRMark, Revisions};
 use crate::sprm::{self, Prl};
 
@@ -152,6 +153,7 @@ fn apply_section(s: &mut SectionProps, prl: &Prl) {
                 _ => SectionStart::NextPage,
             };
         }
+        S_FPC | S_RNC_FTN | S_RNC_EDN | S_N_FTN | S_NFC_FTN | S_N_EDN | S_NFC_EDN => crate::note_options::apply(s, prl),
         S_TITLE_PAGE => s.title_page = prl.operand.first().is_some_and(|&v| v != 0),
         S_CCOLUMNS => {
             if let Some(c) = s16(prl) {

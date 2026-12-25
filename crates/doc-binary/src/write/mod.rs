@@ -15,6 +15,7 @@
 mod fkp;
 mod grpprl;
 mod lists;
+mod note_options;
 mod picture;
 mod story;
 mod styles;
@@ -119,7 +120,8 @@ pub fn write(doc: &Document) -> Result<Vec<u8>, DocbinError> {
     for (_, s) in &sections {
         pad_to(&mut word, 2);
         sepx_at.push(word.len() as u32);
-        let g = grpprl::sepx(s);
+        let mut g = grpprl::sepx(s);
+        note_options::sprms(&mut g, doc, s);
         word.extend_from_slice(&(g.len() as u16).to_le_bytes());
         word.extend_from_slice(&g.0);
     }
@@ -383,7 +385,7 @@ fn fib(cb_mac: u32, ccp: [u32; 4], pairs: &HashMap<usize, (u32, u32)>, has_pic: 
     v
 }
 
-/// A Dop97 ([MS-DOC] §2.7.4): footnotes at the bottom of the page, endnotes at the end of the
+/// A Dop97 ([MS-DOC] §2.7.4): unless the document says otherwise, footnotes at the bottom of the page, endnotes at the end of the
 /// document, both numbered from 1; the default tab stop, hyphenation zone and the settings the
 /// document carries; 100 % zoom.
 fn dop(doc: &Document) -> Vec<u8> {
@@ -391,7 +393,7 @@ fn dop(doc: &Document) -> Vec<u8> {
     let mut v = vec![0u8; DOP97_LEN];
     // fFacingPages (different odd and even headers), fpc = 1 (bottom of page).
     v[0] = u8::from(s.even_odd_headers) | (1 << 5);
-    v[2..4].copy_from_slice(&(1u16 << 2).to_le_bytes()); // rncFtn 0, nFtn 1
+    note_options::dop(&mut v, doc);
     let mut flags: u32 = 0;
     if s.auto_hyphenation {
         flags |= 1 << 12; // fAutoHyphen
@@ -413,8 +415,6 @@ fn dop(doc: &Document) -> Vec<u8> {
     v[20..24].copy_from_slice(&dttm(&doc.core.created).to_le_bytes());
     v[24..28].copy_from_slice(&dttm(&doc.core.modified).to_le_bytes());
     v[32..34].copy_from_slice(&(doc.core.revision.clamp(1, u16::MAX as u32) as u16).to_le_bytes());
-    v[52..54].copy_from_slice(&(1u16 << 2).to_le_bytes()); // rncEdn 0, nEdn 1
-    v[54..56].copy_from_slice(&3u16.to_le_bytes()); // epc: end of document
     v[82..84].copy_from_slice(&((100u16 << 3) | (1 << 12)).to_le_bytes()); // pctWwdSaved, zkSaved
     v
 }
