@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-print: driver choices written with a tab are offered
+
+- `parse_ppd` reads a choice that a PPD separates from its keyword by a tab. Several Brother drivers write their resolutions that way, so the option was missing or offered one choice only.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
