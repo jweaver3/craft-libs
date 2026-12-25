@@ -4,6 +4,9 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-ppt-binary: vertical and turned text in a .ppt file stays so
+- Text that runs down or up in a shape, or is turned by a quarter or a half, came in as ordinary horizontal text. It now keeps its direction.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
