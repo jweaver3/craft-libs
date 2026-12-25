@@ -47,6 +47,27 @@ fn an_unedited_paragraph_is_written_as_it_was_read() {
     assert!(content_of(&export(&back).unwrap()).contains(PARA));
 }
 
+/// Markup is cut out of the part by its places in it, whatever a byte-order mark or UTF-16 adds.
+#[test]
+fn a_part_with_a_byte_order_mark_is_written_as_it_was_read() {
+    use std::io::Write;
+    let para = r#"<text:p text:style-name="Standard">Größe <text:span>one</text:span></text:p>"#;
+    let content = format!(
+        r#"<office:document-content {NS_T}><office:body><office:text>{para}<text:p>two</text:p></office:text></office:body></office:document-content>"#
+    );
+    let utf16 = |bytes: fn(u16) -> [u8; 2]| std::iter::once(0xFEFF).chain(content.encode_utf16()).flat_map(bytes).collect::<Vec<u8>>();
+    for part in [format!("\u{FEFF}{content}").into_bytes(), utf16(u16::to_le_bytes), utf16(u16::to_be_bytes)] {
+        let mut z = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        for (name, data) in [("mimetype", b"application/vnd.oasis.opendocument.text".as_slice()), ("content.xml", &part)] {
+            z.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
+            z.write_all(data).unwrap();
+        }
+        let saved = content_of(&export(&import(&z.finish().unwrap().into_inner()).unwrap()).unwrap());
+        assert!(saved.replace('\n', "").contains(&format!("{para}<text:p>two</text:p>")), "{saved}");
+        craft_xml::Options::default().strict().parse(saved.as_bytes()).unwrap();
+    }
+}
+
 #[test]
 fn an_edited_paragraph_is_written_from_the_model() {
     let mut d = doc();
