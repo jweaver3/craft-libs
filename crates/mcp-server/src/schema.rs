@@ -61,6 +61,42 @@ fn type_matches(t: &str, v: &Value) -> bool {
     }
 }
 
+/// Up to here every whole number has a double of its own.
+const MAX_WHOLE_DOUBLE: f64 = 9_007_199_254_740_992.0;
+
+/// Write the whole numbers of tool `name`'s arguments as integers where its input schema as
+/// `defs` list it asks for one. JSON Schema counts `2.0` as an integer, and a client that keeps
+/// every number as a double sends that; serde_json reads it as a float, which the tool's own
+/// `as_i64` would not take.
+pub(crate) fn whole_numbers(defs: &[Value], name: &str, args: &mut Value) {
+    if let Some(def) = defs.iter().find(|d| d["name"] == name) {
+        whole_numbers_of(&def["inputSchema"], args);
+    }
+}
+
+fn whole_numbers_of(schema: &Value, v: &mut Value) {
+    for alternative in schema["anyOf"].as_array().into_iter().flatten() {
+        whole_numbers_of(alternative, v);
+    }
+    match v {
+        Value::Number(n) => {
+            let integer = match &schema["type"] {
+                Value::Array(types) => types.iter().any(|t| t == "integer"),
+                t => t == "integer",
+            };
+            if integer
+                && n.is_f64()
+                && let Some(f) = n.as_f64().filter(|f| f.fract() == 0.0 && f.abs() <= MAX_WHOLE_DOUBLE)
+            {
+                *v = json!(f as i64);
+            }
+        }
+        Value::Array(items) => items.iter_mut().for_each(|item| whole_numbers_of(&schema["items"], item)),
+        Value::Object(fields) => fields.iter_mut().for_each(|(k, field)| whole_numbers_of(&schema["properties"][k.as_str()], field)),
+        _ => {}
+    }
+}
+
 /// Check `args` against tool `name`'s input schema as `defs` list it (top level): unknown tool,
 /// missing required arguments, unknown arguments, type and enum mismatches.
 pub fn check_arguments(defs: &[Value], name: &str, args: &Value) -> Result<(), String> {

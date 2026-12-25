@@ -5,7 +5,7 @@ use std::io::{BufRead, Write};
 use serde_json::{Value, json};
 
 use crate::content::{Contents, text_result};
-use crate::schema::{check_arguments, check_prompt_arguments};
+use crate::schema::{check_arguments, check_prompt_arguments, whole_numbers};
 
 /// The newest protocol revision we speak; offered when the client asks for one we don't know.
 pub const PROTOCOL_VERSION: &str = "2025-06-18";
@@ -39,7 +39,7 @@ pub trait Tools {
     fn list(&mut self) -> Vec<Value>;
     /// Run tool `name`. The server calls it right after the [`Tools::list`] its arguments were
     /// checked against ([`crate::check_arguments`]), so it runs the tool as that listing defined
-    /// it. Failures are tool results with `isError: true` ([`crate::text_result`]); it never
+    /// it. A whole number sent as `2.0` for an integer arrives as `2`. Failures are tool results with `isError: true` ([`crate::text_result`]); it never
     /// panics on hostile arguments.
     fn call(&mut self, name: &str, args: &Value) -> Value;
     /// The resources `resources/list` serves (MCP `Resource`: uri, name, description, mimeType).
@@ -284,11 +284,13 @@ impl<T: Tools> Server<T> {
             "tools/list" => Ok(json!({"tools": self.tools.list()})),
             "tools/call" => {
                 let name = params.get("name").and_then(Value::as_str).ok_or((INVALID_PARAMS, "missing tool `name`".to_string()))?;
-                let args = match params.get("arguments") {
+                let mut args = match params.get("arguments") {
                     None | Some(Value::Null) => json!({}),
                     Some(a) => a.clone(),
                 };
-                if let Err(e) = check_arguments(&self.tools.list(), name, &args) {
+                let defs = self.tools.list();
+                whole_numbers(&defs, name, &mut args);
+                if let Err(e) = check_arguments(&defs, name, &args) {
                     return if self.options.tool_errors_as_results { Ok(text_result(e, true)) } else { Err((INVALID_PARAMS, e)) };
                 }
                 Ok(self.tools.call(name, &args))
