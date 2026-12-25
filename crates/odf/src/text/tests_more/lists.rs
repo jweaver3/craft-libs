@@ -120,6 +120,52 @@ fn lists_round_trip() {
     assert_eq!(strip(items(&back)), strip(items(&d)));
 }
 
+/// The list paragraphs of `body` in a list `L` (1. then a)), each as "label text".
+fn labelled(body: &str) -> Vec<String> {
+    let style = r#"<text:list-style style:name="L"><text:list-level-style-number text:level="1" style:num-format="1" style:num-suffix="."/><text:list-level-style-number text:level="2" style:num-format="a" style:num-suffix=")"/></text:list-style>"#;
+    let d = doc(style, body);
+    let mut counters = craft_wordmodel::numbering::Counters::default();
+    let paras = d.body.iter().filter_map(|b| b.as_para());
+    paras
+        .filter_map(|p| {
+            let n = p.props.numbering?;
+            Some(format!("{} {}", counters.next_label(&d.numbering, n.num, n.level)?.0, p.text))
+        })
+        .collect()
+}
+
+#[test]
+fn a_list_continuing_a_restarted_one_goes_on_from_its_new_numbers() {
+    let restarted = r#"<text:list xml:id="a" text:style-name="L"><text:list-item><text:p>x</text:p></text:list-item><text:list-item text:start-value="5"><text:p>x</text:p></text:list-item></text:list>"#;
+    let body = [
+        restarted,
+        "<text:p>Between</text:p>",
+        &list("L", &["x"], r#"xml:id="b" text:continue-list="a""#),
+        &list("L", &["x"], r#"text:continue-list="b""#),
+    ];
+    assert_eq!(labelled(&body.concat()), ["1. x", "5. x", "6. x", "7. x"]);
+}
+
+#[test]
+fn a_restarted_sublist_leaves_the_numbers_around_it() {
+    let sub = |start: &str| {
+        format!(
+            r#"<text:list><text:list-item {start}><text:p>y</text:p></text:list-item><text:list-item><text:p>y</text:p></text:list-item></text:list>"#
+        )
+    };
+    let item = |inner: &str| format!("<text:list-item><text:p>x</text:p>{inner}</text:list-item>");
+    let first =
+        format!(r#"<text:list xml:id="a" text:style-name="L">{}{}{}</text:list>"#, item(""), item(&sub(r#"text:start-value="3""#)), item(&sub("")));
+    // The list going on opens with a restarted sublist.
+    let on = format!(
+        r#"<text:list text:style-name="L" text:continue-list="a"><text:list-item>{}</text:list-item>{}</text:list>"#,
+        sub(r#"text:start-value="1""#),
+        item("")
+    );
+    let got = labelled(&[first, "<text:p>Between</text:p>".to_string(), on].concat());
+    assert_eq!(got, ["1. x", "2. x", "c) y", "d) y", "3. x", "a) y", "b) y", "a) y", "b) y", "4. x"]);
+}
+
 #[test]
 fn hostile_list_styles_are_bounded() {
     let styles = [

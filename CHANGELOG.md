@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-odf: list numbers in ODT files stay right after an item with a number of its own
+- A list that goes on after one with a restarted item counts from the new number.
+- Restarting a sublist no longer changes the numbers of the list around it or of its later sublists.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
