@@ -4,6 +4,9 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-odf: freeform shapes with room around their outline stay in place in ODT
+- A freeform shape whose points don't reach the edges of its box, or go past them, is no longer moved when it is saved as ODT and opened in LibreOffice.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
