@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-rtf: right-aligned list numbers stay right-aligned
+
+- The numbers of a list from an RTF file stand left, centred or right in front of their text as the file says. Word lines the roman numbers of its lists up at their right; they started at the same place at the left, so long ones ran into the text's room.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

@@ -7,6 +7,8 @@ pub(super) const MAX_LEVEL_TEXT: usize = 256;
 /// (`\levelnfc`), the number of its first item (`\levelstartat`) and its level text as read.
 #[derive(Clone, Debug)]
 pub(super) struct ListLevel {
+    /// How the number sits in its room before the text (`\leveljc`), when the file says.
+    pub(super) align: Option<Align>,
     pub(super) ordered: bool,
     pub(super) format: craft_wordmodel::section::NumFormat,
     pub(super) start: u32,
@@ -15,7 +17,7 @@ pub(super) struct ListLevel {
 
 impl Default for ListLevel {
     fn default() -> Self {
-        ListLevel { ordered: true, format: craft_wordmodel::section::NumFormat::Decimal, start: 1, text: String::new() }
+        ListLevel { align: None, ordered: true, format: craft_wordmodel::section::NumFormat::Decimal, start: 1, text: String::new() }
     }
 }
 
@@ -59,7 +61,7 @@ impl ListLevel {
         if text.is_empty() || self.format == NumFormat::None {
             return None;
         }
-        Some(craft_flow::Label::of_level(self.format, &text))
+        Some(craft_flow::Label { align: self.align, ..craft_flow::Label::of_level(self.format, &text) })
     }
 }
 
