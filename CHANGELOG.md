@@ -4,6 +4,11 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-odf, craft-flow: a table in a tracked deletion is kept
+- An `.odt` with tracked changes lost every table inside deleted text, and the text in it, on open. The table is now read as a deleted table, as from a `.docx`, and written back inside its deletion, so rejecting the change brings it back.
+- A table deleted whole is left out of exports that leave out deleted text (HTML, Markdown, LaTeX); a `.docx`'s was an empty table there.
+- New: `craft_flow::TableExtra::del`.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

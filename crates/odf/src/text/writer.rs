@@ -769,15 +769,15 @@ impl Writer {
         true
     }
 
-    fn para_in(&mut self, p: &Para, chain: Option<&Vec<Para>>, out: &mut String) {
+    fn para_in(&mut self, p: &Para, chain: Option<&Vec<FBlock>>, out: &mut String) {
         if chain.is_none() && (self.master.is_none() || self.kept_pages) && self.kept_para(p, out) {
             // Its own page start, if any, is in its markup.
             self.master = None;
             return;
         }
-        let paras: &[Para] = chain.map(Vec::as_slice).unwrap_or(std::slice::from_ref(p));
+        let joined = chain.map(Vec::as_slice).unwrap_or_default();
         let start = self.master.take();
-        self.chain = chain.map(|c| c.iter().map(|q| self.para_style(q)).collect()).unwrap_or_default();
+        self.chain = joined.iter().filter_map(|b| if let FBlock::Para(q) = b { Some(self.para_style(q)) } else { None }).collect();
         self.part = 0;
         let style = self.para_style_at(p, start.as_ref());
         self.cur_style = style.clone();
@@ -793,14 +793,22 @@ impl Writer {
                 "</text:p>"
             }
         };
-        let tracked = paras.len() > 1
+        let tracked = !joined.is_empty()
             || p.inlines.iter().any(|i| matches!(i, Inline::Text(_, f) | Inline::Ruby { fmt: f, .. } | Inline::Field { fmt: f, .. } if f.ins.is_some() || f.del.is_some()));
         if tracked {
             let mut items = Vec::new();
-            for (k, q) in paras.iter().enumerate() {
-                items.extend(q.inlines.iter().map(Item::Inl));
-                if k + 1 < paras.len() {
-                    items.push(Item::Mark(q));
+            if joined.is_empty() {
+                items.extend(p.inlines.iter().map(Item::Inl));
+            }
+            for (k, b) in joined.iter().enumerate() {
+                match b {
+                    FBlock::Para(q) => {
+                        items.extend(q.inlines.iter().map(Item::Inl));
+                        if k + 1 < joined.len() {
+                            items.push(Item::Mark(q));
+                        }
+                    }
+                    FBlock::Table(t) => items.push(Item::Table(t)),
                 }
             }
             self.items(&items, out);
@@ -809,7 +817,8 @@ impl Writer {
             self.plain_inlines(&p.inlines, out);
         }
         // An inserted paragraph mark: the insertion runs on past the paragraph's end.
-        match paras.last().and_then(|q| q.mark_ins.as_deref()) {
+        let last = joined.last().and_then(|b| if let FBlock::Para(q) = b { Some(q) } else { None }).unwrap_or(p);
+        match last.mark_ins.as_deref() {
             Some(m) => self.open_ins(m, out),
             None => self.close_ins(out),
         }
@@ -819,7 +828,7 @@ impl Writer {
 
     /// Paragraph `p` (`chain`: the paragraphs a tracked deletion joins it to) with the sections
     /// kept as read that open before it and close after it, at the top only.
-    fn wrapped_para(&mut self, p: &Para, chain: Option<&Vec<Para>>, out: &mut String, depth: usize) {
+    fn wrapped_para(&mut self, p: &Para, chain: Option<&Vec<FBlock>>, out: &mut String, depth: usize) {
         let wrap = p.wrap.as_deref().filter(|_| self.wraps_at(depth));
         let skipped = self.open_wrap(wrap, out);
         self.para_in(p, chain, out);
