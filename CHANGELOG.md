@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-smime: a certificate file with an unsupported kind of key says so
+
+- Opening a `.p12` or `.pfx` file whose key is Ed25519, P-521 or RSA-PSS said that the file holds no certificate for its private key. It now says that the file uses an algorithm the program doesn't know.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

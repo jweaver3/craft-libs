@@ -483,6 +483,15 @@ fn matching_local_id_cannot_override_a_different_public_key() {
     assert_eq!(open(&plain_p12(&key, &other, b"same-id"), PASS).err(), Some(Error::NoCertificate));
 }
 
+/// A file with a kind of key this program can't use has its certificate all the same.
+#[test]
+fn a_key_of_an_unknown_kind_is_said_to_be_one() {
+    let key = rcgen::KeyPair::generate_for(&rcgen::PKCS_ED25519).unwrap();
+    let certificate = rcgen::CertificateParams::new(vec!["example.org".into()]).unwrap().self_signed(&key).unwrap();
+    let file = plain_p12(&key.serialize_der(), certificate.der(), b"same-id");
+    assert_eq!(open(&file, PASS).err(), Some(Error::UnknownAlgorithm));
+}
+
 #[test]
 fn ec_key_pairing_is_derived_not_claimed_by_metadata() {
     for algorithm in [&rcgen::PKCS_ECDSA_P256_SHA256, &rcgen::PKCS_ECDSA_P384_SHA384] {
