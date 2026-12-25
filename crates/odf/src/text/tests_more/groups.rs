@@ -83,6 +83,34 @@ fn a_group_opens_as_one_object_with_its_members_in_place() {
     assert_eq!(d.body[0].as_para().unwrap().text.replace(craft_wordmodel::para::OBJ, "#"), "Before# after.");
 }
 
+/// LibreOffice draws a group's text box as a drawing shape: its outline is its stroke, the
+/// default blue line when none is stated, and it grows to its text unless told not to.
+#[test]
+fn a_text_box_in_a_group_states_its_outline_as_a_stroke() {
+    let content = format!(
+        r##"<office:document-content {NS_T} {NS_D}><office:automatic-styles>
+<style:style style:name="none" style:family="graphic"><style:graphic-properties fo:border="none"/></style:style>
+<style:style style:name="red" style:family="graphic"><style:graphic-properties fo:border="2pt solid #ff0000"/></style:style>
+</office:automatic-styles><office:body><office:text><text:p><draw:g text:anchor-type="paragraph"><draw:frame draw:style-name="none" svg:width="1in" svg:height="1in" svg:x="0in" svg:y="0in"><draw:text-box><text:p>One</text:p></draw:text-box></draw:frame><draw:frame draw:style-name="red" svg:width="1in" svg:height="1in" svg:x="2in" svg:y="0in"><draw:text-box><text:p>Two</text:p></draw:text-box></draw:frame></draw:g></text:p><text:p><draw:frame draw:style-name="none" text:anchor-type="paragraph" svg:width="1in" svg:height="1in"><draw:text-box><text:p>Alone</text:p></draw:text-box></draw:frame></text:p></office:text></office:body></office:document-content>"##
+    );
+    let d = import(&package(&content, None)).unwrap();
+    let bytes = crate::text::tests::export_model(&d).unwrap();
+    let c = content_of(&bytes);
+    // The graphic properties of the box holding `text`.
+    let look = |text: &str| {
+        let frame = c[..c.find(&format!(">{text}<")).unwrap()].rsplit("<draw:frame ").next().unwrap();
+        let name = frame.split("draw:style-name=\"").nth(1).unwrap().split('"').next().unwrap();
+        c.split(&format!("<style:style style:name=\"{name}\"")).nth(1).unwrap().split("</style:style>").next().unwrap().to_string()
+    };
+    let one = look("One");
+    assert!(one.contains(r#"draw:stroke="none""#) && one.contains(r#"draw:auto-grow-height="false""#), "{one}");
+    let two = look("Two");
+    assert!(two.contains(r##"draw:stroke="solid" svg:stroke-color="#ff0000" svg:stroke-width="2pt""##), "{two}");
+    // A box of its own is a text frame, whose border is enough.
+    assert!(!look("Alone").contains("draw:stroke"), "{}", look("Alone"));
+    assert_eq!(groups(&import(&bytes).unwrap()), groups(&d));
+}
+
 #[test]
 fn groups_round_trip() {
     let d = open();
