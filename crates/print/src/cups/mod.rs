@@ -369,7 +369,10 @@ pub struct Destination {
 /// The caller owns endpoint selection/authorization; this API does not discover network hosts.
 pub fn destinations_at(endpoints: &[Server]) -> Result<Vec<Queue>, Error> {
     let mut out = queues_at(endpoints, false)?;
-    out.extend(queues_at(endpoints, true)?);
+    let classes = queues_at(endpoints, true)?;
+    // CUPS answers Get-Printers with its classes too; no class shares its name with a printer.
+    out.retain(|queue| classes.iter().all(|class| class.name != queue.name));
+    out.extend(classes);
     if out.len() > MAX_PRINTERS {
         return Err(Error::Spool("too many CUPS destinations".into()));
     }
@@ -380,7 +383,8 @@ pub fn destinations_at(endpoints: &[Server]) -> Result<Vec<Queue>, Error> {
     Ok(out)
 }
 
-/// List either printer queues or classes, without resolving defaults. Applications can
+/// List either printer queues or classes, without resolving defaults. CUPS lists its classes
+/// among the printers as well; [`destinations_at`] sorts them out. Applications can
 /// explicitly choose whether an optional class/default query failure should hide otherwise
 /// usable printer queues. No error is swallowed here except CUPS's absent/unsupported list.
 pub fn queues_at(endpoints: &[Server], is_class: bool) -> Result<Vec<Queue>, Error> {

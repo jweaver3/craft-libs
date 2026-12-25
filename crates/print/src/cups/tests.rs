@@ -684,6 +684,20 @@ fn separate_queue_query_preserves_optional_discovery_errors() {
     assert_eq!(&ipp_body(&request).unwrap()[..4], &[1, 1, 0x40, 0x05]);
 }
 
+/// CUPS lists its classes among the printers as well (seen with CUPS 2.4.7).
+#[trial]
+fn a_class_is_one_destination() {
+    let list = |names: &[&str]| {
+        let names: Vec<_> = names.iter().map(|name| [group(4), printer_name(name)].concat()).collect();
+        http_reply(&ipp_reply(0, &[&group(1), &names.concat()]))
+    };
+    // Get-Printers, Get-Classes, Get-Default
+    let fake = FakeCups::on_tcp(vec![list(&["Office", "Pool"]), list(&["Pool"]), list(&["Pool"])]).unwrap();
+    let destinations = super::destinations_at(fake.endpoint()).unwrap();
+    let got: Vec<_> = destinations.iter().map(|d| (d.name.as_str(), d.is_class, d.is_default)).collect();
+    assert_eq!(got, [("Office", false, false), ("Pool", true, true)]);
+}
+
 #[trial]
 fn ipv6_endpoint_keeps_scope_for_resolution_and_escapes_wire_authority() {
     assert_eq!(Server::parse("[::1]").unwrap().authority(), "[::1]:631");
