@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-doc-binary: the document grid of East Asian documents is kept
+
+- The even line and character spacing of East Asian documents is kept when a .doc file is read or saved, with the paragraphs and text that are set not to follow it. Lines stood closer together than in Word.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
