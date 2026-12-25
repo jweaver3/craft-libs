@@ -77,6 +77,21 @@ fn a_path_follows_its_svg_data() {
     assert!(curve.iter().any(|(x, y)| (x - 57.6).abs() < 1.0 && (y - 54.0).abs() < 1.0), "the curve's middle: {curve:?}");
 }
 
+/// LibreOffice places a `draw:path` by its points, so one with room around them, or with a point
+/// outside its box, would land beside its place.
+#[test]
+fn a_freeform_that_does_not_fill_its_box_is_placed_by_the_box() {
+    for points in ["500,500 1000,500 500,1000", "0,0 1000,0 1200,1000", "0,0 1000,0 -200,1000"] {
+        let d = open(&format!(
+            r#"<draw:polygon text:anchor-type="paragraph" svg:width="1in" svg:height="1in" svg:viewBox="0 0 1000 1000" draw:points="{points}"/>"#
+        ));
+        let bytes = crate::text::tests::export_model(&d).unwrap();
+        let c = content_of(&bytes);
+        assert!(c.contains("<draw:custom-shape ") && !c.contains("<draw:path "), "{points}: {c}");
+        assert_eq!(drawn(&import(&bytes).unwrap()), drawn(&d));
+    }
+}
+
 #[test]
 fn arcs_and_quadratic_curves_reach_their_ends() {
     let d =
