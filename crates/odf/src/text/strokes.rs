@@ -262,6 +262,8 @@ pub(super) struct Defs {
     /// The part read is older than ODF 1.3: unitless angles are tenths of a degree (see
     /// [`legacy_angles`]).
     pub(super) legacy_angles: bool,
+    /// The stops of the gradient being read.
+    reading: super::stops::Reading,
 }
 
 impl Defs {
@@ -271,7 +273,15 @@ impl Defs {
         match q {
             "office:document-styles" | "office:document-content" | "office:document" => self.legacy_angles = legacy_angles(get(a, "office:version")),
             "draw:stroke-dash" => self.read("stroke-dash", a),
-            "draw:gradient" => self.read("gradient", a),
+            "draw:gradient" => {
+                self.read("gradient", a);
+                self.reading = super::stops::Reading::start(a);
+            }
+            "loext:gradient-stop" => {
+                if let Some(fill) = self.gradients.get_mut(self.reading.name()) {
+                    self.reading.stop(a, fill);
+                }
+            }
             _ => {}
         }
     }
@@ -337,7 +347,7 @@ impl DrawDefs {
 
     /// The `draw:gradient` name for `g`.
     pub(super) fn gradient(&mut self, g: &Gradient, prefix: &str) -> Option<String> {
-        self.named("Gradient", prefix, |n| gradient_def(n, g))
+        self.named("Gradient", prefix, |n| super::stops::many_colors_def(n, g).or_else(|| gradient_def(n, g)))
     }
 
     /// The arrowhead's `draw:marker` name.
