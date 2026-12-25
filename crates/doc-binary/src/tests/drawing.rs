@@ -402,6 +402,18 @@ fn dib_conversion_caps_header_and_encoded_bytes() {
 /// #3709: every anchor of one inline picture got its own copy of the alt text (up to 4096
 /// UTF-16 units). Copies are charged to the document's work budget; past it alt is empty.
 #[test]
+fn a_shape_casts_the_shadow_the_file_gives_it() {
+    let shape = sp(&[fsp(3, 1026, 0xA00), fopt(&[(0x0205, 47_625), (0x0206, 31_750), (0x023F, 0x0002_0002)], &[])]);
+    let spas = plc(&[1, 3], &spa(1026, [0, 0, 1440, 720], spa_flags(0, 0, 3, false)));
+    let text = "A\u{8}B\r";
+    let extra_pairs = vec![(40, spas), (50, art_content(&[], &[shape]))];
+    let doc = read(&struct_doc(&StructSpec { text, extra_pairs, ..structured_spec(text, 4) })).expect("opens");
+    let p0 = doc.body.first().and_then(|b| b.as_para()).expect("para");
+    let Some(InlineObject::Shape { effects, .. }) = p0.objects.first() else { panic!("{:?}", p0.objects) };
+    assert!(effects.shadow.is_some_and(|s| s.offset().0 > s.offset().1), "{effects:?}");
+}
+
+#[test]
 fn alt_text_copies_across_many_anchors_are_bounded() {
     let alt: String = "€".repeat(4096); // 12 KB as UTF-8
     let shape = sp(&[fsp(75, 1025, 0xA00), fopt(&[(0x0104, 1)], &[(0x0381, wz(&alt))])]);

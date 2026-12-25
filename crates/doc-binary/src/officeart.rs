@@ -50,6 +50,8 @@ pub(crate) mod rt {
     pub(crate) const BLIP_JPEG_CMYK: u16 = 0xF02A;
 }
 
+mod shadow;
+
 /// One record: header fields and its body (clamped to what the parent holds).
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Rec<'a> {
@@ -339,6 +341,7 @@ pub(crate) struct Props {
     pub(crate) posrelv: Option<u32>,
     /// Distance from wrapped text (left, top, right, bottom), EMUs.
     pub(crate) wrap_dist: [Option<u32>; 4],
+    pub(crate) shadow: shadow::ShadowProps,
     /// `fLayoutInCell` of the Group Shape Boolean Properties, when its use bit is set: Layout in
     /// table cell (None = the default, on).
     pub(crate) layout_in_cell: Option<bool>,
@@ -389,6 +392,7 @@ impl Props {
                 // fLine (bit 3) is valid when fUsefLine (bit 19) is set.
                 0x01FF if op & (1 << 19) != 0 => self.line = Some(op & (1 << 3) != 0),
                 0x01FF => {}
+                0x0201 | 0x0204..=0x0206 | 0x023F => self.shadow.set(pid, op),
                 0x0384..=0x0387 => self.wrap_dist[(pid - 0x0384) as usize] = Some(op),
                 0x038F => self.posh = Some(op),
                 0x0390 => self.posrelh = Some(op),

@@ -239,7 +239,7 @@ fn leaf(sp: &Sp, w: f32, h: f32, float: Float, b: &Build, pics: &mut Pictures) -
         float,
         story,
         freeform: None,
-        effects: Default::default(),
+        effects: p.shadow.effects(),
         extra: Default::default(),
     })
 }
