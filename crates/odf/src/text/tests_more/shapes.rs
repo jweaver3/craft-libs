@@ -2,7 +2,7 @@
 //! `draw:custom-shape` with its `draw:enhanced-geometry` type): opened as WordCraft shapes with
 //! their size, placement, fill, line and text, and written back as the same elements.
 
-use crate::text::tests::{NS_T, content_of, package};
+use crate::text::tests::{NS_T, content_of, export_model, package};
 use crate::text::{export, import};
 use craft_wordmodel::para::{InlineObject, OBJ, ShapeKind, Wrap};
 use craft_wordmodel::props::Rgb;
@@ -158,6 +158,32 @@ fn every_wordcraft_shape_kind_is_written_and_read_back() {
     let back = import(&export(&d).unwrap()).unwrap();
     let fill = |k| if k == Line { None } else { Some(Rgb(1, 2, 3)) };
     assert_eq!(shapes(&back), kinds.map(|k| (k, (50.0, 40.0), fill(k), Some((Rgb(4, 5, 6), 1.5)), false, false, String::new())).to_vec());
+}
+
+/// LibreOffice wraps text only in custom shapes, and only when their style says so.
+#[test]
+fn a_shapes_text_is_written_so_that_it_wraps() {
+    let size = r#"text:anchor-type="paragraph" svg:width="1in" svg:height="1in""#;
+    let written = |inner: &str| {
+        let shapes = [
+            format!(r#"<draw:ellipse {size}>{inner}</draw:ellipse>"#),
+            format!(r#"<draw:rect {size}>{inner}</draw:rect>"#),
+            format!(r#"<draw:polygon {size} svg:viewBox="0 0 10 10" draw:points="0,0 10,0 5,10">{inner}</draw:polygon>"#),
+        ]
+        .concat();
+        let content = format!(
+            r#"<office:document-content {NS_T} {NS_D}><office:body><office:text><text:p>{shapes}</text:p></office:text></office:body></office:document-content>"#
+        );
+        let bytes = export_model(&import(&package(&content, None)).unwrap()).unwrap();
+        let c = content_of(&bytes);
+        let kinds: Vec<_> = self::shapes(&import(&bytes).unwrap()).into_iter().map(|s| (s.0, s.6)).collect();
+        (c.matches("<draw:custom-shape ").count(), c.contains(r#"fo:wrap-option="wrap""#), kinds)
+    };
+    let (custom, wraps, kinds) = written("<text:p>Some text</text:p>");
+    assert!(custom == 3 && wraps);
+    let text = || "Some text".to_string();
+    assert_eq!(kinds, [(ShapeKind::Ellipse, text()), (ShapeKind::Rectangle, text()), (ShapeKind::Freeform, text())]);
+    assert_eq!(written("").0, 0, "without text they stay what they are");
 }
 
 #[test]
