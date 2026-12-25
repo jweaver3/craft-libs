@@ -140,6 +140,27 @@ fn printers_are_listed_with_state_and_default() {
     }
 }
 
+/// CUPS lists its classes among the printers as well (seen with CUPS 2.4.7).
+#[test]
+fn a_class_is_listed_once() {
+    let office: &[Attr<'_>] = &[(TAG_NAME, "printer-name", &[b"Office"])];
+    let team: &[Attr<'_>] = &[(TAG_NAME, "printer-name", &[b"Team"])];
+    let both = ipp(0, &[ok_header(), (TAG_PRINTER_GROUP, office), (TAG_PRINTER_GROUP, team)]);
+    let class = ipp(0, &[ok_header(), (TAG_PRINTER_GROUP, team)]);
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        let (tx, _rx) = mpsc::channel();
+        // Get-Printers, Get-Classes, Get-Default
+        for (reply, stream) in [both, class.clone(), class].into_iter().zip(listener.incoming()) {
+            serve(Stream::Tcp(stream.unwrap()), reply, false, 200, &tx);
+        }
+    });
+    let list = printers(&Endpoint::Tcp("127.0.0.1".into(), port)).unwrap();
+    let got: Vec<_> = list.iter().map(|p| (p.name.as_str(), p.is_class, p.is_default)).collect();
+    assert_eq!(got, [("Office", false, false), ("Team", true, true)]);
+}
+
 #[test]
 fn printer_attributes_before_name_are_preserved() {
     let state = 5u32.to_be_bytes();

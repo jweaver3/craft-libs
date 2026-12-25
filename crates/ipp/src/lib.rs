@@ -620,7 +620,10 @@ fn queue_path(name: &str, is_class: bool) -> Result<String> {
 pub fn printers(endpoint: &Endpoint) -> Result<Vec<Printer>> {
     let mut out = queues(endpoint, OP_CUPS_GET_PRINTERS, false)?;
     // A server without classes answers "not found"; an older server may not know the operation.
-    out.extend(queues(endpoint, OP_CUPS_GET_CLASSES, true).unwrap_or_default());
+    let classes = queues(endpoint, OP_CUPS_GET_CLASSES, true).unwrap_or_default();
+    // CUPS answers Get-Printers with its classes too; no class shares its name with a printer.
+    out.retain(|p| classes.iter().all(|c| c.name != p.name));
+    out.extend(classes);
     let default = default_printer(endpoint).unwrap_or(None);
     for p in &mut out {
         p.is_default = default.as_deref() == Some(p.name.as_str());
