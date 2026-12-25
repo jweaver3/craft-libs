@@ -316,6 +316,10 @@ impl Reader {
             "clvertalc" => self.def_cur.valign = Some(VAlign::Center),
             "clvertalb" => self.def_cur.valign = Some(VAlign::Bottom),
             "clcbpat" => self.def_cur.shading = self.colors.get(pv.max(0) as usize).copied().flatten(),
+            // Word's own copy, without what the table style gives the cell.
+            "clcbpatraw" if self.def_cur.shading.is_none() => self.def_cur.shading = self.colors.get(pv.max(0) as usize).copied().flatten(),
+            "clcfpat" => self.def_cur.pattern_color = self.colors.get(pv.max(0) as usize).copied().flatten(),
+            "clshdng" => self.def_cur.pattern = pv.clamp(0, 10_000),
             "sb" => self.st.sb = Some(pv),
             "sa" => self.st.sa = Some(pv),
             "sl" => self.st.sl = Some(pv),

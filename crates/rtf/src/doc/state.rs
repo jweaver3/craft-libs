@@ -307,11 +307,28 @@ pub(super) struct CellDef {
     pub(super) vmerge: u8,
     pub(super) hmerge: u8,
     pub(super) shading: Option<Rgb>,
+    /// The pattern over that colour (`\clshdng`): the part of it covered, in hundredths of a
+    /// percent, and its own colour (`\clcfpat`; black without one).
+    pub(super) pattern: i32,
+    pub(super) pattern_color: Option<Rgb>,
     pub(super) right: i32,
     /// The borders the cell names (`\clbrdrt` … `\clbrdrr`, each with its line style, `\brdrw`
     /// width and `\brdrcf` colour).
     pub(super) borders: craft_wordmodel::props::Borders,
     pub(super) valign: Option<VAlign>,
+}
+
+impl CellDef {
+    /// The one colour the cell is filled with: a pattern mixes its colour with the cell's.
+    pub(super) fn fill(&self) -> Option<Rgb> {
+        if self.pattern == 0 {
+            return self.shading;
+        }
+        let (Rgb(r, g, b), Rgb(pr, pg, pb)) = (self.shading.unwrap_or(Rgb::WHITE), self.pattern_color.unwrap_or(Rgb::BLACK));
+        let part = self.pattern.clamp(0, 10_000) as f32 / 10_000.0;
+        let mix = |back: u8, dots: u8| (f32::from(back) + (f32::from(dots) - f32::from(back)) * part).round() as u8;
+        Some(Rgb(mix(r, pr), mix(g, pg), mix(b, pb)))
+    }
 }
 
 /// Page size and margins in twips (`\paperw`, `\margl`… and their `…sxn` section forms).

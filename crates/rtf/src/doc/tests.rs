@@ -488,6 +488,41 @@ fn narrow_grid_columns_keep_their_width() {
 }
 
 #[test]
+fn a_cells_shading_percentage_mixes_with_its_color() {
+    let fills = |cells: &[&str]| -> Vec<Option<Rgb>> {
+        let defs: String = cells.iter().enumerate().map(|(i, c)| format!(r"{c}\cellx{}", (i + 1) * 2000)).collect();
+        let text = r"x\cell ".repeat(cells.len());
+        let rtf = format!(r"{{\rtf1{{\colortbl;\red200\green0\blue0;\red0\green100\blue200;}}\trowd{defs}\pard\intbl {text}\row}}");
+        let d = import(rtf.as_bytes()).unwrap();
+        d.body[0].as_table().unwrap().rows[0].cells.iter().map(|c| c.props.shading).collect()
+    };
+    let got = fills(&[
+        r"\clshdng5000",
+        r"\clshdng5000\clcbpat1",
+        r"\clcfpat2\clcbpat1\clshdng5000",
+        r"\clshdng10000\clcfpat2",
+        r"\clcbpat1\clshdng0",
+        r"\clshdng-500",
+        r"\clshdng2147483647\clcbpat1",
+        r"\clcbpatraw2",
+        r"\clcbpat1\clcbpatraw2",
+    ]);
+    let (red, blue) = (Rgb(200, 0, 0), Rgb(0, 100, 200));
+    let want = [
+        Some(Rgb(128, 128, 128)),
+        Some(Rgb(100, 0, 0)),
+        Some(Rgb(100, 50, 100)),
+        Some(blue),
+        Some(red),
+        None,
+        Some(Rgb::BLACK),
+        Some(blue),
+        Some(red),
+    ];
+    assert_eq!(got, want);
+}
+
+#[test]
 fn table_grid_from_cell_edges_and_borders() {
     // Rows whose cells don't line up share one grid: edges 2000, 3000, 9000.
     let rtf = br"{\rtf1\ansi
