@@ -47,6 +47,33 @@ fn an_unnumbered_outline_numbers_nothing() {
     assert_eq!(heading_numbers(&open("")), [None, None, None]);
 }
 
+/// §19.838 `text:is-list-header`: a preface among numbered chapters.
+#[test]
+fn a_heading_without_a_number_stays_so() {
+    let styles = format!(
+        r#"<office:document-styles {NS_T}><office:styles><style:style style:name="Heading_20_1" style:display-name="Heading 1" style:family="paragraph" style:default-outline-level="1"/>{NUMBERED}</office:styles></office:document-styles>"#
+    );
+    let head = |attr: &str| format!(r#"<text:h text:style-name="Heading_20_1" text:outline-level="1"{attr}>x</text:h>"#);
+    let body = [head(r#" text:is-list-header="true""#), head(""), head(r#" text:is-list-header="false""#)].concat();
+    let content =
+        format!(r#"<office:document-content {NS_T}><office:body><office:text>{body}</office:text></office:body></office:document-content>"#);
+    let labels = |d: &Document| {
+        let mut counters = craft_wordmodel::numbering::Counters::default();
+        let mut next = |p: &craft_wordmodel::Paragraph| {
+            let n = d.styles.resolve_para(&p.props).numbering?;
+            Some(counters.next_label(&d.numbering, n.num, n.level)?.0)
+        };
+        d.body.iter().filter_map(|b| b.as_para()).map(&mut next).collect::<Vec<_>>()
+    };
+    let d = import(&package(&content, Some(&styles))).unwrap();
+    let want = [None, Some("1.".to_string()), Some("2.".to_string())];
+    assert_eq!(labels(&d), want);
+    // Written from the model too, and nothing for the others.
+    let out = crate::text::tests::export_model(&d).unwrap();
+    assert_eq!(crate::text::tests::content_of(&out).matches("is-list-header").count(), 1);
+    assert_eq!(labels(&import(&out).unwrap()), want);
+}
+
 #[test]
 fn heading_numbering_round_trips() {
     let d = open(NUMBERED);

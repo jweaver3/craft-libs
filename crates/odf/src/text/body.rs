@@ -369,6 +369,8 @@ pub(super) struct Body<'a> {
     /// keeps it as its replacement.
     frame_unread: Option<Vec<u8>>,
     in_desc: bool,
+    /// The paragraph starting is a heading without a number (`text:is-list-header`, §19.838).
+    unnumbered: bool,
     /// The master pages' page setups.
     pages: &'a Pages,
     /// The current master page's setup (a column section's page, without its columns).
@@ -520,6 +522,7 @@ impl<'a> Body<'a> {
             frame: None,
             frame_unread: None,
             in_desc: false,
+            unnumbered: false,
             pages,
             sec: page.clone(),
             page,
@@ -1163,6 +1166,9 @@ impl Body<'_> {
         if let Some(l) = level {
             p.extra.get_or_insert_with(Default::default).outline_level = Some(l);
         }
+        if std::mem::take(&mut self.unnumbered) {
+            p.extra.get_or_insert_with(Default::default).numbering = Some(craft_wordmodel::props::NumRef { num: 0, level: 0 });
+        }
         if let Some(n) = look.named {
             // The ODF name for now; import makes it the document style's id.
             p.extra.get_or_insert_with(Default::default).style = Some(n);
@@ -1532,6 +1538,7 @@ impl Body<'_> {
                 self.skip = 1;
             }
             "p" | "h" if !self.in_desc => {
+                self.unnumbered = local(q) == "h" && get(a, "text:is-list-header").is_some_and(|v| v.trim() == "true");
                 let h =
                     if local(q) == "h" { Some(get(a, "text:outline-level").and_then(|v| v.trim().parse::<u8>().ok()).unwrap_or(1)) } else { None };
                 self.start_para(get(a, "text:style-name"), h);

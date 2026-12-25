@@ -319,12 +319,18 @@ fn para_extra(doc: &Document, p: &craft_wordmodel::props::ParaProps) -> Option<B
         tabs
     });
     let style = p.style.clone().filter(|id| is_custom_style(doc, id));
+    // Switched off, where headings of its level have a number.
+    let numbering = p.numbering.filter(|n| {
+        let level = doc.styles.resolve_para(p).outline_level.map(|l| format!("Heading{}", l + 1));
+        n.num == 0 && level.is_some_and(|id| doc.styles.para_style_props(&id).0.numbering.is_some_and(|n| n.num != 0))
+    });
     // Its own, else its custom style's: the kind doesn't say (it stops at Heading 6, and is the
     // heading style's where the style is based on one).
     let outline_level = p.outline_level.or_else(|| style.as_ref().and_then(|_| doc.styles.resolve_para(p).outline_level));
     let shading = doc.styles.resolve_para(p);
     let x = craft_wordmodel::props::ParaProps {
         tabs,
+        numbering,
         shading: shading.shading,
         shading_auto: shading.shading_auto,
         style,
