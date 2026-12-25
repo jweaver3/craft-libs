@@ -134,6 +134,50 @@ fn hostile_list_styles_are_bounded() {
     let _ = export(&d).unwrap();
 }
 
+/// Number formats other than 1, a and i, under the names LibreOffice gives them.
+#[test]
+fn numbers_in_other_scripts_open_as_such() {
+    for (name, eleventh) in
+        [("一, 二, 三, ...", "十一"), ("一, 二, 三, ... (ko)", "一一"), ("①, ②, ③, ...", "⑪"), ("а, б, .., аа, аб, ... (ru)", "л")]
+    {
+        let d = doc(&number("N", name, "", ".", ""), &list("N", &["x"], ""));
+        assert_eq!(items(&d)[0].2.format(11), eleventh, "{name}");
+    }
+    // A name that isn't known still numbers.
+    let d = doc(&number("N", "α, β, ... (gr)", "", ".", ""), &list("N", &["x"], ""));
+    assert_eq!(items(&d)[0].2, NumFormat::Decimal);
+}
+
+#[test]
+fn numbers_in_other_scripts_are_saved() {
+    use craft_wordmodel::numbering::Level;
+    for format in [
+        NumFormat::DecimalZero,
+        NumFormat::Ordinal,
+        NumFormat::OrdinalText,
+        NumFormat::ChineseCounting,
+        NumFormat::TaiwaneseDigital,
+        NumFormat::ChineseLegalSimplified,
+        NumFormat::JapaneseLegal,
+        NumFormat::DecimalEnclosedCircle,
+        NumFormat::Ganada,
+        NumFormat::RussianUpper,
+        NumFormat::ArabicAbjad,
+    ] {
+        let mut d = Document::from_text("item");
+        let level = Level { format, text: "%1.".into(), ..Level::default() };
+        let num = std::sync::Arc::make_mut(&mut d.numbering).try_add_levels(None, vec![level]).unwrap();
+        let craft_wordmodel::Block::Para(p) = std::sync::Arc::make_mut(&mut d.body[0]) else { panic!() };
+        p.props.numbering = Some(craft_wordmodel::props::NumRef { num, level: 0 });
+        d.last_section.page_num_format = format;
+        let back = import(&export(&d).unwrap()).unwrap();
+        for n in [1, 3, 11] {
+            assert_eq!(items(&back)[0].2.format(n), format.format(n), "{format:?}");
+            assert_eq!(back.last_section.page_num_format.format(n), format.format(n), "{format:?}");
+        }
+    }
+}
+
 #[test]
 fn a_word_before_the_number_is_kept() {
     let d = doc(&number("C", "1", "Chapter ", ":", ""), &list("C", &["x"], ""));
