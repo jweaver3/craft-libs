@@ -253,6 +253,10 @@ impl Found {
             _ => return Err(Error::NoPrivateKey),
         };
         let key_kind = private_key_kind(&key);
+        // Whose certificate is whose can't be told for a key of another kind (Ed25519, P-521).
+        if key_kind == KeyKind::Other && !self.certificates.is_empty() {
+            return Err(Error::UnknownAlgorithm);
+        }
         let kind_of = |c: &[u8]| crate::cert::Cert::from_der(c).map_or(KeyKind::Other, |c| crate::algorithms::key_kind(c.public_key()));
         let public = public_of(&key);
         let by_key = public.as_ref().and_then(|p| self.certificates.iter().position(|(c, _)| certificate_key(c).as_ref() == Some(p)));
