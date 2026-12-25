@@ -326,6 +326,8 @@ pub(crate) struct Props {
     pub(crate) crop: [f32; 4],
     pub(crate) fill_color: Option<Rgb>,
     pub(crate) filled: Option<bool>,
+    /// Its fill's gradient.
+    pub(crate) shade: crate::drawing::gradient::Shade,
     pub(crate) line_color: Option<Rgb>,
     /// Line width in EMUs.
     pub(crate) line_width: Option<u32>,
@@ -380,6 +382,7 @@ impl Props {
                 }
                 0x0104 => self.pib = Some(op),
                 0x0181 => self.fill_color = color(op),
+                0x0180 | 0x0183 | 0x0184 | 0x018B | 0x018C => self.shade.set(pid, op),
                 // fFilled (bit 4) is valid when fUsefFilled (bit 20) is set.
                 0x01BF if op & (1 << 20) != 0 => self.filled = Some(op & (1 << 4) != 0),
                 0x01BF => {}
@@ -405,7 +408,7 @@ impl Props {
 
 /// An `OfficeArtCOLORREF` holding a literal RGB value (palette, scheme and system colour
 /// references are not resolved).
-fn color(v: u32) -> Option<Rgb> {
+pub(crate) fn color(v: u32) -> Option<Rgb> {
     let [r, g, b, flags] = v.to_le_bytes();
     // fPaletteIndex, fSchemeIndex, fSysIndex.
     if flags & 0x19 != 0 {

@@ -11,6 +11,8 @@ use craft_wordmodel::props::Rgb;
 use crate::media::Pictures;
 use crate::officeart::{Node, Sp};
 
+pub(crate) mod gradient;
+
 /// Most anchors (and text box stories) read per PLC.
 const MAX_ANCHORS: usize = 10_000;
 /// `Spa` and `FTXBXS` record sizes.
@@ -233,7 +235,7 @@ fn leaf(sp: &Sp, w: f32, h: f32, float: Float, b: &Build, pics: &mut Pictures) -
         kind,
         w,
         h,
-        fill,
+        fill: p.shade.fill(fill),
         stroke,
         stroke_width,
         float,
