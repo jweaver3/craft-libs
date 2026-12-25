@@ -411,7 +411,7 @@ pub fn shape(w: &mut Writer, x: &mut Exp, o: &mut Out, cx: &mut Ctx, s: &Shape, 
             let id = cx.id_for(s);
             frame_open(w, x, o, id, s);
             w.tag("a:graphicData").attr("uri", "http://schemas.openxmlformats.org/drawingml/2006/table").open();
-            table(w, x, o, t);
+            table(w, x, o, t, s.effects.as_ref());
             w.close();
             frame_close(w);
         }
@@ -739,7 +739,7 @@ fn frame_close(w: &mut Writer) {
     w.close();
 }
 
-fn table(w: &mut Writer, x: &mut Exp, o: &mut Out, t: &Table) {
+fn table(w: &mut Writer, x: &mut Exp, o: &mut Out, t: &Table, effects: Option<&crate::Effects>) {
     let mut t = t.clone();
     t.normalize();
     w.open("a:tbl", &[]);
@@ -758,6 +758,9 @@ fn table(w: &mut Writer, x: &mut Exp, o: &mut Out, t: &Table) {
         .open();
     if let Some(f) = &t.background {
         dml::fill(w, &mut Snk(x, o), f);
+    }
+    if let Some(fx) = effects {
+        dml::effects(w, fx);
     }
     w.leaf("a:tableStyleId", &[], &guid);
     w.close();

@@ -461,6 +461,7 @@ fn frame(imp: &mut Imp, part: &Part, ctx: &mut IdCtx, e: &El, depth: usize) -> S
     let uri = gd.and_then(|g| g.attr_local("uri")).unwrap_or("");
     if let Some(gd) = gd {
         if let Some(tbl) = gd.child(Local("tbl")) {
+            s.effects = tbl.path(&[Local("tblPr"), Local("effectLst")]).map(dml::effects);
             s.kind = ShapeKind::Table(table(imp, part, tbl));
             return s;
         }
