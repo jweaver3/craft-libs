@@ -11,11 +11,13 @@ pub(super) struct ListLevel {
     pub(super) format: craft_wordmodel::section::NumFormat,
     pub(super) start: u32,
     pub(super) text: String,
+    /// The label's font (`\f`).
+    pub(super) font: Option<std::sync::Arc<str>>,
 }
 
 impl Default for ListLevel {
     fn default() -> Self {
-        ListLevel { ordered: true, format: craft_wordmodel::section::NumFormat::Decimal, start: 1, text: String::new() }
+        ListLevel { ordered: true, format: craft_wordmodel::section::NumFormat::Decimal, start: 1, text: String::new(), font: None }
     }
 }
 
@@ -52,13 +54,18 @@ impl ListLevel {
     }
 
     /// The label the level's paragraphs show, when the file gave its level text: its format and
-    /// text, or its bullet.
+    /// text, or its bullet. Word's own bullets are glyphs of its symbol fonts, stated as codes of
+    /// the private use area; a label has no font, so it gets the character the glyph stands for.
     pub(super) fn label(&self) -> Option<craft_flow::Label> {
         use craft_wordmodel::section::NumFormat;
         let text = self.word_text();
         if text.is_empty() || self.format == NumFormat::None {
             return None;
         }
+        let text = match &self.font {
+            Some(font) if self.format == NumFormat::Bullet => craft_wordmodel::symbol_fonts::map_text(font, &text),
+            _ => text,
+        };
         Some(craft_flow::Label::of_level(self.format, &text))
     }
 }

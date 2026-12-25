@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-rtf: bullets of Word's RTF files show as bullets
+
+- Word states a list's bullet as a code of its Symbol or Wingdings font. The list now has the character that code stands for (•, ✓, ▪ and so on). It had the bare code in another font, which shows as an empty box in a Word or OpenDocument file saved from it.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

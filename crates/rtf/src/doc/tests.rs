@@ -2522,6 +2522,25 @@ fn list_paras(rtf: &[u8]) -> Vec<(String, ListInfo)> {
         .collect()
 }
 
+/// Word states a bullet as a code of its Symbol or Wingdings font: the list shows the character
+/// that glyph stands for, as the bullet's font isn't kept.
+#[test]
+fn a_symbol_font_bullet_is_the_character_it_shows() {
+    let rtf = br#"{\rtf1\ansi{\fonttbl{\f0 Arial;}{\f3\fcharset2 Symbol;}{\f10\fcharset2 Wingdings;}}
+{\*\listtable{\list\listtemplateid1
+{\listlevel\levelnfc23{\leveltext\'01\u-3913 ?;}{\levelnumbers;}\f3\fi-360\li720}
+{\listlevel\levelnfc23{\leveltext\'01\u-3844 ?;}{\levelnumbers;}\f10\fi-360\li1440}
+{\listlevel\levelnfc23{\leveltext\'01\u-3913 ?;}{\levelnumbers;}\f0\fi-360\li2160}
+\listid1}}
+{\*\listoverridetable{\listoverride\listid1\listoverridecount0\ls1}}
+\pard\ls1\ilvl0 dot\par
+\pard\ls1\ilvl1 tick\par
+\pard\ls1\ilvl2 no symbol font\par
+}"#;
+    let got: Vec<Option<char>> = list_paras(rtf).iter().map(|(_, li)| li.label.and_then(|l| l.bullet())).collect();
+    assert_eq!(got, [Some('•'), Some('✓'), Some('\u{f0b7}')]);
+}
+
 /// #2085: each RTF list level keeps its number format, the number of its first item and its level
 /// text: c), d) from a lower-letter level starting at 3, (i) from a lower-roman level in
 /// parentheses, 7. from a decimal level starting at 7.
