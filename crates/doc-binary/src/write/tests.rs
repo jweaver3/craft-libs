@@ -596,6 +596,16 @@ fn every_highlight_colour_round_trips() {
 
 /// A section's column count survives a save.
 #[test]
+fn a_sections_vertical_alignment_round_trips() {
+    use craft_wordmodel::section::PageVAlign;
+    for valign in [PageVAlign::Top, PageVAlign::Center, PageVAlign::Justify, PageVAlign::Bottom] {
+        let mut d = Document::new();
+        d.last_section.valign = valign;
+        assert_eq!(round(&d).last_section.valign, valign);
+    }
+}
+
+#[test]
 fn section_columns_round_trip() {
     let mut d = Document::new();
     d.last_section.columns = Columns { count: 3, space: 18.0, ..Default::default() };
