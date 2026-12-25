@@ -12,6 +12,8 @@ use super::reader::Reader;
 use super::state::{Dest, MAX_NOTE_BLOCKS, Output};
 use super::{FBlock, Inline, Rgb, model};
 
+mod gradient;
+
 /// Most characters kept of a property's name or value (hostile input).
 const MAX_PROP: usize = 64;
 
@@ -52,6 +54,7 @@ struct Props {
     shape_type: Option<i64>,
     fill: Option<Rgb>,
     filled: Option<bool>,
+    gradient: gradient::Props,
     opacity: Option<i64>,
     line_color: Option<Rgb>,
     line: Option<bool>,
@@ -308,6 +311,7 @@ impl Reader {
             "shapeType" => p.shape_type = v,
             "fillColor" => p.fill = v.and_then(colorref),
             "fFilled" => p.filled = on,
+            name if p.gradient.set(name, v) => {}
             "fillOpacity" => p.opacity = v,
             "lineColor" => p.line_color = v.and_then(colorref),
             "fLine" => p.line = on,
@@ -351,6 +355,11 @@ impl Reader {
         } else {
             let transparency = p.opacity.map_or(0.0, |o| 1.0 - (o.clamp(0, 65_536) as f32 / 65_536.0));
             look.fill = Some(Fill::Solid { color: p.fill.unwrap_or(Rgb::WHITE), transparency });
+        }
+        if look.fill.is_some()
+            && let Some(gradient) = p.gradient.fill(p.fill.unwrap_or(Rgb::WHITE), p.opacity)
+        {
+            look.fill = Some(gradient);
         }
         look.line = if p.line == Some(false) {
             None

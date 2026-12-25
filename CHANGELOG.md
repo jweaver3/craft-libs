@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-rtf: a shape's gradient fill is kept
+
+- Shapes and text boxes of RTF files that are filled with a linear gradient keep both colours, their opacity and the gradient's angle and focus. They were filled with the first colour alone.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
