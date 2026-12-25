@@ -12,7 +12,7 @@ use std::sync::OnceLock;
 const LETTER: &[&str] = &["BZ", "CA", "CL", "CO", "CR", "GT", "MX", "NI", "PA", "PH", "PR", "SV", "US", "VE"];
 
 /// Territories that measure in inches (CLDR `measurementSystem type="US"`).
-const INCHES: &[&str] = &["LR", "MM", "US"];
+const INCHES: &[&str] = &["LR", "US"];
 
 /// How lengths, distances and weights are measured.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
