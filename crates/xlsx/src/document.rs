@@ -413,7 +413,8 @@ impl Document {
     }
 
     /// The package. Refused when [`Document::worksheets`] does not match the workbook's sheets,
-    /// or a sheet without a worksheet has no kept relationship to point at.
+    /// or a sheet without a worksheet has no kept relationship to point at (one read without a
+    /// relationship, as Excel 5's module sheets are listed, is written without one again).
     pub fn write(&self) -> Result<Vec<u8>, Error> {
         if self.worksheets.len() != self.workbook.sheets.len() {
             return Err(Error::Invalid(format!("{} worksheets for {} sheets", self.worksheets.len(), self.workbook.sheets.len())));
@@ -450,7 +451,10 @@ impl Document {
         }
         for (i, (entry, ws)) in workbook.sheets.iter_mut().zip(&self.worksheets).enumerate() {
             let Some(ws) = ws else {
-                if rels.items.iter().any(|r| r.id == entry.rel_id) {
+                // Excel names the VBA module sheets of Excel 5 with no relationship: they are
+                // listed again as they were.
+                let without_part = entry.rel_id.is_empty() && entry.kind == SheetKind::Other(String::new());
+                if without_part || rels.items.iter().any(|r| r.id == entry.rel_id) {
                     continue;
                 }
                 return Err(Error::Invalid(format!("sheet \"{}\" has neither a worksheet nor a kept part", entry.name)));

@@ -4,6 +4,9 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-xlsx: a workbook with Excel 5 module sheets can be saved
+- Excel lists the VBA module sheets of an old workbook without a part (`r:id=""`). Such a workbook opened but could not be written. The entry is now written as it was read.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
