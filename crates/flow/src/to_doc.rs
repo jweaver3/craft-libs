@@ -963,6 +963,9 @@ impl<'a> Builder<'a> {
                     controls: Default::default(),
                 });
             }
+            // The columns a row with fewer cells leaves empty: a program that isn't told of them
+            // (`w:gridAfter`) widens the last cell over them.
+            row.props.grid_after = cols.saturating_sub(g) as u32;
             if row.cells.is_empty() {
                 row.cells.push(craft_wordmodel::Cell::empty());
             }

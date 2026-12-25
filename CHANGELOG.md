@@ -4,6 +4,9 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-flow: table rows with fewer cells keep their width in DOCX
+- A row with fewer cells than the table has columns, from an ODT, HTML, RTF or Markdown file, no longer has its last cell widened over the empty columns when LibreOffice opens the saved DOCX.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
