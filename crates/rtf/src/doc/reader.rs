@@ -54,6 +54,8 @@ pub(super) struct Reader {
     pub(super) style_def_cur: StyleDef,
     pub(super) meta: Meta,
     pub(super) info_text: String,
+    /// The `{\*\pn …}` group being read.
+    pub(super) old_list: super::pn_list::OldList,
     // Lists: list id → its levels; override ls → list id.
     pub(super) lists: HashMap<i32, Vec<ListLevel>>,
     pub(super) list_cur: Vec<ListLevel>,
@@ -435,6 +437,9 @@ impl Reader {
                     prev.chg_c.date = d;
                 }
             }
+        }
+        if closing == Dest::Pn && prev.dest == Dest::Body {
+            prev.old_list = self.end_old_list();
         }
         if self.pict_depth.is_some_and(|d| self.depth() < d) {
             self.pict_depth = None;

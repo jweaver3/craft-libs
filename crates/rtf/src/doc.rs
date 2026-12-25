@@ -22,7 +22,7 @@
 //! code page's bytes stream through one decoder, so a lead byte and its trail byte decode
 //! together and a run that looks like a UTF-8 BOM is not mistaken for one; the formatting words
 //! above, stylesheet-based
-//! headings and `\outlinelevel`, lists through `\ls`/`\ilvl`, fields (in `import`, a page field
+//! headings and `\outlinelevel`, lists (`\ls`/`\ilvl`, or `\pn` groups), fields (in `import`, a page field
 //! such as `PAGE` or `NUMPAGES` whose result is plain text in one paragraph stays a field,
 //! `\fldlock` locking it, and `\chpgn` is a `PAGE` field; otherwise a field is its result's text),
 //! bookmarks, pictures and
@@ -47,6 +47,7 @@ use crate::date;
 mod export;
 mod field;
 mod parse;
+mod pn_list;
 mod reader;
 mod shape;
 mod state;

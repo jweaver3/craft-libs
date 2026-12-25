@@ -102,6 +102,12 @@ pub(super) enum Dest {
     /// as the bytes 0 to 8 (#2085).
     LevelText,
     ListOverride,
+    /// The `{\*\pn …}` group of a paragraph's number or bullet (`pn_list`), and in it the text
+    /// before or after the number.
+    Pn,
+    PnText {
+        after: bool,
+    },
     FldInst,
     Pict,
     Bookmark,
@@ -227,6 +233,8 @@ pub(super) struct St {
     pub(super) hidden: bool,
     // Paragraph properties.
     pub(super) align: Option<Align>,
+    /// The list a `{\*\pn …}` group states (a paragraph with `\ls` is in that list instead).
+    pub(super) old_list: Option<craft_flow::ListInfo>,
     /// `\rtlpar`: the paragraph reads right to left.
     pub(super) rtldir: Option<bool>,
     pub(super) style: i32,
@@ -276,6 +284,7 @@ impl Default for St {
             uc: 1,
             hidden: false,
             align: None,
+            old_list: None,
             rtldir: None,
             style: 0,
             intbl: false,

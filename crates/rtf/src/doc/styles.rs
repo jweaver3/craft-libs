@@ -89,6 +89,7 @@ impl Reader {
     pub(super) fn para_props(&self, st: &St) -> Para {
         let mut p = Para::new(self.para_kind(st));
         p.align = st.align;
+        p.list = st.old_list;
         // Direct `\rtlpar`/`\ltrpar` wins over the style's direction.
         p.rtl = st.rtldir.or_else(|| self.file_style(st.style).rtl).unwrap_or(false);
         p.page_break = st.pagebb;
