@@ -250,6 +250,24 @@ fn braces_and_brackets_are_unfilled_unless_filled_is_set() {
 }
 
 #[test]
+fn shapes_stack_in_the_drawings_order() {
+    // The drawing holds shape 1027, a group and 1026, from the bottom up; the text anchors them the
+    // other way round.
+    let shape = |spid| sp(&[fsp(1, spid, 0xA00)]);
+    let member = sp(&[fsp(1, 1031, 0xA02), rec(0, 0, 0xF00F, &[0u8; 16])]);
+    let group = container(0xF003, &[sp(&[rec(1, 0, 0xF009, &[0u8; 16]), fsp(0, 1030, 0xA01)]), member]);
+    let art = art_content(&[], &[shape(1027), group, shape(1026)]);
+    let anchors = [1026, 1030, 1027].map(|spid| spa(spid, [0, 0, 1440, 1440], spa_flags(2, 2, 3, false))).concat();
+    let text = "A\u{8}\u{8}\u{8}B\r";
+    let spec =
+        StructSpec { text, extra_pairs: vec![(40, plc(&[1, 2, 3, 5], &anchors)), (50, art)], ..structured_spec(text, text.chars().count() as u32) };
+    let doc = read(&struct_doc(&spec)).expect("opens");
+    let p0 = doc.body.first().and_then(|b| b.as_para()).expect("para");
+    let z: Vec<u32> = p0.objects.iter().filter_map(|o| o.frame()).map(|(_, _, float)| float.z).collect();
+    assert!(z.len() == 3 && z[0] > z[1] && z[1] > z[2] && z[2] > 0, "{z:?}");
+}
+
+#[test]
 fn text_boxes_pointing_at_the_same_story_text_read_it_once() {
     // Two text boxes whose PlcftxbxTxt stories are both [0, 7) (the table steps back to CP 0
     // in between): each was read into its own part, so a hostile table could copy one story

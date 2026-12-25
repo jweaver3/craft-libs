@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-doc-binary: overlapping shapes stay in their order
+
+- Shapes, text boxes and pictures of .doc files that overlap lie over each other in the file's order. The one that came later in the text was always on top.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
