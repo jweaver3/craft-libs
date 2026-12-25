@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-print: options a driver sends as printer commands keep their names
+
+- `parse_ppd` reads the options a PPD opens with `*JCLOpenUI`, as many PCL and PDF printer drivers do. Such a tray showed as `BypassTray` instead of "Manual Feeder", and a driver that uses both forms lost these options altogether.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
