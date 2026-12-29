@@ -4,6 +4,11 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-doc-binary: open .doc files whose version is stated in the newer field
+
+- A `.doc` file's version comes from `nFibNew`, where the file has it, not from the older field at
+  its start. Files in which the two differ were refused as damaged.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
