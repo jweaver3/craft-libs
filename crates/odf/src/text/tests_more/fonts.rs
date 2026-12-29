@@ -40,6 +40,39 @@ fn faces_declared_in_styles_xml_count_too() {
 }
 
 #[test]
+fn a_symbol_font_is_declared_as_one() {
+    // A check mark of Word's Symbol dialog beside a private-use character of an ordinary font.
+    let mut d = craft_wordmodel::Document::new();
+    let symbol = craft_wordmodel::props::CharProps { sym_font: Some("Wingdings".into()), ..Default::default() };
+    let icon = craft_wordmodel::props::CharProps { font: Some("Icon Font".into()), ..Default::default() };
+    let mut p = craft_wordmodel::Paragraph::with_text("\u{F0FC}", symbol);
+    p.insert_text(p.text.len(), "\u{F0FC}", &icon).unwrap();
+    d.body = vec![craft_wordmodel::para_block(p)];
+    let saved = crate::text::export(&d).unwrap();
+    let content = crate::text::tests::content_of(&saved);
+    let face = |name: &str| {
+        let at = content.find(&format!(r#"<style:font-face style:name="{name}""#)).expect(name);
+        content[at..].split_once("/>").unwrap().0.contains(r#"style:font-charset="x-symbol""#)
+    };
+    assert_eq!((face("Wingdings"), face("Icon Font")), (true, false), "{content}");
+}
+
+#[test]
+fn a_symbol_font_the_file_declares_as_ordinary_is_declared_as_one() {
+    let content = format!(
+        r#"<office:document-content {NS_T}><office:font-face-decls><style:font-face style:name="Wingdings" svg:font-family="Wingdings" style:font-adornments="Regular"/></office:font-face-decls><office:automatic-styles><style:style style:name="T1" style:family="text"><style:text-properties style:font-name="Wingdings"/></style:style></office:automatic-styles><office:body><office:text><text:p>a <text:span text:style-name="T1">b</text:span></text:p></office:text></office:body></office:document-content>"#
+    );
+    let mut d = import(&package(&content, None)).unwrap();
+    let symbol = craft_wordmodel::props::CharProps { sym_font: Some("Wingdings".into()), ..Default::default() };
+    d.body.push(craft_wordmodel::para_block(craft_wordmodel::Paragraph::with_text("\u{F0FC}", symbol)));
+    let saved = crate::text::tests::content_of(&crate::text::export(&d).unwrap());
+    let at = saved.find("<style:font-face ").unwrap();
+    let face = saved[at..].split_once('>').unwrap().0;
+    // As the file has it, and a symbol font.
+    assert!(face.contains(r#"style:font-adornments="Regular""#) && face.contains(r#"style:font-charset="x-symbol""#), "{face}");
+}
+
+#[test]
 fn hostile_font_faces_do_not_panic() {
     let many: String = (0..20_000).map(|i| format!(r#"<style:font-face style:name="F{i}" svg:font-family="X{i}"/>"#)).collect();
     let long = "n".repeat(10_000);

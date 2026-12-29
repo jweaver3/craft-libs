@@ -4,6 +4,11 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-odf: symbols from Word's Symbol dialog show in ODT
+- Symbol, Wingdings, Wingdings 2, Wingdings 3 and Webdings are declared as symbol fonts, so
+  LibreOffice shows those it has a matching character for where the fonts aren't installed. They
+  were empty boxes; some Webdings characters still are.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

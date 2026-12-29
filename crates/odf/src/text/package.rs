@@ -1075,7 +1075,13 @@ fn with_file_faces(xml: &mut String, faces: &[&str]) {
         let same = name.as_deref().and_then(|n| named.get(n)).map(|face| face.to_string());
         let family = || name.as_deref().and_then(|n| of_family.get(n).and_then(|face| face_named(face, n)));
         let empty = tag.find('>').is_some_and(|end| end + 1 == tag.len());
-        out.push_str(same.or_else(family).filter(|_| empty).as_deref().unwrap_or(tag));
+        let mut face = same.or_else(family).filter(|_| empty).unwrap_or_else(|| tag.to_string());
+        // A symbol font stays one where the file doesn't say so.
+        let charset = |tag: &str| raw_attr(tag.split('>').next()?, "style:font-charset").map(str::to_string);
+        if let (Some(set), None) = (charset(tag), charset(&face)) {
+            face = face.replacen("<style:font-face", &format!("<style:font-face style:font-charset=\"{set}\""), 1);
+        }
+        out.push_str(&face);
         done = to;
     }
     out.push_str(xml.get(done..).unwrap_or(""));
@@ -1661,8 +1667,11 @@ fn with_font_faces(xml: &str) -> String {
         .iter()
         .map(|f| {
             let (generic, pitch) = font_kind(f);
+            // A symbol font's characters are its own, not Unicode's (`style:font-charset`): a
+            // reader without the font finds them elsewhere only when told.
+            let charset = if craft_math::symbol_fonts::is_symbol_font(f) { " style:font-charset=\"x-symbol\"" } else { "" };
             format!(
-                "<style:font-face style:name=\"{0}\" svg:font-family=\"'{0}'\" style:font-family-generic=\"{generic}\" style:font-pitch=\"{pitch}\"/>",
+                "<style:font-face style:name=\"{0}\" svg:font-family=\"'{0}'\" style:font-family-generic=\"{generic}\" style:font-pitch=\"{pitch}\"{charset}/>",
                 super::writer::x(f)
             )
         })
