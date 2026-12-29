@@ -1444,12 +1444,62 @@ fn notes_configuration(doc: &Document) -> String {
             ("footnote", Some(_)) => " text:footnotes-position=\"page\"",
             _ => "",
         };
+        let kind = if class == "endnote" { craft_wordmodel::PartKind::Endnote } else { craft_wordmodel::PartKind::Footnote };
+        let (style, number) = note_number_style(doc, kind);
+        s.push_str(&style);
         s.push_str(&format!(
-            "<text:notes-configuration text:note-class=\"{class}\" style:num-format=\"{}\"{start}{restart}{position}/>",
+            "<text:notes-configuration text:note-class=\"{class}\"{number} style:num-format=\"{}\"{start}{restart}{position}/>",
             super::writer::odf_num_format(fmt)
         ));
     }
     s
+}
+
+/// The style of the numbers at the start of the notes' text (`text:citation-style-name`),
+/// with the look the first note of `kind` has there, and the attribute that names it. LibreOffice
+/// shows the number as the text is without one, not raised as Word does.
+fn note_number_style(doc: &Document, kind: craft_wordmodel::PartKind) -> (String, String) {
+    use craft_wordmodel::para::InlineObject;
+    let mark_of = |part: u32| {
+        let p = doc.parts.get(&part).filter(|p| p.kind == kind)?.blocks.first()?.as_para()?;
+        let (at, _) = p.objects_with_offsets().find(|(_, o)| matches!(o, InlineObject::NoteRef { .. }))?;
+        Some(p.props_of_char(at))
+    };
+    // The first in the text: parts are in the order of their ids.
+    let mut mark = None;
+    for b in &doc.body {
+        craft_wordmodel::walk::each_para(b, 0, &mut |p| {
+            for o in &p.objects {
+                if let InlineObject::NoteRef { id, .. } = o
+                    && mark.is_none()
+                {
+                    mark = mark_of(*id);
+                }
+            }
+        });
+        if mark.is_some() {
+            break;
+        }
+    }
+    let Some(mark) = mark else { return Default::default() };
+    let mut look = craft_wordmodel::props::CharProps::default();
+    for style in mark.style.as_deref().map(|id| doc.styles.chain(id)).unwrap_or_default() {
+        look.overlay(&style.chr);
+    }
+    look.overlay(mark);
+    look.style = None;
+    if look == Default::default() {
+        return Default::default();
+    }
+    let word = if kind == craft_wordmodel::PartKind::Endnote { "Endnote" } else { "Footnote" };
+    // (Not LibreOffice's name for one, "Footnote Symbol": a file's own style by that name is kept.)
+    (
+        format!(
+            "<style:style style:name=\"{word}_20_Text_20_Number\" style:display-name=\"{word} Text Number\" style:family=\"text\"><style:text-properties{}/></style:style>",
+            props_text(&look)
+        ),
+        format!(" text:citation-style-name=\"{word}_20_Text_20_Number\""),
+    )
 }
 
 /// Line numbering (§16.30 `text:linenumbering-configuration`): every how many lines, how far

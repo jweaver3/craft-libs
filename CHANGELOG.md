@@ -4,6 +4,11 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-odf: the number at the start of a footnote stays raised in ODT files
+
+- A footnote's or endnote's own number has the look it has in the document. In LibreOffice it was as
+  large as the note's text, on its line.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
