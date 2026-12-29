@@ -39,6 +39,48 @@ fn basic_reader() {
     assert!(matches!(&l.inlines[0], Inline::Text(_, f) if f.link.as_deref() == Some("http://a.b")));
 }
 
+/// A footnote or endnote with no `\\chftn` before it has the mark its author typed there.
+#[test]
+fn typed_note_marks_stay() {
+    // The body with each note's mark in brackets ("#" for a number), then the notes' texts.
+    let read = |d: &Document| {
+        let shown = |p: &Paragraph| {
+            let mut objects = p.objects.iter();
+            let mark = |o: &InlineObject| match o {
+                InlineObject::NoteRef { custom, .. } if custom.is_empty() => "[#]".to_string(),
+                InlineObject::NoteRef { custom, .. } => format!("[{custom}]"),
+                o => panic!("{o:?}"),
+            };
+            p.text.chars().map(|c| if c == craft_wordmodel::para::OBJ { mark(objects.next().unwrap()) } else { c.to_string() }).collect::<String>()
+        };
+        let mut all = vec![shown(d.body[0].as_para().unwrap())];
+        all.extend(d.parts.values().map(|p| shown(p.blocks[0].as_para().unwrap())));
+        all
+    };
+    let number = r"{\super\chftn}{\footnote{\super\chftn} one\par}";
+    // As Word writes a mark, then as LibreOffice does, right after another note.
+    let star = r"{\super *}{\footnote\pard\plain{\super *} two\par}";
+    let cross = r"{\super\chftn{\footnote{\super\chftn} three\par}}{{\super \'86{\*\footnote\ftnalt \'86\pard\plain four\par}}}";
+    let d = import(format!(r"{{\rtf1\ansi a{number}b{star}c{cross}d\par}}").as_bytes()).unwrap();
+    let want = ["a[#]b[*]c[#][†]d", "[#] one", "[*] two", "[#] three", "[†]four"];
+    assert_eq!(read(&d), want);
+    assert_eq!(read(&import(export(&d).as_bytes()).unwrap()), want, "{}", export(&d));
+
+    // Superscript text that belongs to the sentence stays: before a number, or too long for a mark.
+    let d = import(br"{\rtf1\ansi x{\super 2}{\super\chftn}{\footnote n\par}y{\super superscripted}{\footnote m\par}\par}").unwrap();
+    assert_eq!(read(&d)[0], "x2[#]ysuperscripted[#]");
+
+    // A mark in two formats is one mark, and so is superscript text that is too long for one.
+    let d = import(br"{\rtf1\ansi x{\super *{\b *}}{\footnote{\super **} n\par}y{\super abcdefghijk{\b l}}{\footnote m\par}\par}").unwrap();
+    assert_eq!(read(&d), ["x[**]yabcdefghijkl[#]", "[**] n", "[#]m"]);
+    // The note's own text may start as its mark does, without repeating it.
+    let d = import(br"{\rtf1\ansi x{\super a}{\footnote\pard\plain apart\par}\par}").unwrap();
+    assert_eq!(read(&d), ["x[a]", "apart"]);
+    // A number mark that no note follows says nothing of a later note.
+    let d = import(br"{\rtf1\ansi x{\super\chftn} text{\super *}{\footnote{\super *} n\par}\par}").unwrap();
+    assert_eq!(read(&d), ["x text[*]", "[*] n"]);
+}
+
 #[test]
 fn note_export_declares_mixed_mode_only_when_both_types_are_written() {
     use craft_wordmodel::para::NoteKind;
