@@ -4,6 +4,9 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-flow: a deleted paragraph leaves no empty one in HTML, Markdown and LaTeX
+- A paragraph deleted with tracked changes was exported as an empty paragraph, or as an empty list item that moved the numbers after it. It is now left out, and one whose mark alone is deleted goes on in the next paragraph.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

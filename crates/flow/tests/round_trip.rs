@@ -123,6 +123,77 @@ fn drop_cap_not_repeated_after_page_break() {
 }
 
 #[test]
+fn a_deleted_paragraph_leaves_no_empty_one() {
+    let mark = || craft_flow::RevMark { author: "Ann".into(), ..Default::default() };
+    let gone = |s: &str| text(s, Fmt { del: Some(mark()), ..Default::default() });
+    let plain = |s: &str| text(s, Fmt::default());
+    let deleted = |inlines| Para { mark_del: Some(Box::new(mark())), ..para(Kind::Normal, inlines) };
+    let item = |p: Para| Para { list: Some(ListInfo { ordered: true, ..Default::default() }), ..p };
+    let cell = Cell { blocks: vec![FBlock::Para(para(Kind::Normal, vec![plain("cell")]))], ..Default::default() };
+    let flow = Flow {
+        blocks: vec![
+            FBlock::Para(item(para(Kind::Normal, vec![plain("one")]))),
+            FBlock::Para(item(deleted(vec![gone("gone")]))),
+            FBlock::Para(item(para(Kind::Normal, vec![plain("two")]))),
+            // Its mark alone is deleted: joined to the next one, whose kind stays.
+            FBlock::Para(deleted(vec![plain("Head"), gone(" gone")])),
+            FBlock::Para(para(Kind::Heading(1), vec![plain("ing")])),
+            // Before a table there is no paragraph to join.
+            FBlock::Para(deleted(vec![plain("before")])),
+            FBlock::Table(FTable { rows: vec![vec![cell.clone()]], ..Default::default() }),
+            FBlock::Para(deleted(vec![gone("gone")])),
+            FBlock::Table(FTable { rows: vec![vec![cell]], ..Default::default() }),
+        ],
+        ..Default::default()
+    };
+    let doc = to_doc(&flow);
+    let body: Vec<String> = from_doc(&doc).blocks.iter().map(|b| if let FBlock::Para(p) = b { p.text() } else { "[table]".into() }).collect();
+    assert_eq!(body.get(..6).unwrap_or_default(), ["one", "two", "Heading", "before", "[table]", "[table]"], "{body:?}");
+    assert!(from_doc(&doc).blocks.iter().any(|b| matches!(b, FBlock::Para(p) if p.kind == Kind::Heading(1) && p.text() == "Heading")));
+    // With tracked changes each is there.
+    assert_eq!(craft_flow::from_doc_tracked(&doc).blocks.len(), doc.body.len());
+}
+
+/// The text a deleted paragraph mark joins to the next paragraph makes it one paragraph with that
+/// one's formatting: a rule it was is a bordered paragraph now, and page breaks in it stay.
+#[test]
+fn text_joined_by_a_deleted_mark_is_kept_as_one_paragraph() {
+    use craft_wordmodel::props::CharProps;
+    let gone = CharProps { del: Some(0), ..Default::default() };
+    // Paragraphs of `texts`, all marks but the last one's deleted, the last with a bottom border.
+    let joined = |texts: &[(&str, bool)]| {
+        let mut doc = to_doc(&Flow { blocks: vec![FBlock::Para(para(Kind::Rule, vec![]))], ..Default::default() });
+        let craft_wordmodel::Block::Para(rule) = &*doc.body[0] else { panic!("a paragraph") };
+        let rule = rule.clone();
+        let last = texts.len() - 1;
+        doc.body = texts
+            .iter()
+            .enumerate()
+            .map(|(i, (t, deleted))| {
+                let mut p = if i == last { rule.clone() } else { Default::default() };
+                p.push_text(t, &if *deleted { gone.clone() } else { CharProps::default() });
+                if i < last {
+                    p.mark.del = Some(0);
+                }
+                craft_wordmodel::para_block(p)
+            })
+            .collect();
+        let paras = from_doc(&doc).blocks;
+        paras
+            .iter()
+            .map(|b| if let FBlock::Para(p) = b { (p.kind, p.text(), p.page_break, p.borders.is_some()) } else { panic!("a paragraph") })
+            .collect::<Vec<_>>()
+    };
+    let one = |text: &str, page_break| (Kind::Normal, text.to_string(), page_break, true);
+    assert_eq!(joined(&[("text", false), ("", false)]), [one("text", false)]);
+    assert_eq!(joined(&[("A\u{c}B", false), ("C", false)]), [one("A", false), one("BC", true)]);
+    assert_eq!(joined(&[("A\u{c}", false), ("C", false)]), [one("A", false), one("C", true)]);
+    assert_eq!(joined(&[("A", false), ("\u{c}C", false)]), [one("A", false), one("C", true)]);
+    // Deleted text joins nothing: the rule is still one.
+    assert_eq!(joined(&[("text", true), ("", false)]), [(Kind::Rule, String::new(), false, false)]);
+}
+
+#[test]
 fn paragraph_shading_automatic_survives_a_document_round_trip() {
     use craft_wordmodel::props::ParaProps;
     use craft_wordmodel::styles::{Style, StyleKind};
