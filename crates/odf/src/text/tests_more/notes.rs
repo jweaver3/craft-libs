@@ -202,6 +202,48 @@ fn custom_note_mark_is_written_once() {
     assert_eq!(ns[0].2, "Custom body");
 }
 
+/// Word's notes have the space after their number in their text, and a Word document's ODT says
+/// LibreOffice is to add no gap of its own: the space has to be there, once.
+#[test]
+fn a_word_documents_note_keeps_the_space_after_its_number() {
+    let note = |text: &str, custom: &str| {
+        let mut d = Document::new();
+        let id = d.add_part(PartKind::Footnote, vec![std::sync::Arc::new(Block::Para(Paragraph::with_text(text, CharProps::default())))]);
+        let mut p = Paragraph::with_text("ref", CharProps::default());
+        let reference = InlineObject::NoteRef { kind: NoteKind::Footnote, id, custom: custom.into() };
+        p.insert_object(p.text.len(), reference, &CharProps::default()).unwrap();
+        d.body = vec![std::sync::Arc::new(Block::Para(p))];
+        d
+    };
+    let spaces = |d: &Document| {
+        let c = crate::text::tests::content_of(&crate::text::tests::export_model(d).unwrap());
+        let body = c.split("<text:note-body>").nth(1).and_then(|b| b.split("</text:note-body>").next()).unwrap().to_string();
+        (body.matches("<text:s text:c=\"1\"/>").count(), body.contains("<text:tab/>"))
+    };
+    let d = note(" A note", "");
+    assert_eq!(spaces(&d), (1, false));
+    assert_eq!(spaces(&note("\tA note", "")), (0, true), "a tab of its own instead");
+    // Behind a bookmark, too.
+    let mut marked = note("\tA note", "");
+    for part in marked.parts.values_mut() {
+        if let Some(Block::Para(p)) = part.blocks.first_mut().map(std::sync::Arc::make_mut) {
+            p.insert_object(0, InlineObject::BookmarkStart { name: "b".into() }, &CharProps::default()).unwrap();
+            p.insert_object(p.text.len(), InlineObject::BookmarkEnd { name: "b".into() }, &CharProps::default()).unwrap();
+        }
+    }
+    assert_eq!(spaces(&marked), (0, true));
+    // Settings kept from a file count however it orders the attributes.
+    let mut kept = d.clone();
+    let settings = crate::text::tests::entry(&export(&d).unwrap(), "settings.xml")
+        .replace(r#"config:name="NoGapAfterNoteNumber" config:type="boolean""#, r#"config:type="boolean" config:name="NoGapAfterNoteNumber""#);
+    kept.passthrough.insert(crate::text::package::SETTINGS_PART.into(), std::sync::Arc::new(settings.into_bytes()));
+    assert_eq!(spaces(&kept), (1, false));
+    // Read again and written again, the same.
+    assert_eq!(spaces(&import(&export(&d).unwrap()).unwrap()), (1, false));
+    // LibreOffice's own documents have the gap from their settings.
+    assert_eq!(spaces(&import(&body(NOTES)).unwrap()), (0, false));
+}
+
 #[test]
 fn citations_are_numbered_as_the_document_numbers_its_notes() {
     // §6.3.3: the citation is the text shown. Footnotes in A, B, C from the third (ODF counts the
