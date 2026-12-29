@@ -31,6 +31,8 @@ pub(super) struct Reader {
     /// The document's page (`\paperw`, `\margl`…) and the current section's formatting.
     pub(super) page: PageGeom,
     pub(super) sec: SecFmt,
+    /// How the document's notes are numbered and placed.
+    pub(super) notes_as: super::notes::NoteWords,
     /// The headers and footers of each section ended so far (`\sect`); `hf_parts` holds the
     /// current section's.
     pub(super) section_parts: Vec<Vec<(HeaderFooter, Vec<FBlock>)>>,
@@ -314,11 +316,11 @@ impl Reader {
         use craft_wordmodel::section::{NumFormat, SectionStart};
         let on = p != Some(0);
         let pv = p.unwrap_or(0);
-        // Shape text also uses the body reader, but its column controls are local to the box.
-        let shape_column_word = matches!(w, "colno" | "colw" | "colsr") && self.in_shape_text();
+        // Shape text also uses the body reader, but its column and note controls are local to the box.
+        let shape_local_word = (matches!(w, "colno" | "colw" | "colsr") || w.starts_with("sftn") || w.starts_with("saftn")) && self.in_shape_text();
         // Section words in a header, footer or note must not change the body's section.
         let mut scratch;
-        let sec = if self.hf.is_some() || self.sub.is_some() || shape_column_word {
+        let sec = if self.hf.is_some() || self.sub.is_some() || shape_local_word {
             scratch = SecFmt::default();
             &mut scratch
         } else {
@@ -367,7 +369,7 @@ impl Reader {
             "pgnlcrm" => sec.pgn_fmt = NumFormat::LowerRoman,
             "pgnucltr" => sec.pgn_fmt = NumFormat::UpperLetter,
             "pgnlcltr" => sec.pgn_fmt = NumFormat::LowerLetter,
-            _ => return false,
+            _ => return w.strip_prefix('s').is_some_and(|w| sec.notes_as.take(w, p)),
         }
         true
     }

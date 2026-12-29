@@ -334,6 +334,8 @@ impl Reader {
             "margt" => self.page.top = Some(pv),
             "margb" => self.page.bottom = Some(pv),
             "landscape" => self.page.landscape = on,
+            // The document's, so not from a header, a note or a text box.
+            _ if self.hf.is_none() && self.sub.is_none() && !self.in_shape_text() && self.notes_as.take(w, p) => {}
             _ if self.section_word(w, p) => {}
             "cellx" => {
                 self.cell_side = None;
