@@ -4,6 +4,12 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-odf: links that Word shows as plain text stay plain in ODT files
+
+- LibreOffice shows a link that names no style underlined and dark blue. A link without both an underline and a colour of its own now names a plain style, so a link that is black, only red or only underlined in Word looks the same in the ODT.
+- A link's underline is written, and read back.
+- craft-flow: with `FlowOpts::chars`, a link's stated single underline is in `Fmt::extra`, as its other underlines were.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

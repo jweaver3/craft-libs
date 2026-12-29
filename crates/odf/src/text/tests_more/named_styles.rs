@@ -21,6 +21,79 @@ fn styles_of(d: &Document) -> Vec<Option<String>> {
     d.body.iter().filter_map(|b| b.as_para()).map(|p| p.props.style.clone()).collect()
 }
 
+/// "a link", a link with `props`.
+fn linked(props: craft_wordmodel::CharProps) -> Document {
+    let mut d = Document::from_text("a link");
+    let craft_wordmodel::Block::Para(p) = std::sync::Arc::make_mut(&mut d.body[0]) else { panic!("a paragraph") };
+    p.runs[0].props = craft_wordmodel::CharProps { link: Some("https://example.com/".into()), ..props };
+    d
+}
+
+/// The `text:style-name` of the link in `xml`.
+fn link_style(xml: &str) -> Option<&str> {
+    let tag = xml.split("<text:a ").nth(1).expect("a link").split('>').next()?;
+    tag.split("text:style-name=\"").nth(1)?.split('"').next()
+}
+
+/// LibreOffice shows a link that names no style underlined and blue.
+#[test]
+fn a_link_that_looks_like_text_stays_so() {
+    use craft_wordmodel::props::{Rgb, TextColor, Underline};
+    let red = Some(TextColor::Rgb(Rgb(200, 0, 0)));
+    let single = Some(Underline::Single);
+    for (props, own_look) in [
+        (craft_wordmodel::CharProps { style: Some("Hyperlink".into()), ..Default::default() }, true),
+        (craft_wordmodel::CharProps { color: red, underline: single, ..Default::default() }, true),
+        (craft_wordmodel::CharProps::default(), false),
+        (craft_wordmodel::CharProps { color: red, ..Default::default() }, false),
+        (craft_wordmodel::CharProps { underline: single, ..Default::default() }, false),
+    ] {
+        let d = linked(props.clone());
+        let look = |d: &Document| {
+            let p = d.body[0].as_para().unwrap();
+            let c = d.styles.resolve_char(p.props.style.as_deref(), &p.runs[0].props);
+            (c.link.is_some(), c.color, c.underline)
+        };
+        let saved = crate::text::tests::export_model(&d).unwrap();
+        let xml = crate::text::tests::content_of(&saved);
+        match link_style(&xml) {
+            // LibreOffice's own look, under the underline and colour of this link.
+            None => assert!(own_look, "{props:?} {xml}"),
+            Some(name) => {
+                assert!(!own_look, "{props:?} {xml}");
+                let defined = format!(r#"<style:style style:name="{name}""#);
+                assert_eq!(crate::text::tests::styles_of(&saved).matches(&defined).count(), 1, "{props:?}");
+            }
+        }
+        let back = import(&saved).unwrap();
+        assert_eq!(look(&back), look(&d), "{props:?}");
+        // Written again: the style is there once.
+        let again = crate::text::tests::export_model(&back).unwrap();
+        assert_eq!(link_style(&crate::text::tests::content_of(&again)), link_style(&xml), "{props:?}");
+        assert!(crate::text::tests::styles_of(&again).matches("style:name=\"Plain_20_Link\"").count() <= 1);
+    }
+}
+
+/// A file's own style by the name of the one plain links are in keeps its look, and gives it to no
+/// link.
+#[test]
+fn a_plain_link_does_not_take_the_look_of_a_style_of_the_files() {
+    let styles = format!(
+        r#"<office:document-styles {NS_T}><office:styles><style:style style:name="Plain_20_Link" style:display-name="Plain Link" style:family="text"><style:text-properties fo:font-weight="bold"/></style:style></office:styles></office:document-styles>"#
+    );
+    let content = format!(
+        r#"<office:document-content {NS_T}><office:body><office:text><text:p>One <text:span text:style-name="Plain_20_Link">bold</text:span></text:p><text:p>Two</text:p></office:text></office:body></office:document-content>"#
+    );
+    let mut d = import(&package(&content, Some(&styles))).unwrap();
+    d.body[1] = linked(Default::default()).body[0].clone();
+    let saved = export(&d).unwrap();
+    let (content, styles) = (crate::text::tests::content_of(&saved), crate::text::tests::styles_of(&saved));
+    let look = |name: &str| styles.split(&format!(r#"style:name="{name}""#)).nth(1).and_then(|s| s.split("<style:style").next()).map(String::from);
+    let link = look(link_style(&content).unwrap()).expect("the link's style");
+    assert!(!link.contains("font-weight"), "{styles}");
+    assert!(look("Plain_20_Link").unwrap().contains("font-weight"), "{styles}");
+}
+
 #[test]
 fn paragraphs_keep_their_custom_style() {
     let d = open();

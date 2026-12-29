@@ -1136,6 +1136,7 @@ fn export_as(doc: &Document, mime: &str) -> Result<Vec<u8>, String> {
         (o.num_fmt, o.num_start)
     }));
     w.kept_defs = std::sync::Arc::new(kept.map(|k| k.defs.clone()).unwrap_or_default());
+    w.plain_link_names_taken = super::writer::plain_link_names_taken(&w.kept_defs);
     w.reserved = std::sync::Arc::new(kept.map(|k| k.files.keys().cloned().collect()).unwrap_or_default());
     let ours = |id: &str| super::writer::odf_name(id);
     w.read_names = std::sync::Arc::new(kept.map(|k| super::kept::read_names(&k.defs, &k.style_ids, &ours)).unwrap_or_default());
@@ -1266,6 +1267,7 @@ fn export_as(doc: &Document, mime: &str) -> Result<Vec<u8>, String> {
     // Headers' and footers' new pictures and objects skip the kept files' names too.
     hw.reserved = std::sync::Arc::clone(&w.reserved);
     hw.read_names = std::sync::Arc::clone(&w.read_names);
+    hw.plain_link_names_taken = w.plain_link_names_taken;
     hw.stacking = w.stacking;
     hw.accents = accents;
     hw.variables.clone_from(&w.variables);
@@ -1290,10 +1292,7 @@ fn export_as(doc: &Document, mime: &str) -> Result<Vec<u8>, String> {
     let mut draw_defs = std::mem::take(&mut w.draw_defs.defs);
     draw_defs.append(&mut hw.draw_defs.defs);
     let mut draw_xml: String = draw_defs.into_values().collect();
-    // The plain character style index entries' links are in (LibreOffice's Index Link).
-    if w.indexes + hw.indexes > 0 {
-        draw_xml.push_str("<style:style style:name=\"Index_20_Link\" style:display-name=\"Index Link\" style:family=\"text\"/>");
-    }
+    draw_xml.push_str(&super::writer::link_styles([&w, &hw]));
     let styles = page_background(doc, &mut w, styles_xml(doc, &pages, &parts, &hw.style_defs(), &named));
     let styles = styles.replacen(
         "</office:styles>",
