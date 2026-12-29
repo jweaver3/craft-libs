@@ -594,7 +594,7 @@ impl Reader {
             } else {
                 rights.push(d.right);
             }
-            c.shading = d.shading;
+            c.shading = d.fill();
             c.borders = d.borders.any_visible().then_some(d.borders);
             c.header = self.row_header;
             c.valign = d.valign;
