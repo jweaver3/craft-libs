@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-flow, craft-odf: list items keep the space between them
+
+- A list from an RTF or ODT file whose items have space before or after them keeps that space between the items. It was only there above and below the list.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

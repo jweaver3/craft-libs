@@ -3220,6 +3220,17 @@ fn bare_up_and_dn_default_to_three_points() {
     assert_eq!(props("Flat").position, None, "{:?}", props("Flat"));
 }
 
+/// The items get the List Paragraph style, which has no space between them; the file's is there.
+#[test]
+fn list_items_keep_the_space_between_them() {
+    let d = import(
+        br"{\rtf1\ansi{\*\listtable{\list{\listlevel\levelnfc0{\leveltext\'02\'00.;}{\levelnumbers\'01;}}\listid1}}{\*\listoverridetable{\listoverride\listid1\ls1}}\pard\ls1\ilvl0\sa240 One\par\pard\ls1\ilvl0\sa240 Two\par}",
+    )
+    .unwrap();
+    let p = d.styles.resolve_para(&d.body[0].as_para().unwrap().props);
+    assert!(p.numbering.is_some() && p.space_after == 12.0 && !p.contextual_spacing, "{p:?}");
+}
+
 /// `\nosupersub` returns an exact raise or lower to the baseline, as it did when `\up`/`\dn`
 /// were read as superscript/subscript.
 #[test]
