@@ -4,6 +4,9 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-ps: text shown glyph by glyph
+- `glyphshow` draws its glyph and moves on by the glyph's own width, in Type 1, CFF, Type 42 and Type 3 fonts and in CIDFonts. It drew nothing before, so EPS files from Matplotlib had no text at all, and no warning said so.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
