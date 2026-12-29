@@ -12,11 +12,13 @@ use serde::{Deserialize, Serialize};
 mod build;
 mod builder;
 mod catalog;
+mod shape_type;
 mod shapes;
 
 pub use build::build;
 use builder::{Corner, Dir, Pb, corner_rect, fill, fill_eo, fill_only, mid_sites, orient, shade, simple, stroke_only, vis};
 pub use catalog::{CATALOG, Category, FillMode, Geometry, Handle, PresetInfo, SubPath, adjust_defaults, info, is_line_like, mitred_by_default};
+pub use shape_type::of_shape_type;
 
 mod extra;
 

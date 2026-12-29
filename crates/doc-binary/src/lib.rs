@@ -23,6 +23,7 @@ mod drawing;
 mod fib;
 mod fkp;
 mod fmt;
+mod freeform;
 mod list;
 mod media;
 mod metadata;

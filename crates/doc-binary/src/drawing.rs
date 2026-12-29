@@ -3,6 +3,7 @@
 //! text box stories (`PlcftxbxTxt`, §2.8.30) that fill text boxes.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use craft_wordmodel::fill::Fill;
 use craft_wordmodel::para::{Anchor, Float, FloatAlign, GroupChild, InlineObject, ShapeKind, Wrap};
@@ -213,20 +214,28 @@ fn leaf(sp: &Sp, w: f32, h: f32, float: Float, b: &Build, pics: &mut Pictures) -
         20 | 32 => ShapeKind::Line,
         74 => ShapeKind::Heart,
         202 => ShapeKind::TextBox,
-        // A freeform's path is not read: better left out than drawn as a box.
-        0 => return None,
-        _ => ShapeKind::Rectangle,
+        _ => ShapeKind::Freeform,
     };
+    // Brackets and braces (85 to 88, bracket and brace pairs 185, 186) are unfilled unless
+    // `fFilled` says otherwise, as Word's VML shapetypes for them say (`filled="f"`).
+    let filled = p.filled.unwrap_or(!matches!(sp.spt, 85..=88 | 185 | 186));
+    let lined = p.line != Some(false);
+    let outline = match sp.spt {
+        0 => Some(p.geometry.outline(w, h)?),
+        // A shape without a kind or an outline of its own is drawn as its box.
+        _ if kind == ShapeKind::Freeform => p.geometry.preset(sp.spt, w, h, (filled, lined)),
+        _ => None,
+    };
+    if kind == ShapeKind::Freeform && outline.is_none() {
+        kind = ShapeKind::Rectangle;
+    }
     if story.is_some() && kind == ShapeKind::Rectangle {
         kind = ShapeKind::TextBox;
     }
     let line = kind == ShapeKind::Line;
-    // Brackets and braces (85 to 88, bracket and brace pairs 185, 186) are unfilled unless
-    // `fFilled` says otherwise, as Word's VML shapetypes for them say (`filled="f"`). They are
-    // drawn as their box here, which a default fill would make an opaque block over the text.
-    let unfilled = p.filled == Some(false) || (matches!(sp.spt, 85..=88 | 185 | 186) && p.filled != Some(true));
-    let fill = if line || unfilled { None } else { Some(Fill::solid(p.fill_color.unwrap_or(Rgb::WHITE))) };
-    let stroke = if p.line == Some(false) { None } else { Some(p.line_color.unwrap_or(Rgb::BLACK)) };
+    let (no_fill, no_line) = outline.as_ref().map_or((false, false), |o| (o.no_fill, o.no_line));
+    let fill = if line || !filled || no_fill { None } else { Some(Fill::solid(p.fill_color.unwrap_or(Rgb::WHITE))) };
+    let stroke = if !lined || no_line { None } else { Some(p.line_color.unwrap_or(Rgb::BLACK)) };
     // Line widths are EMUs; Word's default is 0.75 pt.
     let stroke_width = p.line_width.map_or(0.75, |e| (e as f32 / 12_700.0).clamp(0.0, 100.0));
     Some(InlineObject::Shape {
@@ -238,7 +247,7 @@ fn leaf(sp: &Sp, w: f32, h: f32, float: Float, b: &Build, pics: &mut Pictures) -
         stroke_width,
         float,
         story,
-        freeform: None,
+        freeform: outline.map(|o| Arc::new(o.freeform)),
         effects: Default::default(),
         extra: Default::default(),
     })
