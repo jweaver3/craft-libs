@@ -39,6 +39,77 @@ fn a_page_break_after_starts_the_next_paragraph_on_a_page() {
     assert_eq!(c.matches(r#"fo:break-before="page""#).count(), 1, "{c}");
 }
 
+/// The paragraphs of `texts`, laid out in Word's compatibility mode `mode`, written as ODT and
+/// read back: each one's text and whether it starts a page.
+fn reopened(mode: u32, texts: &[&str]) -> Vec<(String, bool)> {
+    let mut d = craft_wordmodel::Document::new();
+    d.settings.compat_mode = Some(mode);
+    d.body = texts
+        .iter()
+        .map(|t| std::sync::Arc::new(craft_wordmodel::Block::Para(craft_wordmodel::Paragraph::with_text(t, craft_wordmodel::CharProps::default()))))
+        .collect();
+    let d = import(&export(&d).unwrap()).unwrap();
+    d.body.iter().filter_map(|b| b.as_para()).map(|p| (p.text.to_string(), p.props.page_break_before == Some(true))).collect()
+}
+
+#[test]
+fn no_blank_line_follows_a_page_break() {
+    let was = |t: &str, pb: bool| (t.to_string(), pb);
+    // A break in a paragraph of its own, as Ctrl+Enter makes it, and one ending a text: the next
+    // paragraph is the first of its page.
+    assert_eq!(reopened(15, &["One.", "\u{C}", "Two."]), [was("One.", false), was("", false), was("Two.", true)]);
+    assert_eq!(reopened(15, &["One.\u{C}", "Two."]), [was("One.", false), was("Two.", true)]);
+    // Text after the break starts the page itself.
+    assert_eq!(reopened(15, &["One.\u{C}More.", "Two."]), [was("One.", false), was("More.", true), was("Two.", false)]);
+    // A Word 2003 document has the blank line.
+    assert_eq!(reopened(11, &["One.\u{C}", "Two."]), [was("One.", false), was("", true), was("Two.", false)]);
+    // The page of a break that ends the document stays.
+    assert_eq!(reopened(15, &["One.", "\u{C}"]), [was("One.", false), was("", true)]);
+}
+
+#[test]
+fn a_page_break_after_a_paragraph_with_a_footnote_is_not_the_footnotes() {
+    use craft_wordmodel::para::{InlineObject, NoteKind, Paragraph};
+    use std::sync::Arc;
+    let para = |t: &str| Paragraph::with_text(t, craft_wordmodel::CharProps::default());
+    let mut d = craft_wordmodel::Document::new();
+    d.settings.compat_mode = Some(15);
+    let id = d.add_part(craft_wordmodel::PartKind::Footnote, vec![Arc::new(craft_wordmodel::Block::Para(para("Note.")))]);
+    let mut one = para("One.\u{C}");
+    one.insert_object(4, InlineObject::NoteRef { kind: NoteKind::Footnote, id, custom: String::new() }, &Default::default()).unwrap();
+    d.body = vec![Arc::new(craft_wordmodel::Block::Para(one)), Arc::new(craft_wordmodel::Block::Para(para("Two.")))];
+    let back = import(&export(&d).unwrap()).unwrap();
+    assert_eq!(paras(&back).iter().map(|p| p.page_break_before == Some(true)).collect::<Vec<_>>(), [false, true]);
+    let note = back.parts.values().find(|p| p.kind == craft_wordmodel::PartKind::Footnote).unwrap();
+    assert_ne!(note.blocks[0].as_para().unwrap().props.page_break_before, Some(true));
+}
+
+#[test]
+fn a_page_break_stays_between_paragraphs_joined_at_a_deleted_mark() {
+    use craft_wordmodel::{Revision, RevisionKind};
+    // The paragraphs of `texts`, the mark of the first deleted, with where pages start.
+    let reopened = |texts: &[&str]| {
+        let mut d = craft_wordmodel::Document::new();
+        d.settings.compat_mode = Some(15);
+        d.revisions =
+            vec![Revision { kind: RevisionKind::Delete, author: "A".into(), date: "2026-01-01T00:00:00Z".into(), move_name: None, date_utc: None }];
+        d.body = texts
+            .iter()
+            .enumerate()
+            .map(|(i, t)| {
+                let mut p = craft_wordmodel::Paragraph::with_text(t, craft_wordmodel::CharProps::default());
+                p.mark.del = (i == 0).then_some(0);
+                std::sync::Arc::new(craft_wordmodel::Block::Para(p))
+            })
+            .collect();
+        let d = import(&export(&d).unwrap()).unwrap();
+        d.body.iter().filter_map(|b| b.as_para()).map(|p| (p.text.to_string(), p.props.page_break_before == Some(true))).collect::<Vec<_>>()
+    };
+    let was = |t: &str, pb: bool| (t.to_string(), pb);
+    assert_eq!(reopened(&["A\u{C}", "B", "C"]), [was("A", false), was("", true), was("B", false), was("C", false)]);
+    assert_eq!(reopened(&["X", "A\u{C}", "B"]), [was("X", false), was("A", false), was("", true), was("B", false)]);
+}
+
 #[test]
 fn kept_lines_and_widow_control_are_read_and_written() {
     let styles = format!(

@@ -506,6 +506,9 @@ pub struct FlowOpts {
     /// A heading numbered through its style stays a list paragraph, for a format without
     /// heading numbering of its own (HTML: the browser numbers the list).
     pub numbered_headings: bool,
+    /// A page break ending a paragraph with others after it is [`Para::break_after`], for the
+    /// formats that can say so. Otherwise an empty paragraph starting a page follows the text.
+    pub break_after: bool,
 }
 
 /// Base text size (points) a phonetic guide falls back to when the source states none: the
@@ -710,6 +713,8 @@ pub struct Para {
     /// The paragraph reads right to left (OOXML `w:bidi`, RTF `\rtlpar`).
     pub rtl: bool,
     pub page_break: bool,
+    /// A page break ends the paragraph: what follows starts a page ([`FlowOpts::break_after`]).
+    pub break_after: bool,
     /// Keep the paragraph on the same page as the next one (ODT `fo:keep-with-next`).
     pub keep_next: bool,
     pub inlines: Vec<Inline>,
