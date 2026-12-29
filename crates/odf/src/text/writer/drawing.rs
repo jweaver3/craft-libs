@@ -325,7 +325,7 @@ impl Writer {
     /// A picture's frame at `place`, holding `inner`.
     fn image_frame(&mut self, img: &model::Img, place: Place<'_>, inner: &str, out: &mut String) {
         let n = self.pictures.len();
-        let clip = clip_attr(img);
+        let clip = clip_attr(img) + &crate::text::image_colors::attrs(img.fx);
         // Always placed by a style: in line, standing on the baseline (LibreOffice puts a frame
         // with no placement at the line's top).
         let (anchor, props, xy) = placement(place, img.w, img.h);
@@ -675,6 +675,7 @@ mod tests {
         w.reserved = std::sync::Arc::new(std::iter::once("Pictures/wcimage1.png".to_string()).collect());
         let img = model::Img {
             link: None,
+            fx: Default::default(),
             data: std::sync::Arc::new(vec![1, 2, 3]),
             ext: "png".into(),
             w: 10.0,

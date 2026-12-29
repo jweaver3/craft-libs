@@ -67,6 +67,8 @@ pub(super) struct Graphic {
     /// A picture's crop (`fo:clip`, §20.179): how much is cut off its top, right, bottom and
     /// left, in lengths of its original size.
     pub(super) clip: Option<[f32; 4]>,
+    /// A picture's brightness, contrast and transparency.
+    pub(super) colors: super::image_colors::PicColors,
     /// Text follows the object's outline (`style:wrap-contour`, §20.401), into its hollows or
     /// only along its outside (`style:wrap-contour-mode`, §20.402: `full` or `outside`).
     wrap_contour: Option<bool>,
@@ -165,6 +167,7 @@ impl Graphic {
             markers: [s("draw:marker-start"), s("draw:marker-end")],
             stroke_width: get(a, "svg:stroke-width").and_then(length).filter(|v| v.is_finite()).map(|v| v.clamp(0.0, 12.0)),
             clip: get(a, "fo:clip").and_then(clip_rect),
+            colors: super::image_colors::PicColors::read(a),
             wrap_contour: get(a, "style:wrap-contour").map(|v| v.trim() == "true"),
             vert: get(a, "loext:writing-mode").or_else(|| get(a, "style:writing-mode")).map(|m| {
                 use craft_wordmodel::props::{TextDirection, TextVert};
@@ -215,6 +218,7 @@ impl Graphic {
         self.stroke_color = self.stroke_color.or(parent.stroke_color);
         self.stroke_width = self.stroke_width.or(parent.stroke_width);
         self.clip = self.clip.or(parent.clip);
+        self.colors = self.colors.or(parent.colors);
         self.wrap_contour = self.wrap_contour.or(parent.wrap_contour);
         self.vert = self.vert.or(parent.vert);
         fill(&mut self.contour_mode, &parent.contour_mode);

@@ -578,11 +578,12 @@ fn drawing_inline(doc: &Document, o: &InlineObject, opts: FlowOpts, depth: usize
             let path = frame.or_else(|| freeform.clone()).filter(|_| kind == ShapeKind::Freeform);
             Some(Inline::Shape { kind, w: w * sx, h: h * sy, float: kept_float(float), blocks, look, path, link: None })
         }
-        InlineObject::Image { media, w, h, alt, float, ole, crop, .. } => {
+        InlineObject::Image { media, w, h, alt, float, ole, crop, fx, .. } => {
             let data = doc.media.get(media)?;
             let alt = if o.is_decorative() { "" } else { alt.as_str() };
             Some(Inline::Image(Img {
                 link: None,
+                fx: if opts.paras { *fx } else { Default::default() },
                 data: data.clone(),
                 ext: media_ext(media, data),
                 w: w * sx,
@@ -831,7 +832,7 @@ fn flow_paras_in(doc: &Document, p: &Paragraph, opts: FlowOpts, links: &mut Draw
                 continue;
             }
             match obj {
-                Some(o @ InlineObject::Image { media, w, h, alt, float, ole, crop, .. }) => {
+                Some(o @ InlineObject::Image { media, w, h, alt, float, ole, crop, fx, .. }) => {
                     if !buf.is_empty() {
                         out.push_text(&std::mem::take(&mut buf), &f);
                     }
@@ -841,6 +842,7 @@ fn flow_paras_in(doc: &Document, p: &Paragraph, opts: FlowOpts, links: &mut Draw
                     match doc.media.get(media) {
                         Some(data) => out.inlines.push(Inline::Image(Img {
                             link: links.keep(f.link.as_deref()),
+                            fx: if opts.paras { *fx } else { Default::default() },
                             data: data.clone(),
                             ext: media_ext(media, data),
                             w: *w,
@@ -1054,6 +1056,7 @@ fn graphic_group(
                 let data = doc.media.get(media)?;
                 let img = Img {
                     link: None,
+                    fx: Default::default(),
                     data: data.clone(),
                     ext: media_ext(media, data),
                     w: rect[2] * sx,
@@ -1446,6 +1449,7 @@ fn flow_table(doc: &Document, t: &Table, depth: usize, tracked: FlowOpts, links:
                     let data = doc.media.get(&p.media)?;
                     let img = Img {
                         link: None,
+                        fx: Default::default(),
                         data: data.clone(),
                         ext: media_ext(&p.media, data),
                         w: p.size[0],

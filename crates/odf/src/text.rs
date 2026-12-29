@@ -47,6 +47,7 @@ mod forms;
 mod formula_size;
 mod frames;
 mod geometry;
+mod image_colors;
 mod import;
 mod kept;
 mod limits;

@@ -4,6 +4,9 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-odf, craft-flow: pictures keep their brightness, contrast and transparency in ODT
+- A picture's brightness, contrast and transparency, such as a washed-out watermark's, are read from ODT and written to it, and look the same in LibreOffice.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
