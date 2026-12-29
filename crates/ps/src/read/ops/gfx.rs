@@ -633,7 +633,9 @@ pub fn strokepath(ip: &mut Interp) -> R {
         2 => Join::Bevel,
         _ => Join::Miter,
     };
-    let mut style = Stroke::new(g.line_width.max(1e-3)).with_caps(cap).with_join(join).with_miter_limit(g.miter.max(1.0));
+    let scale = (ctm.0[0] * ctm.0[3] - ctm.0[1] * ctm.0[2]).abs().sqrt().max(1e-9);
+    // The thinnest line has a width in device units, as a user unit can be any size.
+    let mut style = Stroke::new(g.line_width.max(1e-3 / scale)).with_caps(cap).with_join(join).with_miter_limit(g.miter.max(1.0));
     let user: Vec<Seg> = g.path.iter().map(|s| s.map(&inv)).collect();
     if !user.iter().all(|s| match *s {
         Seg::Move(x, y) | Seg::Line(x, y) => x.is_finite() && y.is_finite(),
@@ -647,7 +649,6 @@ pub fn strokepath(ip: &mut Interp) -> R {
         style = style.with_dashes(g.dash.1, g.dash.0.clone());
     }
     // Tolerance in user space, about a twentieth of a device unit.
-    let scale = (ctm.0[0] * ctm.0[3] - ctm.0[1] * ctm.0[2]).abs().sqrt().max(1e-9);
     let out = kurbo::stroke(els, &style, &StrokeOpts::default(), (0.05 / scale).max(1e-6));
     let mut path = Vec::with_capacity(out.elements().len());
     let mut cur = (0.0, 0.0);
@@ -781,10 +782,23 @@ pub fn eofill(ip: &mut Interp) -> R {
     newpath(ip)
 }
 
+/// The outline of what `stroke` paints for `path`. The current path and point stay.
+fn stroke_outline(ip: &mut Interp, path: &[Seg]) -> R<Vec<Seg>> {
+    let kept = (std::mem::replace(&mut ip.gs.path, path.to_vec()), ip.gs.cur, ip.gs.start);
+    let made = strokepath(ip);
+    let outline = std::mem::replace(&mut ip.gs.path, kept.0);
+    (ip.gs.cur, ip.gs.start) = (kept.1, kept.2);
+    made.map(|()| outline)
+}
+
 pub fn stroke_path(ip: &mut Interp, path: &[Seg]) -> R {
     ip.charge_path(path.len())?;
     if ip.gs.nulldev {
         return Ok(());
+    }
+    if matches!(ip.gs.space, Space::Pattern) && ip.gs.pattern.is_some() {
+        let outline = stroke_outline(ip, path)?;
+        return fill_path(ip, &outline, false);
     }
     let paint = current_paint(ip)?;
     let g = &ip.gs;

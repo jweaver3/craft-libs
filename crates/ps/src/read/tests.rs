@@ -202,6 +202,46 @@ fn an_uncoloured_pattern_paints_in_each_spot_base_it_is_used_with() {
     assert!(at(&p, "Teal", 80.0, 45.0) > 250 && at(&p, "Gold", 80.0, 45.0) < 5, "the second is Teal, not the Gold cell again");
 }
 
+/// A stroke with a pattern paints the pattern where the pen goes, as filling its outline does.
+#[test]
+fn strokes_paint_in_the_current_pattern() {
+    let shading = "<< /PatternType 2 /Shading << /ShadingType 2 /ColorSpace /DeviceRGB /Coords [0 0 100 0]
+         /Function << /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [0 0 1] /N 1 >> >> >> matrix makepattern setpattern";
+    let tiles = "<< /PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 4 4] /XStep 4 /YStep 4
+         /PaintProc { pop 1 0 0 setrgbcolor 0 0 2 4 rectfill } >> matrix makepattern setpattern";
+    for (pattern, paints) in [(shading, "/Sh0 sh"), (tiles, "/P0 scn")] {
+        let draw = |paint: &str| run(&format!("{pattern} 6 setlinewidth [9 5] 0 setdash 20 30 moveto 90 60 lineto {paint}")).0;
+        let stroked = draw("stroke");
+        assert!(stroked.contains(paints), "{stroked}");
+        assert_eq!(stroked, draw("strokepath fill"));
+    }
+    // The path of the program itself stays when `rectstroke` paints.
+    let (c, _) = run(&format!("{tiles} 20 30 moveto 40 30 lineto 40 50 lineto 60 30 10 10 rectstroke fill"));
+    assert_eq!(c.matches("/P0 scn").count(), 2, "{c}");
+    assert!(c.trim_end().ends_with("40 50 l\nf"), "{c}");
+    // A line one unit wide is as wide when that takes a small number under a large scale.
+    let draw = |line: &str| run(&format!("{tiles} {line} stroke")).0;
+    let edges = |c: &str| -> Vec<f64> {
+        let on = c.lines().filter(|l| l.ends_with(" m") || l.ends_with(" l"));
+        on.filter_map(|l| l.split(' ').nth(1)?.parse().ok()).collect()
+    };
+    let c = draw("10000 10000 scale 0.0001 setlinewidth 0.002 0.003 moveto 0.009 0.003 lineto");
+    let (low, high) = edges(&c).iter().fold((f64::MAX, f64::MIN), |(low, high), y| (low.min(*y), high.max(*y)));
+    assert!((high - low - 1.0).abs() < 0.01, "{c}");
+}
+
+#[test]
+fn a_coloured_cell_that_sets_no_colour_does_not_paint_with_its_own_pattern() {
+    for paint in ["0 2 moveto 4 2 lineto stroke", "0 0 2 4 rectfill"] {
+        let (c, conv) = run(&format!(
+            "<< /PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 4 4] /XStep 4 /YStep 4 /PaintProc {{ pop {paint} }} >>
+             matrix makepattern setpattern 20 30 20 30 rectfill"
+        ));
+        assert!(conv.warnings.is_empty(), "{:?}", conv.warnings);
+        assert!(c.contains("/P0 scn"), "{c}");
+    }
+}
+
 #[test]
 fn an_uncoloured_pattern_keeps_spot_bases_apart_after_the_earlier_one_is_released() {
     // Each spot space is released (by a device space) before the next is made, so the next
