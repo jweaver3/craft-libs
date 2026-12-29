@@ -314,6 +314,11 @@ impl Graphic {
             geometry: None,
         }
     }
+
+    /// Which way its text runs, when it says so.
+    pub(super) fn vert(&self) -> Option<craft_wordmodel::props::TextVert> {
+        self.vert
+    }
 }
 
 /// The [`Float`] of a frame anchored as `anchor` (`text:anchor-type`) at `x`, `y` (`svg:x`,

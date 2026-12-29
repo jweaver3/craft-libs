@@ -405,6 +405,7 @@ impl Body<'_> {
             float.rot = rot;
         }
         self.frame_look = g.shape_look(kind, &self.styles.defs);
+        self.frame_look.vert = self.styles.shape_vert(get(a, "draw:style-name"), &g);
         self.frame_look.conn = self.conn_of(a).map(Box::new);
         // Word's and LibreOffice's watermark: a shape of this name whose geometry follows its text.
         self.watermark_shape = get(a, "draw:name").filter(|n| n.starts_with(crate::text::writer::WATERMARK_NAME)).map(|_| {

@@ -188,6 +188,16 @@ pub(in crate::text) fn shape_look_attrs(look: &model::BoxLook, defs: &mut crate:
             pt(b)
         ));
     }
+    // Which way its text runs: LibreOffice draws a shape's text turned down only by its own
+    // `tb-rl90`, after the standard's value.
+    a.push_str(match look.vert {
+        craft_wordmodel::props::TextVert::Vert => " style:writing-mode=\"tb-rl\" loext:writing-mode=\"tb-rl90\"",
+        craft_wordmodel::props::TextVert::Vert270 => " loext:writing-mode=\"bt-lr\"",
+        craft_wordmodel::props::TextVert::VertLeftToRight => " style:writing-mode=\"tb-lr\"",
+        // Over the file's default graphic style, which is kept.
+        craft_wordmodel::props::TextVert::Horz => " style:writing-mode=\"lr-tb\"",
+        _ => "",
+    });
     a
 }
 
