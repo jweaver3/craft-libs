@@ -4,6 +4,9 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-docx: VML gradients have their colours the right way round
+- A gradient-filled shape of an older Word file whose fill states no focus, or one of -100%, no longer opens with its colours swapped. The focus also counts for a gradient with a list of colours.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

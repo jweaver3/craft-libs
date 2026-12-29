@@ -200,9 +200,7 @@ pub(crate) fn shape_paint(sppr: Option<&El>, style: Option<&El>, theme: &[Rgb], 
 
 /// A VML shape's fill: `fillcolor` (white by default) and its `v:fill`: opacity, and a linear
 /// (`type="gradient"`) or circular (`gradientRadial`) gradient to `color2`, or through `colors`.
-/// A gradient's `focus` (−100%–100%) and `angle` are approximated: 0 and 100% run `color` to
-/// `color2`, −100% the other way, and a focus between mirrors the gradient there (`color2`
-/// there for a positive focus, `color` for a negative one). `None` when not filled.
+/// Its `focus` puts them in order ([`focused`]). `None` when not filled.
 pub(crate) fn vml_fill(shape: &El, shapetype: Option<&El>) -> Option<Fill> {
     // What the shape leaves out comes from its shapetype (#1377).
     let own = |n: &str| shape.attr(n).or_else(|| shapetype.and_then(|t| t.attr(n)));
@@ -238,17 +236,8 @@ pub(crate) fn vml_fill(shape: &El, shapetype: Option<&El>) -> Option<Fill> {
             Some(stop(vml_fraction(pos)? * 100.0, (vml_color(c)?, t1)))
         })
         .collect();
-    let stops = if colors.len() >= 2 {
-        colors
-    } else if focus <= -100.0 {
-        vec![stop(0.0, b), stop(100.0, a)]
-    } else if focus >= 100.0 || focus == 0.0 {
-        vec![stop(0.0, a), stop(100.0, b)]
-    } else if focus > 0.0 {
-        vec![stop(0.0, a), stop(focus, b), stop(100.0, a)]
-    } else {
-        vec![stop(0.0, b), stop(-focus, a), stop(100.0, b)]
-    };
+    let ramp = if colors.len() >= 2 { colors } else { vec![stop(0.0, a), stop(100.0, b)] };
+    let stops = focused(&ramp, focus);
     let kind = if radial {
         // `focusposition` "x,y" (fractions of the shape) is the centre.
         let fp = attr("focusposition").unwrap_or("0.5,0.5");
@@ -261,6 +250,38 @@ pub(crate) fn vml_fill(shape: &El, shapetype: Option<&El>) -> Option<Fill> {
         GradientKind::Linear { angle: 90.0 - ang, scaled: false }
     };
     Fill::Gradient(Arc::new(Gradient { stops, kind, tile: None, rot_with_shape: true, flip: GradientFlip::None })).sanitized()
+}
+
+/// The stops of a VML gradient whose colours run through `ramp` from `color` to `color2`, with its
+/// `focus` in percent. Without one (0) the gradient starts at `color2` and ends at `color`; 100%
+/// and −100% reverse that. In between, `color2` is at the focus and `color` at both ends, and the
+/// other way round for a negative focus.
+fn focused(ramp: &[GradStop], focus: f32) -> Vec<GradStop> {
+    let part = |ramp: &[GradStop], from: f32, to: f32, reversed: bool| {
+        let place = move |s: &GradStop| GradStop { pos: from + (to - from) * if reversed { 100.0 - s.pos } else { s.pos } / 100.0, ..*s };
+        let mut stops: Vec<GradStop> = ramp.iter().map(place).collect();
+        if reversed {
+            stops.reverse();
+        }
+        stops
+    };
+    let at = focus.abs();
+    if at == 0.0 {
+        part(ramp, 0.0, 100.0, true)
+    } else if at >= 100.0 {
+        part(ramp, 0.0, 100.0, false)
+    } else {
+        // Both halves have the ramp's stops: of a long one, as many as fit twice, with its ends.
+        let (last, most) = (ramp.len().saturating_sub(1), MAX_STOPS / 2 - 1);
+        let ramp: Vec<GradStop> = if last > most { (0..=most).filter_map(|i| ramp.get(i * last / most).copied()).collect() } else { ramp.to_vec() };
+        let part = |from, to, reversed| part(&ramp, from, to, reversed);
+        let mut stops = part(0.0, at, focus < 0.0);
+        let rest = part(at, 100.0, focus > 0.0);
+        // Both halves have the colour at the focus.
+        let shared = usize::from(stops.last().zip(rest.first()).is_some_and(|(a, b)| a == b));
+        stops.extend(rest.into_iter().skip(shared));
+        stops
+    }
 }
 
 /// A VML fraction (`opacity`, `focus`, a `colors` position): `0.5`, `50%`, or 65536ths
@@ -511,13 +532,24 @@ mod tests {
             o => panic!("{o:?}"),
         };
         let (red, blue) = (Rgb(255, 0, 0), Rgb(0, 0, 255));
-        // A focus of 50% mirrors the gradient in the middle; 100% runs as 0%, −100% reverses it.
-        assert_eq!(
-            stops(v(r##"fillcolor="red""##, r##"<v:fill type="gradient" color2="blue" focus="50%"/>"##)),
-            [(0.0, red), (50.0, blue), (100.0, red)]
-        );
-        assert_eq!(stops(v(r##"fillcolor="red""##, r##"<v:fill type="gradient" color2="blue" focus="100%"/>"##)), [(0.0, red), (100.0, blue)]);
-        assert_eq!(stops(v(r##"fillcolor="red""##, r##"<v:fill type="gradient" color2="blue" focus="-100%"/>"##)), [(0.0, blue), (100.0, red)]);
+        // Without a focus the gradient starts at `color2` (at the top, for an angle of 0); 100% and
+        // −100% reverse it. In between, `color2` is at the focus, or `color` for a negative one.
+        for (focus, want) in [
+            ("", &[(0.0, blue), (100.0, red)][..]),
+            (r#"focus="0""#, &[(0.0, blue), (100.0, red)]),
+            (r#"focus="100%""#, &[(0.0, red), (100.0, blue)]),
+            (r#"focus="-100%""#, &[(0.0, red), (100.0, blue)]),
+            (r#"focus="50%""#, &[(0.0, red), (50.0, blue), (100.0, red)]),
+            (r#"focus="-50%""#, &[(0.0, blue), (50.0, red), (100.0, blue)]),
+        ] {
+            assert_eq!(stops(v(r##"fillcolor="red""##, &format!(r##"<v:fill type="gradient" color2="blue" {focus}/>"##))), want, "{focus}");
+            // The same two colours as a list.
+            assert_eq!(stops(v("", &format!(r##"<v:fill type="gradient" colors="0 red;1 blue" {focus}/>"##))), want, "{focus}");
+        }
+        // A long list keeps the colours at both ends and at the focus.
+        let long = stops(v("", r##"<v:fill type="gradient" colors="0 red;.2 lime;.4 white;.6 yellow;.8 black;1 blue" focus="50%"/>"##));
+        assert_eq!((long.first(), long.last()), (Some(&(0.0, red)), Some(&(100.0, red))), "{long:?}");
+        assert!(long.contains(&(50.0, blue)), "{long:?}");
         assert_eq!(v("", r##"<v:fill opacity="-2"/>"##), Some(Fill::Solid { color: Rgb::WHITE, transparency: 100.0 }));
         // `colors` lists the stops (fractions or 65536ths).
         assert_eq!(stops(v("", r##"<v:fill type="gradient" colors="0 red;32768f blue;1 red"/>"##)), [(0.0, red), (50.0, blue), (100.0, red)]);

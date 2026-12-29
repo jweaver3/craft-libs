@@ -5342,7 +5342,7 @@ fn shape_gradients_and_transparency_are_read_and_survive_saving() {
         let group_fill = grad(vec![stop(0.0, Rgb(0x11, 0x22, 0x33), 0.0), stop(100.0, Rgb(0x44, 0x55, 0x66), 0.0)], lin(0.0, false), false);
         assert_eq!(fills, [Some(group_fill.clone()), Some(Fill::solid(green)), Some(group_fill)], "a:grpFill takes the group's fill");
         let InlineObject::Shape { fill, .. } = &objs[9] else { panic!("{:?}", objs[9]) };
-        assert_eq!(fill.as_ref(), Some(&grad(vec![stop(0.0, red, 50.0), stop(100.0, blue, 0.0)], lin(90.0, false), true)), "VML gradient");
+        assert_eq!(fill.as_ref(), Some(&grad(vec![stop(0.0, blue, 0.0), stop(100.0, red, 50.0)], lin(90.0, false), true)), "VML gradient");
     };
     let d = craft_docx::read(&bytes).unwrap();
     check(&d);

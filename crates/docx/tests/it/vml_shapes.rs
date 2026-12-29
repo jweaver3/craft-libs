@@ -284,7 +284,7 @@ fn a_preset_takes_its_gradient_from_the_shapetype() {
     )));
     let stop = |pos: f32, color, transparency: f32| GradStop { pos, color, transparency };
     let want = Fill::Gradient(Arc::new(Gradient {
-        stops: vec![stop(0.0, craft_wordmodel::Rgb(0xff, 0, 0), 50.0), stop(100.0, craft_wordmodel::Rgb(0, 0, 0xff), 0.0)],
+        stops: vec![stop(0.0, craft_wordmodel::Rgb(0, 0, 0xff), 0.0), stop(100.0, craft_wordmodel::Rgb(0xff, 0, 0), 50.0)],
         kind: GradientKind::Linear { angle: 90.0, scaled: false },
         tile: None,
         rot_with_shape: true,
