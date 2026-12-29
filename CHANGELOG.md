@@ -4,6 +4,9 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-docx: holes in freeform shapes stay open when saved
+- A freeform shape with holes (a frame, a logo, letters drawn as outlines) is saved with its holes in DOCX, instead of filled over.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
