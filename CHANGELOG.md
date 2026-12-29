@@ -4,6 +4,12 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-odf: file name, page count and property fields show in ODT what they show in Word
+
+- A `FILENAME` field shows the file's name, not its whole path, in LibreOffice (`text:display`); `FILENAME \p` still shows the path, in both directions.
+- `NUMPAGES \* ROMAN` and the other letter formats keep their format, in both directions.
+- A property field that shows another text than the property (`AUTHOR \* Upper`, `AUTHOR "Jane Doe"`) is written as that text. ODF has no field for it, and the plain one showed the property as it is.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
