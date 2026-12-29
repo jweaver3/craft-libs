@@ -301,6 +301,8 @@ pub(super) struct Body<'a> {
     fmt: Vec<Fmt>,
     /// For each paragraph being read: the size its heading, title or code style gives its text.
     para_sizes: Vec<(Option<f32>, bool)>,
+    /// For each: where its lines start, points from its column ([`super::frames::from_column`]).
+    para_starts: Vec<f32>,
     /// That size for the paragraph being finished.
     para_size: Option<f32>,
     para: Option<Para>,
@@ -448,12 +450,16 @@ pub(super) struct Body<'a> {
     next_comment: u32,
 }
 
+/// The left indent, points, of a paragraph without a number in list `li`, where no style states one.
+fn unnumbered_indent(li: &ListInfo) -> f32 {
+    li.label.and_then(|l| l.indent).map_or((f32::from(li.level) + 1.0) * 36.0, |i| f32::from(i) / 20.0)
+}
+
 /// `p`, read as a list's paragraph, as one the list doesn't number (a list item's second paragraph,
 /// a list header's): a paragraph of its own at the level's text indent.
 fn unnumbered(p: &mut Para) {
     let Some(li) = p.list.take() else { return };
-    let indent = li.label.and_then(|l| l.indent).map_or((f32::from(li.level) + 1.0) * 36.0, |i| f32::from(i) / 20.0);
-    p.spacing.left = p.spacing.left.or(Some(indent));
+    p.spacing.left = p.spacing.left.or(Some(unnumbered_indent(&li)));
     p.spacing.first = p.spacing.first.or(Some(0.0));
     p.item = Some(li.level.min(8));
 }
@@ -489,6 +495,7 @@ impl<'a> Body<'a> {
             spaces_left: MAX_EXTRA_SPACES,
             para_cont: false,
             para_sizes: Vec::new(),
+            para_starts: Vec::new(),
             para_size: None,
             lists: Vec::new(),
             lists_saved: Vec::new(),
@@ -1224,6 +1231,13 @@ impl Body<'_> {
         } else {
             self.para_cont = false;
         }
+        // Its list level's indents hold where no style states any.
+        let (left, first) = look.indents;
+        let (level_left, hanging) = match &p.list {
+            Some(li) if self.para_cont => (unnumbered_indent(li), 0.0),
+            list => list.as_ref().and_then(|l| l.label?.position()).unwrap_or_default(),
+        };
+        self.para_starts.push(left.unwrap_or(level_left) + first.unwrap_or(-hanging).min(0.0));
         let kind_size = matches!(kind, Kind::Code | Kind::Heading(_) | Kind::Title).then(|| style.and_then(|s| self.styles.named_size(s))).flatten();
         self.para_sizes.push((kind_size, style.is_some_and(|s| self.styles.states_size(s))));
         self.fmt.push(base);
@@ -1244,6 +1258,7 @@ impl Body<'_> {
         self.index_marks.clear();
         let Some(mut p) = self.para.take() else { return };
         self.glue_connectors(&mut p);
+        super::frames::from_column(&mut p.inlines, self.para_starts.pop().unwrap_or(0.0));
         self.para_size = self.para_sizes.pop().and_then(|(size, stated)| size.filter(|_| stated));
         // A paragraph without text has its own text formatting as its mark's: its size is its
         // height, and its drawings' runs have it.

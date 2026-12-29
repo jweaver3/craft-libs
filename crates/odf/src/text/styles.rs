@@ -454,6 +454,8 @@ pub(super) struct ParaLook {
     pub(super) keep_next: bool,
     pub(super) fmt: Fmt,
     pub(super) spacing: Spacing,
+    /// The left indent and that of the first line some style in the chain states, points.
+    pub(super) indents: (Option<f32>, Option<f32>),
     /// Tab stops, from where the document measures them.
     pub(super) tabs: Option<Vec<TabStop>>,
     /// No spacing between paragraphs of one style (`style:contextual-spacing`).
@@ -1900,6 +1902,7 @@ impl Styles {
             keep_next,
             fmt: f,
             spacing,
+            indents: (chain.iter().find_map(|(_, s)| s.spacing.left), chain.iter().find_map(|(_, s)| s.spacing.first)),
             tabs,
             borders,
             shading: shading.flatten(),

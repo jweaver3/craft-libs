@@ -7,7 +7,7 @@ use super::strokes::Defs;
 use super::styles::parse_border;
 use super::writer::pt;
 use super::xml::{Attrs, get, length};
-use craft_flow::{BoxLook, parse_color};
+use craft_flow::{BoxLook, Inline, parse_color};
 use craft_wordmodel::fill::Fill;
 use craft_wordmodel::line_dash::LineDash;
 use craft_wordmodel::para::{Anchor, Float, FloatAlign, ShapeKind, Wrap, WrapText};
@@ -625,6 +625,35 @@ pub(super) fn turned(f: &Float) -> bool {
     f.rot.is_finite() && f.rot.rem_euclid(360.0) > 0.001 && f.rot.rem_euclid(360.0) < 359.999
 }
 
+/// Counts from their column's edge the drawings of a paragraph that are placed from where its lines
+/// start (`style:horizontal-rel` of `paragraph-content`), `start` points from that edge.
+/// One centred or on the right is left there: its place depends on the column's width.
+pub(super) fn from_column(inlines: &mut [Inline], start: f32) {
+    if start == 0.0 || !start.is_finite() {
+        return;
+    }
+    for f in inlines.iter_mut().filter_map(float_mut) {
+        if f.wrap == Wrap::Inline || f.h_rel != Anchor::Column {
+            continue;
+        }
+        match f.h_align {
+            None => f.x = (f.x + start).clamp(-MAX_LEN, MAX_LEN),
+            Some(FloatAlign::Start) => (f.h_align, f.x) = (None, start.clamp(-MAX_LEN, MAX_LEN)),
+            Some(_) => {}
+        }
+    }
+}
+
+/// How the drawing `inline` is placed in the text.
+fn float_mut(inline: &mut Inline) -> Option<&mut Float> {
+    match inline {
+        Inline::Image(i) => i.float.as_deref_mut(),
+        Inline::Chart(c) => c.float.as_deref_mut(),
+        Inline::Shape { float, .. } | Inline::Group { float, .. } => float.as_deref_mut(),
+        _ => None,
+    }
+}
+
 /// How a floating picture is written: its `text:anchor-type`, its graphic style's
 /// `style:graphic-properties` attributes, and the frame's `svg:x`/`svg:y` attributes, or its
 /// `draw:transform` when it is turned (`w` × `h` its size).
@@ -660,7 +689,6 @@ pub(super) fn frame_of(f: &Float, w: f32, h: f32) -> (&'static str, String, Stri
         Anchor::Margin | Anchor::InsideMargin | Anchor::OutsideMargin => "page-content",
         Anchor::LeftMargin => "page-start-margin",
         Anchor::RightMargin => "page-end-margin",
-        Anchor::Column => "paragraph-content",
         Anchor::Character => "char",
         _ => "paragraph",
     };
