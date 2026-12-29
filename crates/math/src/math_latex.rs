@@ -1329,6 +1329,14 @@ fn nary_node(node: &MNode, output: &mut String, depth: usize) {
 }
 
 fn delimiter_node(begin: Option<char>, end: Option<char>, separator: Option<char>, elements: &[Arg], output: &mut String, depth: usize) {
+    if let (Some('('), Some(')'), [element]) = (begin, end, elements)
+        && let [MNode::Frac { kind: FracKind::NoBar, num, den }] = element.as_slice()
+    {
+        output.push_str("\\binom");
+        braced(num, output, depth);
+        braced(den, output, depth);
+        return;
+    }
     output.push_str("\\left");
     output.push_str(&delim_tex(begin));
     let middle = separator.map(|c| format!("\\middle{}", delim_tex(Some(c)))).unwrap_or_else(|| "\\middle|".to_string());
