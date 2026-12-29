@@ -419,6 +419,12 @@ impl Writer {
         } else {
             (format!(" svg:height=\"{}\"", pt(fit(size.1))), String::new())
         };
+        // One without a width is as wide as its text (`fo:min-width`).
+        let (width, min) = if size.0 > 0.0 {
+            (format!(" svg:width=\"{}\"", pt(fit(size.0))), min)
+        } else {
+            (String::new(), format!("{min} fo:min-width=\"{}\"", pt(fit(size.0))))
+        };
         // Its name (its story's, which a linked box names), and the box its text continues in
         // (§19.112 `draw:chain-next-name`).
         let name = look.chain.as_deref().map_or_else(|| format!("{}Frame{}", self.prefix, self.boxes), |c| format!("{}{}", self.prefix, c.name));
@@ -430,9 +436,8 @@ impl Writer {
             .unwrap_or_default();
         let z = place.z_index(self.stacking);
         out.push_str(&format!(
-            "<draw:frame draw:name=\"{}\" draw:style-name=\"{style}\"{anchor} svg:width=\"{}\"{height}{xy} draw:z-index=\"{z}\"><draw:text-box{min}{next}>{body}</draw:text-box></draw:frame>",
+            "<draw:frame draw:name=\"{}\" draw:style-name=\"{style}\"{anchor}{width}{height}{xy} draw:z-index=\"{z}\"><draw:text-box{min}{next}>{body}</draw:text-box></draw:frame>",
             x(&name),
-            pt(fit(size.0)),
         ));
         if let Some(m) = reopen {
             self.open_ins(&m, out);

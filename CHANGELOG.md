@@ -4,6 +4,11 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-odf: text in a Word text frame keeps its place in ODT
+- Paragraphs with `w:framePr`, such as the page number of Word's Page Number command, are written as
+  a text box at the frame's position. They were ordinary paragraphs at the left margin.
+- `craft-flow`: `FlowOpts::frames` asks for them as text boxes.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

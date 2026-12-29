@@ -34,6 +34,99 @@ fn boxes(d: &Document) -> Vec<((f32, f32), bool, String)> {
 }
 
 #[test]
+fn paragraphs_in_a_text_frame_are_in_a_text_box() {
+    use craft_wordmodel::para::{Anchor, FloatAlign};
+    use craft_wordmodel::props::TextFrame;
+    let right =
+        |v_anchor: &str| TextFrame { x_align: Some("right".into()), h_anchor: "margin".into(), v_anchor: v_anchor.into(), ..Default::default() };
+    let para = |text: &str, frame: Option<TextFrame>| {
+        let mut p = craft_wordmodel::Paragraph::with_text(text, Default::default());
+        p.props.frame = frame;
+        craft_wordmodel::para_block(p)
+    };
+    let mut d = Document::new();
+    // A frame placed nowhere; two paragraphs in one frame and one in another, before the paragraph
+    // they are placed by; a last one, level with its text whatever its anchor, with nothing after.
+    let unplaced = TextFrame { h_anchor: "page".into(), v_anchor: "page".into(), ..Default::default() };
+    let top = TextFrame { y: 36.0, ..right("page") };
+    let framed = [("Unplaced", unplaced), ("One", right("text")), ("Two", right("text")), ("Top", top)];
+    d.body = framed.into_iter().map(|(text, f)| para(text, Some(f))).chain([para("Text", None), para("End", Some(right("page")))]).collect();
+    let bytes = export(&d).unwrap();
+    let c = crate::text::tests::content_of(&bytes);
+    // They fit their text: no width of their own.
+    assert!(c.matches("<draw:frame ").count() == 3 && !c.contains("svg:width"), "{c}");
+
+    let d = import(&bytes).unwrap();
+    let box_text = |id: u32| d.parts[&id].blocks.iter().filter_map(|b| b.as_para()).map(|p| p.text.clone()).collect::<Vec<_>>().join("|");
+    let read: Vec<(String, Vec<(String, Anchor)>)> = d
+        .body
+        .iter()
+        .filter_map(|b| b.as_para())
+        .map(|p| {
+            let boxes = p.objects.iter().map(|o| {
+                let (_, _, float) = o.frame().unwrap();
+                assert_eq!((float.h_rel, float.h_align), (Anchor::Margin, Some(FloatAlign::End)));
+                (box_text(o.text_box().unwrap()), float.v_rel)
+            });
+            (p.text.replace(OBJ, ""), boxes.collect())
+        })
+        .collect();
+    let held = [("One|Two".to_string(), Anchor::Paragraph), ("Top".into(), Anchor::Page)];
+    let end = vec![("End".to_string(), Anchor::Paragraph)];
+    assert_eq!(read, [("Unplaced".to_string(), vec![]), ("Text".to_string(), held.to_vec()), (String::new(), end)]);
+}
+
+/// A text box holds no other, no note and not one paragraph of a table alone: what a frame can't
+/// take in its box stays in the text, and an index kept as read stays after the box before it.
+#[test]
+fn a_text_frame_loses_nothing_it_holds() {
+    use craft_wordmodel::Block;
+    use std::sync::Arc;
+    fn frame(b: &mut Arc<Block>) {
+        match Arc::make_mut(b) {
+            Block::Para(p) => p.props.frame = Some(craft_wordmodel::props::TextFrame { x: 36.0, y: 36.0, ..Default::default() }),
+            Block::Table(t) => frame(&mut t.rows[0].cells[0].blocks[0]),
+        }
+    }
+    let read = |body: &str| {
+        let content =
+            format!("<office:document-content {NS_T} {NS_D}><office:body><office:text>{body}</office:text></office:body></office:document-content>");
+        import(&package(&content, None)).unwrap()
+    };
+    let save = |d: &Document| crate::text::tests::content_of(&crate::text::tests::export_model(d).unwrap());
+
+    let mut d = open(r#"text:anchor-type="paragraph""#, "<text:p>Inside</text:p>");
+    d.body.iter_mut().for_each(frame);
+    assert_eq!(boxes(&import(&crate::text::tests::export_model(&d).unwrap()).unwrap()), boxes(&d));
+
+    let note = r#"<text:p>Text<text:note text:id="n" text:note-class="footnote"><text:note-citation>1</text:note-citation><text:note-body><text:p>Noted</text:p></text:note-body></text:note></text:p>"#;
+    let mut d = read(note);
+    d.body.iter_mut().for_each(frame);
+    assert!(!save(&d).contains("<draw:frame"), "a note stays with its text: {}", save(&d));
+    let mut d = read(note);
+    d.parts.values_mut().flat_map(|p| p.blocks.iter_mut()).for_each(frame);
+    assert!(!save(&d).contains("<draw:frame"), "nor has a note a box: {}", save(&d));
+
+    let cells = "<table:table-row><table:table-cell><text:p>a</text:p><text:p>b</text:p></table:table-cell></table:table-row>";
+    let mut d = read(&format!(r#"<table:table table:name="T"><table:table-column/>{cells}</table:table><text:p>End</text:p>"#));
+    frame(&mut d.body[0]);
+    assert!(!save(&d).contains("<draw:frame"), "only one of the cell's paragraphs is framed: {}", save(&d));
+
+    let connected = r#"<text:p><draw:rect text:anchor-type="paragraph" xml:id="id1" draw:id="id1" svg:width="1in" svg:height="1in" svg:x="0in" svg:y="0in"/>Framed</text:p><text:p><draw:connector text:anchor-type="paragraph" svg:x1="1in" svg:y1="1in" svg:x2="2in" svg:y2="2in" draw:start-shape="id1" draw:start-glue-point="2"/>Text</text:p>"#;
+    let mut d = read(connected);
+    frame(&mut d.body[0]);
+    let c = save(&d);
+    assert!(c.contains("<draw:frame") && c.contains("draw:start-shape="), "{c}");
+
+    let mut d = read(
+        r#"<text:p>Framed</text:p><text:table-of-content text:name="T"><text:table-of-content-source text:outline-level="2"/><text:index-body><text:p>One</text:p></text:index-body></text:table-of-content><text:p>End</text:p>"#,
+    );
+    frame(&mut d.body[0]);
+    let c = crate::text::tests::content_of(&export(&d).unwrap());
+    assert!(c.find("<draw:frame").unwrap() < c.find("<text:table-of-content ").unwrap(), "{c}");
+}
+
+#[test]
 fn a_text_box_keeps_its_text() {
     let d = open(r#"text:anchor-type="paragraph""#, "<text:p>Inside</text:p><text:p>the box</text:p>");
     assert_eq!(boxes(&d), [((144.0, 72.0), true, "Inside|the box".to_string())]);
