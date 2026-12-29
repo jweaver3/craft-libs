@@ -420,16 +420,29 @@ fn story_holds_a_note_ref(blocks: Option<&Blocks>) -> bool {
         .is_some_and(|blocks| blocks.iter().any(|b| b.as_para().is_some_and(|p| p.objects.iter().any(|o| matches!(o, InlineObject::NoteRef { .. })))))
 }
 
+/// Whether `opts` leaves out text with `props`: hidden or deleted text the format doesn't keep.
+fn left_out(props: &CharProps, opts: FlowOpts) -> bool {
+    (props.hidden.unwrap_or(false) && !opts.chars) || (props.del.is_some() && !opts.tracked)
+}
+
 /// Whether the note's story starts with its custom mark `custom` as a run of its own in the
 /// note-reference character style (how Word writes it), not just text that begins with the same
 /// characters. Word in other languages names the style's id in that language, so the style's
-/// name counts as well as its id.
-fn story_starts_with_mark_run(doc: &Document, blocks: Option<&Blocks>, custom: &str) -> bool {
+/// name counts as well as its id. LibreOffice has a style of its own for the mark in the note.
+/// A hidden or deleted mark that `opts` leaves out is not there to strip.
+fn story_starts_with_mark_run(doc: &Document, blocks: Option<&Blocks>, custom: &str, opts: FlowOpts) -> bool {
     let Some(p) = blocks.and_then(|b| b.first()).and_then(|b| b.as_para()) else { return false };
     let Some(run) = p.runs.first() else { return false };
+    if left_out(&run.props, opts) {
+        return false;
+    }
     let reference_style = run.props.style.as_deref().is_some_and(|id| {
         matches!(id, "FootnoteReference" | "EndnoteReference")
-            || doc.styles.get(id).is_some_and(|s| ["footnote reference", "endnote reference"].iter().any(|n| s.name.eq_ignore_ascii_case(n)))
+            || doc.styles.get(id).is_some_and(|s| {
+                ["footnote reference", "endnote reference", "footnote characters", "endnote characters"]
+                    .iter()
+                    .any(|n| s.name.eq_ignore_ascii_case(n))
+            })
     });
     reference_style && p.text.get(..run.len) == Some(custom)
 }
@@ -462,7 +475,7 @@ fn rich_inlines(doc: &Document, o: &InlineObject, f: &Fmt, opts: FlowOpts, links
                 // characters, even one that is only those characters, stays.
                 if !custom.is_empty()
                     && !story_holds_a_note_ref(story)
-                    && story_starts_with_mark_run(doc, story, custom)
+                    && story_starts_with_mark_run(doc, story, custom, opts)
                     && matches!(first.inlines.first(), Some(Inline::Text(t, _)) if t.as_str() == custom.as_str())
                 {
                     first.inlines.remove(0);
@@ -743,7 +756,7 @@ fn flow_paras_in(doc: &Document, p: &Paragraph, opts: FlowOpts, links: &mut Draw
         // Deleted objects and page breaks stay out even when tracking: the flow has no marks for them.
         let hidden = props.hidden.unwrap_or(false) || props.del.is_some();
         // Formats that keep hidden text get it, marked hidden.
-        let hidden_text = (props.hidden.unwrap_or(false) && !opts.chars) || (props.del.is_some() && !tracked);
+        let hidden_text = left_out(props, opts);
         let hidden_obj = (props.hidden.unwrap_or(false) && !opts.chars) || props.del.is_some();
         let mut f = run_fmt(doc, p.props.style.as_deref(), props, in_code, opts);
         if tracked {
@@ -1615,13 +1628,15 @@ mod stacking_tests {
         let first_text = |runs: Vec<(&str, CharProps)>| {
             let mut d = craft_wordmodel::Document::new();
             // As a Portuguese Word file has it: the id translated, the name not.
-            std::sync::Arc::make_mut(&mut d.styles).styles.push(craft_wordmodel::styles::Style {
-                id: "Refdenotaderodap".into(),
-                name: "Footnote Reference".into(),
-                kind: craft_wordmodel::styles::StyleKind::Character,
-                chr: CharProps { vert_align: Some(craft_wordmodel::props::VertAlign::Superscript), ..Default::default() },
-                ..Default::default()
-            });
+            for (id, name) in [("Refdenotaderodap", "Footnote Reference"), ("FootnoteCharacters", "Footnote Characters")] {
+                std::sync::Arc::make_mut(&mut d.styles).styles.push(craft_wordmodel::styles::Style {
+                    id: id.into(),
+                    name: name.into(),
+                    kind: craft_wordmodel::styles::StyleKind::Character,
+                    chr: CharProps { vert_align: Some(craft_wordmodel::props::VertAlign::Superscript), ..Default::default() },
+                    ..Default::default()
+                });
+            }
             let mut story = craft_wordmodel::Paragraph::new();
             for (text, props) in runs {
                 story.push_text(text, &props);
@@ -1640,6 +1655,9 @@ mod stacking_tests {
         assert_eq!(first_text(vec![("a", mark()), ("and so", CharProps::default())]), "and so");
         let translated = CharProps { style: Some("Refdenotaderodap".into()), ..Default::default() };
         assert_eq!(first_text(vec![("a", translated), ("and so", CharProps::default())]), "and so");
+        // As LibreOffice writes it.
+        let libreoffice = CharProps { style: Some("FootnoteCharacters".into()), ..Default::default() };
+        assert_eq!(first_text(vec![("a", libreoffice), ("and so", CharProps::default())]), "and so");
         // The mark run is gone: the body's leading characters are the note's own.
         assert_eq!(first_text(vec![("and so", CharProps::default())]), "and so");
         // Even a first body run that is exactly the mark stays: it lacks the reference style.
@@ -1650,6 +1668,15 @@ mod stacking_tests {
             first_text(vec![
                 ("a", CharProps { style: Some("FootnoteReference".into()), del: Some(1), ..Default::default() }),
                 ("and so", CharProps::default())
+            ]),
+            "and so"
+        );
+        // Not even a body run that is exactly the mark, which then comes first.
+        assert_eq!(
+            first_text(vec![
+                ("a", CharProps { style: Some("FootnoteCharacters".into()), del: Some(1), ..Default::default() }),
+                ("a", CharProps::default()),
+                ("nd so", CharProps { italic: Some(true), ..Default::default() })
             ]),
             "and so"
         );

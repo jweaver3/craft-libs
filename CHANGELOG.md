@@ -4,6 +4,9 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-flow: a typed note mark from LibreOffice is not doubled
+- The mark at the start of a footnote or endnote is told from its text in DOCX files from LibreOffice too. Saved as ODT, such a note began with its mark twice.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
