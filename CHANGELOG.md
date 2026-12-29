@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-odf: axial gradients have their colours the right way round
+- An axial gradient from an ODT has its start colour in the middle, as LibreOffice draws it, and keeps its border.
+- Saving as ODT keeps the plain part a linear gradient starts with, and the one around an axial or radial gradient.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
