@@ -39,6 +39,39 @@ fn basic_reader() {
     assert!(matches!(&l.inlines[0], Inline::Text(_, f) if f.link.as_deref() == Some("http://a.b")));
 }
 
+/// A picture's alternative text, for people who can't see it.
+#[test]
+fn a_picture_keeps_its_alternative_text() {
+    let pict = |props: &str| {
+        let png = "89504e470d0a1a0a0000000d4948445200000001000000010806000000";
+        format!(r"{{\rtf1\ansi A{{\pict{{\*\picprop\shplid1025{props}}}\picwgoal200\pichgoal200\pngblip {png}}}B\par}}")
+    };
+    let read = |rtf: &str| {
+        let d = import(rtf.as_bytes()).unwrap();
+        let p = d.body[0].as_para().unwrap();
+        assert_eq!(p.plain_text(), "AB");
+        match &p.objects[..] {
+            [InlineObject::Image { alt, .. }] => (alt.clone(), export(&d)),
+            o => panic!("{o:?}"),
+        }
+    };
+    let props = r"{\sp{\sn shapeType}{\sv 75}}{\sp{\sn wzName}{\sv Picture 1}}{\sp{\sn wzDescription}{\sv A caf\'e9 \{open\} \u9731?{\*\hlfr x}}}";
+    let (alt, saved) = read(&pict(props));
+    assert_eq!(alt, "A caf\u{e9} {open} \u{2603}");
+    assert_eq!(read(&saved).0, alt, "{saved}");
+    let (alt, saved) = read(&pict(""));
+    assert_eq!(alt, "");
+    assert!(!saved.contains("picprop"), "{saved}");
+    // The words of text, one of them the fallback of a character.
+    let described = |text: &str| read(&pict(&format!(r"{{\sp{{\sn wzDescription}}{{\sv {text}}}}}"))).0;
+    assert_eq!(described(r"a\emdash b\line c \u9731\emdash d"), "a\u{2014}b c \u{2603}d");
+    // A value with no name isn't the description, whatever the last property's name was.
+    assert_eq!(read(&pict(r"{\sp{\sn wzDescription}}{\sp{\sv orphan}}")).0, "");
+    let max = super::state::MAX_PICT_ALT;
+    assert_eq!(described(&"x".repeat(1 << 20)).len(), max);
+    assert!(described(&format!(r"{}\u-10179?\u-8704?", "x".repeat(max - 1))).len() <= max, "a wide character that doesn't fit");
+}
+
 #[test]
 fn note_export_declares_mixed_mode_only_when_both_types_are_written() {
     use craft_wordmodel::para::NoteKind;
