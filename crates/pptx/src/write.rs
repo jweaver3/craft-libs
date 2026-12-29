@@ -407,6 +407,19 @@ fn ext_list(w: &mut Writer, raw: Option<&str>) {
     w.close();
 }
 
+/// The transition and the header and footer settings kept among a layout's or master's unmodelled XML, which the
+/// schema puts before the text styles and the extension list.
+fn transition_and_hf(w: &mut Writer, raw: Option<&str>) {
+    let Some(d) = raw.and_then(|raw| crate::package::parse(format!("<x>{raw}</x>").as_bytes()).ok()) else { return };
+    for e in crate::read::kept_settings(&d.root) {
+        if e.is(Local("transition")) {
+            timing::kept_transition(w, e);
+        } else if !timing::has_unbound_prefix(e) {
+            w.raw(&e.to_xml());
+        }
+    }
+}
+
 /// Strip an `<p:extLst>` wrapper (masters/layouts keep the whole element).
 fn ext_children(raw: Option<&str>) -> Option<String> {
     let raw = raw?;
@@ -816,6 +829,7 @@ fn layout_xml(x: &mut Exp, o: &mut Out, l: &Layout) -> Vec<u8> {
     );
     csld(&mut w, x, o, &l.name, l.background.as_ref(), &l.shapes, &[]);
     clr_map_ovr(&mut w, l.color_map.as_deref());
+    transition_and_hf(&mut w, l.raw_ext.as_deref());
     ext_list(&mut w, ext_children(l.raw_ext.as_deref()).as_deref());
     w.close();
     w.into_bytes()
@@ -831,6 +845,7 @@ fn master_xml(x: &mut Exp, o: &mut Out, m: &Master, layouts: &[(u64, String)]) -
         w.tag("p:sldLayoutId").attr("id", id).attr("r:id", rid).empty();
     }
     w.close();
+    transition_and_hf(&mut w, m.raw_ext.as_deref());
     w.open("p:txStyles", &[]);
     let (dt, db, dother) = x.defaults.master_styles();
     let pick = |s: &crate::text::ListStyle, d: crate::text::ListStyle| if s.is_empty() { d } else { s.clone() };
