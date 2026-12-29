@@ -8,6 +8,7 @@ use super::{Align, Border, BorderStyle, Borders, Fmt, Kind, LineSpacing, Rgb, mo
 pub(in crate::text) fn extra_props(x: &craft_wordmodel::props::CharProps, size: Option<f32>) -> String {
     let mut p = String::new();
     let on = |v: Option<bool>| v == Some(true);
+    let off = |v: Option<bool>| v == Some(false);
     if on(x.caps) {
         p.push_str(" fo:text-transform=\"uppercase\"");
     } else if x.caps == Some(false) {
@@ -20,14 +21,16 @@ pub(in crate::text) fn extra_props(x: &craft_wordmodel::props::CharProps, size: 
     }
     if on(x.hidden) {
         p.push_str(" text:display=\"none\"");
+    } else if off(x.hidden) {
+        p.push_str(" text:display=\"true\"");
     }
     if let Some(k) = x.kern.filter(|k| k.is_finite()) {
         p.push_str(&format!(" style:letter-kerning=\"{}\"", k > 0.0));
     }
-    if let Some(s) = x.spacing.filter(|s| s.is_finite() && *s != 0.0) {
-        p.push_str(&format!(" fo:letter-spacing=\"{}\"", pt(s)));
+    if let Some(s) = x.spacing.filter(|s| s.is_finite()) {
+        p.push_str(&format!(" fo:letter-spacing=\"{}\"", if s == 0.0 { "normal".into() } else { pt(s) }));
     }
-    if let Some(s) = x.scale.filter(|s| s.is_finite() && *s > 0.0 && *s != 100.0) {
+    if let Some(s) = x.scale.filter(|s| s.is_finite() && *s > 0.0) {
         p.push_str(&format!(" style:text-scale=\"{}%\"", s.round()));
     }
     if let Some(m) = x.emphasis {
@@ -40,21 +43,27 @@ pub(in crate::text) fn extra_props(x: &craft_wordmodel::props::CharProps, size: 
             E::UnderDot => " style:text-emphasize=\"dot below\"",
         });
     }
-    if let Some(r) = x.position.filter(|r| r.is_finite() && *r != 0.0) {
+    if let Some(r) = x.position.filter(|r| r.is_finite()) {
         let size = size.filter(|s| s.is_finite() && *s >= 1.0).unwrap_or(12.0);
         let pct = r / size * 100.0;
         p.push_str(&format!(" style:text-position=\"{}% 100%\"", (pct * 100.0).round() / 100.0));
     }
     if on(x.outline) {
         p.push_str(" style:text-outline=\"true\"");
+    } else if off(x.outline) {
+        p.push_str(" style:text-outline=\"false\"");
     }
     if on(x.shadow) {
         p.push_str(" fo:text-shadow=\"1pt 1pt\"");
+    } else if off(x.shadow) {
+        p.push_str(" fo:text-shadow=\"none\"");
     }
     if on(x.emboss) {
         p.push_str(" style:font-relief=\"embossed\"");
     } else if on(x.engrave) {
         p.push_str(" style:font-relief=\"engraved\"");
+    } else if off(x.emboss) || off(x.engrave) {
+        p.push_str(" style:font-relief=\"none\"");
     }
     p.push_str(&script_attrs(x));
     if let Some(l) = x.lang.as_deref() {

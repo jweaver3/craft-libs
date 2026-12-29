@@ -82,20 +82,13 @@ impl FmtDelta {
             x.overlay(&self.extra);
             if let Some(r) = self.raise {
                 let size = f.size.unwrap_or(12.0);
-                x.position = Some((r / 100.0 * size).clamp(-1584.0, 1584.0)).filter(|p| *p != 0.0);
+                x.position = Some((r / 100.0 * size).clamp(-1584.0, 1584.0));
             }
-            // An explicit "off" only cancels what a parent style set (capitals are kept: a
-            // paragraph's or span's style may set them too).
-            if self.strike == Some(false) {
+            // An explicit "off" of a double strike only cancels what a parent style set. The other
+            // effects stay said off: a paragraph's or span's style may set them too.
+            if self.strike == Some(false) || x.double_strike == Some(false) {
                 x.double_strike = None;
             }
-            for b in [&mut x.double_strike, &mut x.hidden, &mut x.outline, &mut x.shadow, &mut x.emboss, &mut x.engrave] {
-                if *b == Some(false) {
-                    *b = None;
-                }
-            }
-            x.spacing = x.spacing.filter(|s| *s != 0.0);
-            x.scale = x.scale.filter(|s| *s != 100.0);
             f.extra = (x != craft_wordmodel::props::CharProps::default()).then(|| Box::new(x));
         }
     }
@@ -1517,6 +1510,22 @@ impl Styles {
                 }
                 if e.small_caps.is_some() && x.small_caps == Some(false) {
                     x.small_caps = None;
+                }
+                for (said, own) in [
+                    (e.hidden, &mut x.hidden),
+                    (e.outline, &mut x.outline),
+                    (e.shadow, &mut x.shadow),
+                    (e.emboss, &mut x.emboss),
+                    (e.engrave, &mut x.engrave),
+                ] {
+                    if said.is_some() && *own == Some(false) {
+                        *own = None;
+                    }
+                }
+                for (said, own, normal) in [(e.spacing, &mut x.spacing, 0.0), (e.scale, &mut x.scale, 100.0), (d.raise, &mut x.position, 0.0)] {
+                    if said.is_some() && *own == Some(normal) {
+                        *own = None;
+                    }
                 }
             }
         }
