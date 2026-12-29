@@ -271,6 +271,8 @@ fn add_custom_styles(doc: &mut Document, named: &[super::styles::NamedStyle], od
             Parent::Kind(model::Kind::Quote) => "Quote".into(),
             Parent::Kind(model::Kind::Code) if doc.styles.get(model::CODE_STYLE).is_some() => model::CODE_STYLE.into(),
             Parent::Kind(_) => "Normal".into(),
+            Parent::Named(p) if p == "Footnote" => "FootnoteText".into(),
+            Parent::Named(p) if p == "Endnote" => "EndnoteText".into(),
             Parent::Named(p) => style_id(p),
         };
         let look = &def.look;
@@ -349,7 +351,12 @@ fn apply_look(doc: &mut Document, kind: model::Kind, look: &super::styles::ParaL
         model::Kind::Code => model::CODE_STYLE.into(),
         model::Kind::Normal | model::Kind::Rule => return,
     };
-    let Some(st) = Arc::make_mut(&mut doc.styles).get_mut(&id) else { return };
+    apply_style_look(doc, &id, look);
+}
+
+/// [`apply_look`] to the document's style `id`.
+fn apply_style_look(doc: &mut Document, id: &str, look: &super::styles::ParaLook) {
+    let Some(st) = Arc::make_mut(&mut doc.styles).get_mut(id) else { return };
     st.chr = model::char_props(&look.fmt);
     let sp = &look.spacing;
     let p = &mut st.para;
@@ -803,6 +810,8 @@ struct Parsed {
     looks: Vec<(model::Kind, super::styles::ParaLook)>,
     /// The document's default paragraph spacing.
     spacing: model::Spacing,
+    /// The looks of the note text styles, by the id of the document style each stands for.
+    note_looks: Vec<(&'static str, super::styles::ParaLook)>,
     /// Whether the document kerns pairs of letters by default.
     kern: bool,
     /// Widow and orphan control the document states for every paragraph, if it does.
@@ -1028,6 +1037,7 @@ fn parse_tracked(bytes: &[u8], paper: (f32, f32)) -> Result<Parsed, String> {
         char_defs,
         settings: settings.filter(|s| s.len() <= super::package::MAX_SETTINGS),
         outline: styles.outline.clone(),
+        note_looks: styles.note_looks(),
         kern: styles.default_kern,
         widows: styles.stated_widows(),
         scripts: styles.document_scripts(),
@@ -1075,6 +1085,7 @@ pub fn import_on(bytes: &[u8], page: &SectionProps) -> Result<Document, String> 
         char_defs,
         settings,
         outline,
+        note_looks,
         kern,
         widows,
         scripts,
@@ -1162,6 +1173,9 @@ pub fn import_on(bytes: &[u8], page: &SectionProps) -> Result<Document, String> 
     add_char_styles(&mut doc, &char_styles, &char_defs);
     if let Some(levels) = &outline {
         number_headings(&mut doc, levels);
+    }
+    for (id, look) in &note_looks {
+        apply_style_look(&mut doc, id, look);
     }
     doc.last_section = last;
     page_parts::add(&mut doc, parts);

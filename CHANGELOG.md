@@ -4,6 +4,13 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-odf: footnotes and endnotes keep their size and spacing in ODT files
+
+- An ODT's note text has the look of the document's Footnote Text and Endnote Text styles. It was 10
+  pt without spacing whatever the document said, so 12 pt notes of a Word file shrank.
+- Reading an ODT, the file's Footnote and Endnote styles become those styles, and a style based on
+  one of them keeps its base.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

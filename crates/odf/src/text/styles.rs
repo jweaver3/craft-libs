@@ -1721,6 +1721,38 @@ impl Styles {
             .collect()
     }
 
+    /// The text formatting, spacing and alignment the file gives its note text styles, Footnote and
+    /// Endnote (over their chains but Standard, as [`Self::kind_looks`]), by the id of the
+    /// document's style each stands for.
+    pub(super) fn note_looks(&self) -> Vec<(&'static str, ParaLook)> {
+        let mut looks = Vec::new();
+        for (name, id) in [("Footnote", "FootnoteText"), ("Endnote", "EndnoteText")] {
+            if self.map.get(name).is_none_or(|s| s.auto) {
+                continue;
+            }
+            let mut look = ParaLook::default();
+            let chain = self.chain(name);
+            let own = || chain.iter().filter(|(n, _)| *n != "Standard");
+            for (_, s) in own().rev() {
+                s.fmt.apply(&mut look.fmt);
+                overlay_spacing(&mut look.spacing, &s.spacing);
+                look.align = s.align.or(look.align);
+            }
+            // As [`Self::named_style`]: a percent is of the size it inherits, and a style on none
+            // has the default style's size, not Standard's.
+            if own().any(|(_, s)| s.fmt.size_pct.is_some()) {
+                look.fmt.size = self.named_size(name);
+            } else if look.fmt.size.is_none()
+                && chain.last().is_some_and(|(n, s)| *n != "Standard" && s.parent.is_none())
+                && self.doc_size() != self.default_size
+            {
+                look.fmt.size = self.default_size;
+            }
+            looks.push((id, look));
+        }
+        looks
+    }
+
     /// The custom style `odt` names (a common paragraph style other than Standard and the
     /// kinds' styles), with its parent and own formatting; `None` for any other style.
     /// Whether `odt` names a custom style ([`Self::named_style`]), without building it.

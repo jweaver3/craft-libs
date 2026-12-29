@@ -120,6 +120,8 @@ fn odf_parent(doc: &Document, id: Option<&str>) -> String {
         None | Some("Normal") => "Standard".into(),
         Some("Title") => "Title".into(),
         Some("Quote") => "Quotations".into(),
+        Some("FootnoteText") => "Footnote".into(),
+        Some("EndnoteText") => "Endnote".into(),
         Some(id) if id == model::CODE_STYLE => "Preformatted_20_Text".into(),
         Some(id) => match id.strip_prefix("Heading").and_then(|n| n.parse::<u8>().ok()).filter(|n| (1..=9).contains(n)) {
             Some(n) => format!("Heading_20_{}", n.min(6)),
@@ -127,6 +129,29 @@ fn odf_parent(doc: &Document, id: Option<&str>) -> String {
             None => "Standard".into(),
         },
     }
+}
+
+/// The note text styles, Footnote and Endnote, with the look of the document's Footnote Text and
+/// Endnote Text.
+fn note_styles(doc: &Document) -> String {
+    let style = |(name, id): (&str, &str)| {
+        let (pp, cp) = doc.styles.para_style_props(id);
+        let mut para = spacing_props(&model::Spacing {
+            before: pp.space_before,
+            after: pp.space_after,
+            line: pp.line_spacing,
+            left: pp.indent_left,
+            right: pp.indent_right,
+            first: pp.indent_first,
+            ..Default::default()
+        });
+        para.push_str(align_attr(pp.align));
+        format!(
+            "<style:style style:name=\"{name}\" style:family=\"paragraph\" style:parent-style-name=\"Standard\" style:class=\"extra\"><style:paragraph-properties{para}/><style:text-properties{}/></style:style>",
+            props_text(&cp)
+        )
+    };
+    [("Footnote", "FootnoteText"), ("Endnote", "EndnoteText")].into_iter().map(style).collect()
 }
 
 /// The custom paragraph styles in `named` and the custom styles they are based on, as common
@@ -430,12 +455,7 @@ fn styles_xml(
     s.push_str(&kind_styles(doc, &on_outline));
     s.push_str(&outline_style(doc));
     s.push_str(&custom_styles(doc, named, &on_outline));
-    // The note text styles, as WordCraft's Footnote Text and Endnote Text: 10 pt, no spacing.
-    for (name, class) in [("Footnote", "extra"), ("Endnote", "extra")] {
-        s.push_str(&format!(
-            "<style:style style:name=\"{name}\" style:family=\"paragraph\" style:parent-style-name=\"Standard\" style:class=\"{class}\"><style:paragraph-properties fo:margin-top=\"0pt\" fo:margin-bottom=\"0pt\" fo:line-height=\"100%\"/><style:text-properties fo:font-size=\"10pt\"/></style:style>"
-        ));
-    }
+    s.push_str(&note_styles(doc));
     s.push_str(&notes_configuration(doc));
     if let Some(l) = pages.first().and_then(|(_, sec)| sec.line_numbers.as_ref()) {
         s.push_str(&line_numbering_xml(l));
