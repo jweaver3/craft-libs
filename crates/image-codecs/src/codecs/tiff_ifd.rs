@@ -353,7 +353,8 @@ pub struct TiffPage {
     /// TIFF `InkSet` (tag 332), when present. Only meaningful for photometric 5 (Separated).
     pub ink_set: Option<InkSet>,
     /// TIFF `ExtraSamples` (tag 338), one per extra sample. Empty when the tag is absent or
-    /// unreadable.
+    /// unreadable, or when the pages before this one listed as many as the file has room for
+    /// ([`TiffInfo::complete`] is then `false`).
     pub extra_samples: Vec<ExtraSampleKind>,
 }
 
@@ -410,8 +411,8 @@ pub struct TiffInfo {
     pub little_endian: bool,
     /// Main-chain directories in file order, each followed by its SubIFDs (depth first).
     pub pages: Vec<TiffPage>,
-    /// `false` for unreadable directories or child lists, cycles, or directory/depth/count limits.
-    /// The pages listed up to that point are still valid.
+    /// `false` for unreadable directories or child lists, cycles, or directory/depth/count limits,
+    /// or when some page's `extra_samples` were left out. The pages listed up to that point are still valid.
     pub complete: bool,
 }
 
@@ -431,7 +432,14 @@ impl TiffInfo {
     }
 }
 
-fn describe(f: &File<'_>, ifd: &Ifd, parent: Option<usize>) -> TiffPage {
+/// How many extra samples `ifd` lists: those declared, up to the sample count, as a file cannot have
+/// more extra samples than samples.
+fn extra_sample_count(f: &File<'_>, ifd: &Ifd) -> u64 {
+    let samples = f.tag_uint(ifd, TAG_SAMPLES).and_then(|v| u16::try_from(v).ok()).unwrap_or(1);
+    ifd.get(TAG_EXTRA_SAMPLES).map_or(0, |e| e.count.min(u64::from(samples)))
+}
+
+fn describe(f: &File<'_>, ifd: &Ifd, parent: Option<usize>, extras: u64) -> TiffPage {
     let new_kind = f.tag_uint(ifd, TAG_NEW_SUBFILE_TYPE).unwrap_or(0);
     let old_kind = f.tag_uint(ifd, TAG_SUBFILE_TYPE).unwrap_or(1);
     let kind = if new_kind & 4 != 0 {
@@ -457,9 +465,8 @@ fn describe(f: &File<'_>, ifd: &Ifd, parent: Option<usize>) -> TiffPage {
         tiled: ifd.get(TAG_TILE_OFFSETS).is_some(),
         planar: f.tag_uint(ifd, TAG_PLANAR) == Some(2),
         ink_set: f.tag_uint(ifd, TAG_INK_SET).map(|v| InkSet::from_tag(u16::try_from(v).unwrap_or(u16::MAX))),
-        // Capped at the sample count: a file cannot have more extra samples than samples.
         extra_samples: f
-            .tag_uints(ifd, TAG_EXTRA_SAMPLES, u64::from(u16_of(TAG_SAMPLES, 1)))
+            .tag_uints(ifd, TAG_EXTRA_SAMPLES, extras)
             .unwrap_or_default()
             .into_iter()
             .map(|v| ExtraSampleKind::from_tag(u16::try_from(v).unwrap_or(u16::MAX)))
@@ -476,6 +483,11 @@ struct Walk<'a, 'f> {
     /// total size is bounded by the file; overlapping tables (a hostile file) would otherwise
     /// make every one of thousands of directories cost a full 65,535-entry parse.
     entry_budget: u64,
+    /// Extra samples that may still be listed, bounded by the file's size for the same reason: thousands of
+    /// directories may point at one array of 65,535 values.
+    extra_budget: u64,
+    /// Every page's extra samples fitted `extra_budget`.
+    extras_listed: bool,
 }
 
 impl Walk<'_, '_> {
@@ -500,8 +512,14 @@ impl Walk<'_, '_> {
                 self.complete = false;
                 return;
             };
+            let mut extras = extra_sample_count(self.f, &ifd);
+            if extras > self.extra_budget {
+                self.extras_listed = false;
+                extras = 0;
+            }
+            self.extra_budget -= extras;
             let index = self.pages.len();
-            self.pages.push(describe(self.f, &ifd, parent));
+            self.pages.push(describe(self.f, &ifd, parent, extras));
             let (children, complete) = self.f.sub_ifds(&ifd);
             self.complete &= complete;
             if depth < MAX_SUB_DEPTH {
@@ -521,16 +539,28 @@ impl Walk<'_, '_> {
 /// (`complete == false`).
 pub fn tiff_info(bytes: &[u8]) -> Result<TiffInfo, CodecError> {
     let f = File::parse(bytes).ok_or_else(|| CodecError::malformed(Format::Tiff, "not a TIFF or BigTIFF header"))?;
-    info_of(&f)
+    let (mut info, extras_listed) = walk(&f)?;
+    info.complete &= extras_listed;
+    Ok(info)
 }
 
+/// [`tiff_info`] for callers that need every directory but not its `extra_samples`: `complete` says only whether all
+/// directories are listed.
 pub(crate) fn info_of(f: &File<'_>) -> Result<TiffInfo, CodecError> {
-    let mut w = Walk { f, seen: HashSet::new(), pages: Vec::new(), complete: true, entry_budget: (f.b.len() as u64) / 12 + 64 };
+    walk(f).map(|(info, _)| info)
+}
+
+/// The directories, with `complete` covering them alone, and whether every page's extra samples are listed.
+fn walk(f: &File<'_>) -> Result<(TiffInfo, bool), CodecError> {
+    let len = f.b.len() as u64;
+    // Room for the most one directory can list, so the first page is always described in full.
+    let extra_budget = len + u64::from(u16::MAX);
+    let mut w = Walk { f, seen: HashSet::new(), pages: Vec::new(), complete: true, entry_budget: len / 12 + 64, extra_budget, extras_listed: true };
     w.chain(f.first_ifd, None, 0);
     if w.pages.is_empty() {
         return Err(CodecError::malformed(Format::Tiff, "the first image directory is missing or cut off"));
     }
-    Ok(TiffInfo { big_tiff: f.big, little_endian: f.le, pages: w.pages, complete: w.complete })
+    Ok((TiffInfo { big_tiff: f.big, little_endian: f.le, pages: w.pages, complete: w.complete }, w.extras_listed))
 }
 
 #[cfg(test)]
@@ -557,5 +587,41 @@ mod tests {
         let info = tiff_info(&b).expect("the first directory is readable");
         assert!(!info.complete);
         assert!(info.pages.len() < 200, "{} directories parsed", info.pages.len());
+    }
+    /// A classic little-endian TIFF of `pages` chained directories of `samples` samples each, whose ExtraSamples tags all
+    /// point at one array of `samples` values.
+    fn pages_sharing_extra_samples(pages: u32, samples: u16) -> Vec<u8> {
+        const DIRECTORY: u32 = 2 + 2 * 12 + 4;
+        let first = 8 + 2 * u32::from(samples);
+        let mut b = [b"II\x2a\0".as_slice(), &first.to_le_bytes()].concat();
+        b.resize(first as usize, 0);
+        for page in 1..=pages {
+            b.extend(2u16.to_le_bytes());
+            for (tag, count, value) in [(TAG_SAMPLES, 1, u32::from(samples)), (TAG_EXTRA_SAMPLES, u32::from(samples), 8)] {
+                b.extend([tag, 3].iter().flat_map(|v| v.to_le_bytes()));
+                b.extend([count, value].iter().flat_map(|v| v.to_le_bytes()));
+            }
+            b.extend(if page < pages { first + page * DIRECTORY } else { 0 }.to_le_bytes());
+        }
+        b
+    }
+
+    #[test]
+    fn directories_sharing_one_extra_samples_array_list_no_more_of_it_than_the_file_could_hold() {
+        let listed =
+            |b: &[u8]| tiff_info(b).map(|i| (i.complete, i.pages.len(), i.pages.iter().map(|p| p.extra_samples.len()).sum::<usize>())).unwrap();
+        let hostile = pages_sharing_extra_samples(200, u16::MAX);
+        let (complete, pages, extras) = listed(&hostile);
+        assert!(!complete);
+        assert_eq!(pages, 200, "the directories themselves are all listed");
+        assert!(extras <= hostile.len() + usize::from(u16::MAX), "{extras} extra samples from {} bytes", hostile.len());
+        // A writer may store one array for all its pages.
+        assert_eq!(listed(&pages_sharing_extra_samples(200, 8)), (true, 200, 1600));
+    }
+
+    #[test]
+    fn a_large_shared_extra_samples_array_does_not_hide_later_images() {
+        let bytes = pages_sharing_extra_samples(200, u16::MAX);
+        assert!(crate::has_unretained_source_data(&bytes).unwrap());
     }
 }
