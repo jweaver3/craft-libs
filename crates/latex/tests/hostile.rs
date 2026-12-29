@@ -42,7 +42,7 @@ fn latex_export_carries_no_commands_from_the_document() {
     let deep = format!("{}^^5cinput x{}", "x^(".repeat(40), ")".repeat(40));
     assert!(!linear_to_latex(&deep).contains("^^"));
     assert_eq!(linear_to_latex("\\alpha+\\sin x+\\mathbb R"), "\\alpha+\\sin x+\\mathbb R");
-    assert_eq!(linear_to_latex("x^2^3"), "x^2^3");
+    assert_eq!(linear_to_latex("x^2^3"), "x^{2^3}");
     let d = import("Text $\\input secret.txt $ and \\hypertarget{^^5cinput secret.txt ^^5c}{here}.".as_bytes());
     let out = export(&d);
     assert!(!out.contains("\\input") && !out.contains("^^"), "{out}");

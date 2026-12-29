@@ -4,6 +4,11 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-math, craft-latex: a script keeps its extent between LaTeX and the linear format
+
+- `latex_to_linear` ends a script written without parentheses with a space when letters or digits follow: `x^2y` is `x^2 y`. The linear format read `x^2y` as x to the power 2y, and `a_{11}a_{12}` as one nested subscript.
+- `linear_to_latex` puts braces around a script of several characters (`x^10` is `x^{10}`, `V_dd` is `V_{dd}`, `e^-x` is `e^{-x}`) and nests a script on a script (`2^3^4` is `2^{3^4}`). LaTeX took the first character alone, and refuses two superscripts in a row.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

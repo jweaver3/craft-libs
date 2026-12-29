@@ -274,6 +274,14 @@ fn linear_to_latex_at(linear: &str, depth: usize) -> String {
             continue;
         }
         match c {
+            '^' | '_' if let Some(end) = script_end(&chars, &parens, c, i + 1) => {
+                let script: String = chars.get(i + 1..end).unwrap_or_default().iter().collect();
+                // (Never `^^`, as below.)
+                o.push_str(if o.ends_with('^') { "{}" } else { "" });
+                o.push_str(&format!("{c}{{{}}}", sub(&script)));
+                i = end;
+                continue;
+            }
             '^' | '_' => {
                 // Never `^^`: TeX reads `^^5c` as a backslash, which would start a command.
                 if c == '^' && o.ends_with('^') {
@@ -374,6 +382,45 @@ fn linear_to_latex_at(linear: &str, depth: usize) -> String {
     o.trim().to_string()
 }
 
+/// The end of a script at `start` that needs braces in LaTeX and has no parentheses to tell so: one
+/// of several characters, or one with a script on it by the same `op` (`2^3^4` is `2^{3^4}`).
+fn script_end(chars: &[char], parens: &[Option<usize>], op: char, start: usize) -> Option<usize> {
+    let single = |at: usize| chars.get(at).filter(|c| c.is_alphanumeric()).map(|_| at + 1);
+    let part = |at: usize| parens.get(at).copied().flatten().map(|close| close + 1).or_else(|| bare_script(chars, at)).or_else(|| single(at));
+    let first = part(start)?;
+    let mut end = first;
+    while chars.get(end) == Some(&op)
+        && let Some(next) = part(end + 1)
+    {
+        end = next;
+    }
+    linear_reads(end - first);
+    (end > first || bare_script(chars, start).is_some()).then_some(end)
+}
+
+/// The end of a script of more than one character written without parentheses at `start`, as the
+/// linear format reads one: a number (`10`, `2.5`) with any letters after it, a word (`max`, `dd`),
+/// or a sign and one of these. `None` for a single character, which LaTeX takes alone too.
+fn bare_script(chars: &[char], start: usize) -> Option<usize> {
+    let mut end = start;
+    if matches!(chars.get(start), Some('-' | '−' | '+' | '±' | '∓')) {
+        end += 1;
+    }
+    let letters = chars.get(end).is_some_and(|c| c.is_alphabetic());
+    let first = end;
+    loop {
+        match chars.get(end) {
+            Some(c) if c.is_alphanumeric() => end += 1,
+            Some('.' | ',') if !letters && chars.get(end + 1).is_some_and(char::is_ascii_digit) && (end > first || chars.get(end) == Some(&'.')) => {
+                end += 2;
+            }
+            _ => break,
+        }
+    }
+    linear_reads(end - start);
+    (end > first && end > start + 1).then_some(end)
+}
+
 /// Does `o` end in a control word (`\` and letters), which a following letter would extend?
 fn ends_with_control_word(o: &str) -> bool {
     let head = o.trim_end_matches(|c: char| c.is_ascii_alphabetic());
@@ -393,8 +440,34 @@ fn escape_math_text(s: &str) -> String {
     o
 }
 
+/// Stands in the text for the end of a script written without parentheses, until what follows it is
+/// known. (It is a noncharacter, so no text has it.)
+const SCRIPT_END: char = '\u{FFFF}';
+
 /// LaTeX math as a linear-format equation.
 pub fn latex_to_linear(src: &str) -> String {
+    let marked = marked_linear(src);
+    let mut parts = marked.split(SCRIPT_END);
+    let mut o = parts.next().unwrap_or_default().to_string();
+    for part in parts {
+        // The linear format reads letters and digits after such a script as more of it (`x^2y` is
+        // `x^(2y)`), and anything after a sign that is the whole script. A space ends it.
+        let mut next = part.chars();
+        let goes_on = match next.next() {
+            Some('.' | ',') => next.next().is_some_and(|c| c.is_ascii_digit()),
+            Some(c) => c.is_alphanumeric() || (c != ' ' && o.ends_with(['-', '−', '+', '±', '∓'])),
+            None => false,
+        };
+        if goes_on {
+            o.push(' ');
+        }
+        o.push_str(part);
+    }
+    o
+}
+
+/// [`latex_to_linear`] with [`SCRIPT_END`] after each script written without parentheses.
+fn marked_linear(src: &str) -> String {
     let toks = math_tokens(src);
     let mut pos = 0;
     let s = math_seq(&toks, &mut pos, 0, false);
@@ -527,7 +600,11 @@ fn math_seq(t: &[MTok], pos: &mut usize, depth: usize, in_opt: bool) -> String {
                 *pos += 1;
                 let a = if depth < MAX_NEST { math_arg(t, pos, depth) } else { String::new() };
                 o.push(c);
-                o.push_str(&wrap_part(&a));
+                let part = wrap_part(&a);
+                o.push_str(&part);
+                if !part.starts_with('(') {
+                    o.push(SCRIPT_END);
+                }
                 continue;
             }
             MTok::Char('&') => o.push(' '),
@@ -678,6 +755,44 @@ mod tests {
                 assert!(!first.contains("backslash"), "{src} → {first}");
                 assert_eq!(linear_to_latex(&latex_to_linear(&first)), first, "{src}, saved twice");
             }
+        }
+    }
+
+    /// A script holds what it holds in the source, no more and no less, in both formats.
+    #[test]
+    fn a_script_ends_where_it_does_in_the_source() {
+        // Read: the linear format would take letters and digits right after a script into it.
+        for (tex, linear) in [
+            ("x^2y", "x^2 y"),
+            ("{x^2}y", "x^2 y"),
+            (r"a_{11}a_{12}", "a_11 a_12"),
+            (r"x^2\frac{1}{2}", "x^2 1/2"),
+            (r"x_i\alpha", "x_i α"),
+            ("x^2,3", "x^2 ,3"),
+            ("x^+y", "x^+ y"),
+            // Nothing to end.
+            ("x^2, y=x^2+1", "x^2, y=x^2+1"),
+            ("x_1^2(a)", "x_1^2(a)"),
+            ("e^{-x}y", "e^(-x)y"),
+        ] {
+            assert_eq!(latex_to_linear(tex), linear, "{tex}");
+            assert_eq!(latex_to_linear(&linear_to_latex(linear)), linear, "{tex}, saved");
+        }
+        // Written: LaTeX would take the first character alone.
+        for (linear, tex) in [
+            ("x^10", "x^{10}"),
+            ("V_dd+1", "V_{dd}+1"),
+            ("x_10^20 y", "x_{10}^{20} y"),
+            ("10^2.5.", "10^{2.5}."),
+            ("e^-x", "e^{-x}"),
+            ("x^πr", r"x^{\pi r}"),
+            ("x^2", "x^2"),
+            ("x^2, y", "x^2, y"),
+            // A script on a script: two in a row are an error in LaTeX.
+            ("x^10^5", "x^{10^5}"),
+            ("2^3^4", "2^{3^4}"),
+        ] {
+            assert_eq!(linear_to_latex(linear), tex, "{linear}");
         }
     }
 
