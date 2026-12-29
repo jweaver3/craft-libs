@@ -491,7 +491,8 @@ pub(crate) const MAX_CSS_SELECTOR_CHECKS: usize = 5_000_000;
 ///
 /// Physical root dimensions accept unitless SVG px, `px`, `mm`, `cm`, `in`, `pt` and `pc`; a
 /// `viewBox` maps its user coordinates onto that physical viewport, following
-/// `preserveAspectRatio`. Without physical dimensions, `viewBox` units are read as millimetres,
+/// `preserveAspectRatio`. With only one of the two dimensions the other follows the `viewBox`'s
+/// proportions. Without physical dimensions, `viewBox` units are read as millimetres,
 /// and so is a fragment without an SVG root. Local `<use>` references instantiate supported
 /// shapes, groups and `<symbol>` templates with viewBox sizing; external references and
 /// percentage lengths are not expanded.
@@ -1860,9 +1861,17 @@ fn viewport_transform(root: roxmltree::Node<'_, '_>, path_name: &str) -> Result<
     let width_attr = root.attribute("width").filter(absolute);
     let height_attr = root.attribute("height").filter(absolute);
     let explicit_viewport = width_attr.is_some() || height_attr.is_some();
-    let fallback = view_box.map(|(_, _, w, h)| (w, h)).unwrap_or((100.0, 150.0));
-    let width = width_attr.map(svg_length_mm).transpose().map_err(|e| svg_error(path_name, &format!("root width: {e}")))?.unwrap_or(fallback.0);
-    let height = height_attr.map(svg_length_mm).transpose().map_err(|e| svg_error(path_name, &format!("root height: {e}")))?.unwrap_or(fallback.1);
+    let width = width_attr.map(svg_length_mm).transpose().map_err(|e| svg_error(path_name, &format!("root width: {e}")))?;
+    let height = height_attr.map(svg_length_mm).transpose().map_err(|e| svg_error(path_name, &format!("root height: {e}")))?;
+    let (width, height) = match (width, height, view_box) {
+        // One side given: the other follows the viewBox's proportions, as in a viewer.
+        (Some(width), None, Some((_, _, vb_w, vb_h))) => (width, in_proportion(width, vb_w, vb_h)),
+        (None, Some(height), Some((_, _, vb_w, vb_h))) => (in_proportion(height, vb_h, vb_w), height),
+        _ => {
+            let fallback = view_box.map_or((100.0, 150.0), |(_, _, w, h)| (w, h));
+            (width.unwrap_or(fallback.0), height.unwrap_or(fallback.1))
+        }
+    };
     if !width.is_finite() || !height.is_finite() || width <= 0.0 || height <= 0.0 || width > 1.0e9 || height > 1.0e9 {
         return Err(svg_error(path_name, "viewport dimensions must be positive, finite, and no larger than 1e9 mm"));
     }
@@ -1880,6 +1889,13 @@ fn viewport_transform(root: roxmltree::Node<'_, '_>, path_name: &str) -> Result<
         return Err(svg_error(path_name, "viewBox transform is not finite"));
     }
     Ok((width, height, transform))
+}
+
+/// The length that is to `side` as `to` is to `from`. A ratio too large or too small for a float
+/// does not decide the result, which may still be an ordinary length.
+fn in_proportion(side: f64, from: f64, to: f64) -> f64 {
+    let ratio = to / from;
+    if ratio.is_normal() { side * ratio } else { side / from * to }
 }
 
 fn preserve_viewbox_transform(
@@ -2462,6 +2478,24 @@ mod tests {
         assert!(near(px.width_mm, 25.4) && near(px.height_mm, 12.7));
         let b = bounds(&px, 0);
         assert!(near(b.x0, 10.0 * 25.4 / 96.0) && near(b.width(), 8.0 * 25.4 / 96.0), "{b:?}");
+    }
+
+    /// A root with one physical side is as large as one that also has the matching other side.
+    #[test]
+    fn one_root_side_sizes_the_drawing_by_its_viewbox() {
+        let drawing = |size: &str| read(&format!(r#"<svg {size} viewBox="0 0 50 100"><rect x="10" y="20" width="5" height="4"/></svg>"#));
+        let both = drawing(r#"width="100mm" height="200mm""#);
+        for one in [r#"width="100mm""#, r#"height="200mm""#, r#"width="100mm" height="100%""#] {
+            let got = drawing(one);
+            assert!(near(got.width_mm, both.width_mm) && near(got.height_mm, both.height_mm), "{one}: {} x {}", got.width_mm, got.height_mm);
+            let (b, expected) = (bounds(&got, 0), bounds(&both, 0));
+            assert!(near(b.x0, expected.x0) && near(b.y0, expected.y0) && near(b.width(), expected.width()), "{one}: {b:?}");
+        }
+        // The sides' ratio is past what a float holds, the missing side is not.
+        for thin in [r#"width="1e-310mm" viewBox="0 0 1e-310 1""#, r#"height="1e-310mm" viewBox="0 0 1 1e-310""#] {
+            let got = read(&format!("<svg {thin}/>"));
+            assert!(near(got.width_mm.max(got.height_mm), 1.0), "{thin}: {} x {}", got.width_mm, got.height_mm);
+        }
     }
 
     #[test]
