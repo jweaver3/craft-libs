@@ -4,6 +4,9 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-ps: line style of pattern cells
+- The cell of a tiling pattern is drawn with the graphics state from when the pattern was made, as PostScript says, not from when it is used. A dash or line width set in between changed the pattern, so hatched fills of gnuplot could lose most of their lines.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
