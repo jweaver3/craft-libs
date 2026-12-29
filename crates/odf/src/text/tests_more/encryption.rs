@@ -37,9 +37,34 @@ fn an_encrypted_package_opens_with_its_password_only() {
     ] {
         assert!(manifest.contains(want), "{want} in {manifest}");
     }
+    // Without the password it is refused, not opened as an empty document.
+    let refused = import(&enc).unwrap_err();
+    assert!(refused.contains("password"), "{refused}");
     assert_eq!(decrypt(&enc, "wrong"), Err(CryptError::WrongPassword));
     let opened = import(&decrypt(&enc, "pässword").unwrap()).unwrap();
     assert_eq!(text(&opened), "Top secret words.");
+}
+
+#[test]
+fn a_decrypted_package_opens_whatever_prefix_its_manifest_uses() {
+    let enc = encrypt(&secret_doc(), "x").unwrap();
+    let manifest = crate::text::tests::entry(&enc, "META-INF/manifest.xml")
+        .replace("xmlns:manifest=", "xmlns:m=")
+        .replace("<manifest:", "<m:")
+        .replace("</manifest:", "</m:")
+        .replace(" manifest:", " m:");
+    let mut z = crate::Package::open(&enc, &crate::Limits::DEFAULT).unwrap();
+    let names: Vec<String> = z.names().map(str::to_string).collect();
+    let files: Vec<(String, Vec<u8>)> = names
+        .into_iter()
+        .map(|n| {
+            let data = if n == "META-INF/manifest.xml" { manifest.clone().into_bytes() } else { z.read(&n).unwrap().unwrap() };
+            (n, data)
+        })
+        .collect();
+    let enc = zip_of(&files.iter().map(|(n, d)| (n.as_str(), d.as_slice())).collect::<Vec<_>>());
+    assert!(import(&enc).is_err());
+    assert_eq!(text(&import(&decrypt(&enc, "x").unwrap()).unwrap()), "Top secret words.");
 }
 
 #[test]

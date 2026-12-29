@@ -873,6 +873,10 @@ fn parse_tracked(bytes: &[u8], paper: (f32, f32)) -> Result<Parsed, String> {
             return Err(if shown { format!("ODT: not a text document ({mt})") } else { "ODT: not a text document".to_string() });
         }
     }
+    // Its encrypted files hold no markup: they would read as an empty document.
+    if z.is_encrypted() {
+        return Err("ODT: this document is protected with a password".into());
+    }
     let styles_xml = read_entry(&mut z, "styles.xml");
     // A template of styles only (LibreOffice's style templates) has no content: an empty text.
     let content = match read_entry(&mut z, "content.xml") {
@@ -1050,7 +1054,8 @@ fn parse_tracked(bytes: &[u8], paper: (f32, f32)) -> Result<Parsed, String> {
     })
 }
 
-/// Parse an `.odt` package into a document.
+/// Parse an `.odt` package into a document. One protected with a password
+/// ([`is_encrypted`](crate::crypt::is_encrypted)) is an error: [`decrypt`](crate::crypt::decrypt) it first.
 pub fn import(bytes: &[u8]) -> Result<Document, String> {
     import_on(bytes, &SectionProps::default())
 }
