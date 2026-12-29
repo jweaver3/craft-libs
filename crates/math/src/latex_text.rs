@@ -343,6 +343,12 @@ fn linear_to_latex_at(linear: &str, depth: usize) -> String {
             '{' => o.push_str("\\{"),
             '}' => o.push_str("\\}"),
             '~' => o.push_str("\\sim "),
+            '−' => o.push('-'),
+            c if let Some(tex) = crate::math_latex::names::spelling(c) => {
+                // (A script takes one item.)
+                let script = o.ends_with(['^', '_']);
+                o.push_str(&if script { format!("{{{tex}}}") } else { tex.to_string() });
+            }
             c => match MATH_SYMBOLS.iter().find(|(s, _)| *s == c) {
                 Some((_, name)) => {
                     o.push('\\');
