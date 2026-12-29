@@ -594,6 +594,16 @@ fn every_highlight_colour_round_trips() {
     }
 }
 
+#[test]
+fn a_sections_vertical_alignment_round_trips() {
+    use craft_wordmodel::section::PageVAlign;
+    for valign in [PageVAlign::Top, PageVAlign::Center, PageVAlign::Justify, PageVAlign::Bottom] {
+        let mut d = Document::new();
+        d.last_section.valign = valign;
+        assert_eq!(round(&d).last_section.valign, valign);
+    }
+}
+
 /// A section's column count survives a save.
 #[test]
 fn section_columns_round_trip() {

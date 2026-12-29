@@ -2,7 +2,7 @@
 //! the `Plcfhdd` stories of the header subdocument ([MS-DOC] §2.8.25, §2.9.244).
 
 use craft_wordmodel::props::PropChange;
-use craft_wordmodel::section::{Columns, SectionProps, SectionStart};
+use craft_wordmodel::section::{Columns, PageVAlign, SectionProps, SectionStart};
 
 use crate::fib::{Fib, pair};
 use crate::rmark::{self, PropRMark, Revisions};
@@ -19,6 +19,7 @@ const S_NFC_PGN: u16 = 0x300E; // sprmSNfcPgn
 const S_PGN_RESTART: u16 = 0x3011; // sprmSFPgnRestart
 const S_PGN_START97: u16 = 0x501C; // sprmSPgnStart97
 const S_PGN_START: u16 = 0x7044; // sprmSPgnStart
+const S_VJC: u16 = 0x301A; // sprmSVjc
 const S_ORIENTATION: u16 = 0x301D; // sprmSBOrientation
 const S_HDR_TOP: u16 = 0xB017;
 const S_HDR_BOTTOM: u16 = 0xB018;
@@ -169,6 +170,15 @@ fn apply_section(s: &mut SectionProps, prl: &Prl) {
             Some(2) => s.landscape = true,
             _ => {}
         },
+        // How the text sits between the top and bottom margins (`Vjc` in [MS-DOC]).
+        S_VJC => {
+            s.valign = match prl.operand.first() {
+                Some(1) => PageVAlign::Center,
+                Some(2) => PageVAlign::Justify,
+                Some(3) => PageVAlign::Bottom,
+                _ => PageVAlign::Top,
+            };
+        }
         S_HDR_TOP => {
             if let Some(v) = s16(prl) {
                 s.header = tw(v as i32);
