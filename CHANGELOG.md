@@ -4,6 +4,9 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-docx: WordArt in a grouped VML drawing has letters of the right size
+- WordArt inside a group of an older Word file (VML) opens with letters that fit its shape, instead of ones many times too large.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
