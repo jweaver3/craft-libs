@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-docx: braces, hexagons, callouts and other preset shapes keep their outline
+
+- A Word shape without a shape kind of its own (hexagon, brace, cube, cylinder, block arrow with a bend, wave, ribbon, most flowchart symbols and callouts) opens with its real outline and its text, and is saved as a freeform with it. It became a rectangle, also in the saved file.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
