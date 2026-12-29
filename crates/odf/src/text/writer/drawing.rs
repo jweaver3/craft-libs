@@ -90,6 +90,14 @@ impl<'a> Place<'a> {
         }
     }
 
+    /// The same place with `f` for its float.
+    fn floating<'b>(self, f: &'b craft_wordmodel::para::Float) -> Place<'b> {
+        match self {
+            Place::Text(_) => Place::Text(Some(f)),
+            Place::Member(x, y, _) => Place::Member(x, y, Some(f)),
+        }
+    }
+
     /// Its top left corner (unturned) from where it is anchored, points.
     pub(in crate::text) fn origin(self) -> (f32, f32) {
         let off = |v: f32, aligned: bool| if aligned || !v.is_finite() { 0.0 } else { v.clamp(-1584.0, 1584.0) };
@@ -471,6 +479,12 @@ impl Writer {
             // (LibreOffice fills no part of a path with an open part).
             ("draw:path", _) if path.is_some_and(crate::text::path::is_mixed) => ("draw:custom-shape", Some("non-primitive")),
             e => e,
+        };
+        // Mirrored one way, it is turned the other way in the file.
+        let other = float.filter(|f| element == "draw:custom-shape" && f.flip_h != f.flip_v && crate::text::frames::turned(f));
+        let xy = match other.map(|f| craft_wordmodel::para::Float { rot: crate::text::frames::other_way(f.rot), ..f.clone() }) {
+            Some(f) => placement(place.floating(&f), size.0, size.1).2,
+            None => xy,
         };
         let mut custom_path = String::new();
         let len = |v: f32, least: f32| if v.is_finite() { v.clamp(least, 1584.0) } else { 72.0 };

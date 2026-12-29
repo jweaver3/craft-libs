@@ -4,6 +4,9 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-odf: a shape that is both turned and mirrored keeps its direction
+- A shape mirrored left to right or top to bottom, and turned, no longer leans the wrong way when an ODT is opened or saved.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
