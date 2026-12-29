@@ -77,6 +77,8 @@ pub(in crate::text) fn props_text(cp: &craft_wordmodel::props::CharProps) -> Str
             Some(TextColor::Rgb(c)) => Some(c),
             _ => None,
         },
+        // A highlight is over the shading, as in the flow model.
+        background: cp.highlight.and_then(|h| h.rgb()).or(cp.shading),
         size: cp.size,
         font: cp.font.as_deref().map(std::sync::Arc::from),
         // A style's own properties, with its text border at the width it is drawn at: the flow
@@ -240,6 +242,9 @@ pub(in crate::text) fn text_props(f: &Fmt) -> String {
     }
     if let Some(c) = f.background {
         p.push_str(&format!(" fo:background-color=\"#{}\"", c.hex().to_ascii_lowercase()));
+    } else if extra.and_then(|e| e.highlight) == Some(craft_wordmodel::props::Highlight::None) {
+        // Over the highlight of its style, or of the style that one is based on.
+        p.push_str(" fo:background-color=\"transparent\"");
     }
     // One size in WordCraft's model is every script's in ODF's, as bold is: without these,
     // LibreOffice shows Asian and complex-script text at the default size whatever was chosen.
