@@ -1,6 +1,8 @@
 //! Frames, drawing shapes and groups in the text (ODF 1.3 §10.3–10.4): pictures, formula objects,
 //! text boxes, shapes and groups, each read into the paragraph (or the group) it is in.
 
+use crate::text::natural_size::natural_size;
+
 use super::{Attrs, Body, Ev, FBlock, Inline, events, get, length, local, make_img, model};
 
 /// An embedded ODF formula sub-document's `content.xml`, read for its `math:math` element
@@ -73,11 +75,10 @@ pub(in crate::text) struct OpenGroup {
 }
 
 /// A picture's crop as fractions of its size (left, top, right, bottom) from its `fo:clip`
-/// (top, right, bottom, left, in lengths of its original size: its pixels at 96 per inch). No crop
+/// (top, right, bottom, left, in lengths of its original size). No crop
 /// when the picture's size can't be read or the crop would leave nothing.
 pub(in crate::text) fn crop_fractions([t, r, b, l]: [f32; 4], data: &[u8]) -> [f32; 4] {
-    let Some((pw, ph)) = model::image_px(data).filter(|(w, h)| *w > 0 && *h > 0) else { return [0.0; 4] };
-    let (w, h) = (pw as f32 * 0.75, ph as f32 * 0.75);
+    let Some((w, h)) = natural_size(data).map(|n| n.pt) else { return [0.0; 4] };
     let c = [l / w, t / h, r / w, b / h].map(|v| if v.is_finite() { v.clamp(0.0, 0.99) } else { 0.0 });
     if c[0] + c[2] < 0.99 && c[1] + c[3] < 0.99 { c } else { [0.0; 4] }
 }
@@ -169,6 +170,10 @@ impl Body<'_> {
                     img.float = float.map(Box::new);
                     if let Some(clip) = self.frame_clip.take() {
                         img.crop = crop_fractions(clip, &img.data);
+                    }
+                    let crop = img.crop;
+                    if let Some(f) = &mut img.float {
+                        f.wrap_polygon = f.wrap_polygon.take().and_then(|p| crate::text::frames::contour_in_frame(&p, crop));
                     }
                     Inline::Image(img)
                 }),

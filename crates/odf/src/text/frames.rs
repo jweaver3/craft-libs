@@ -3,6 +3,7 @@
 //! `style:vertical-pos`/`-rel`, `fo:margin-*` of `style:graphic-properties`), and WordCraft's
 //! [`Float`] for it, both ways.
 
+use super::natural_size::natural_size;
 use super::strokes::Defs;
 use super::styles::parse_border;
 use super::writer::pt;
@@ -91,7 +92,8 @@ fn clip_rect(v: &str) -> Option<[f32; 4]> {
         .map(|p| if p.trim() == "auto" { Some(0.0) } else { length(p).filter(|v| v.is_finite()) })
         .collect::<Option<Vec<f32>>>()?;
     let [t, r, b, l]: [f32; 4] = parts.try_into().ok()?;
-    Some([t, r, b, l].map(|v| v.clamp(0.0, MAX_LEN)))
+    // Not held to the size a frame can have: a picture's own size can be larger.
+    Some([t, r, b, l].map(|v| v.max(0.0)))
 }
 
 /// A frame's contour (§10.4.11 `draw:contour-polygon`: its `draw:points` in its `svg:viewBox`)
@@ -122,16 +124,79 @@ pub(super) fn contour_polygon(a: &Attrs) -> Option<std::sync::Arc<craft_wordmode
     craft_wordmodel::wrap::WrapPolygon::new(true, points).map(std::sync::Arc::new)
 }
 
-/// A wrap polygon as a frame's `draw:contour-polygon`, the frame `w` × `h` points.
-pub(super) fn contour_xml(p: &craft_wordmodel::wrap::WrapPolygon, w: f32, h: f32) -> String {
-    let points: Vec<String> = p.points.iter().map(|[x, y]| format!("{x},{y}")).collect();
+/// The outline a tightly (or through) wrapped picture's text follows, as its frame's
+/// `draw:contour-polygon`; empty for a picture wrapped in another way.
+///
+/// The outline is measured on the whole picture, before its crop, in the picture's own size
+/// (LibreOffice takes one in any other size for a part of the picture, and shows only that). One
+/// without an outline of its own gets its rectangle: LibreOffice traces a picture that has none,
+/// and shows only what it finds.
+pub(super) fn contour_xml(img: &craft_flow::Img) -> String {
+    let Some(f) = img.float.as_deref().filter(|f| matches!(f.wrap, Wrap::Tight | Wrap::Through)) else { return String::new() };
+    let own = f.wrap_polygon.as_deref().map(|p| p.points.as_slice());
+    // An embedded object's picture only stands in for it: the object has the frame's size.
+    let natural = if img.object.is_some() { None } else { natural_size(&img.data) };
+    let (w, h, points) = match (natural, own) {
+        (Some(n), own) => {
+            // A picture of few pixels and a high resolution is smaller than `pt` can say.
+            let len = |v: f32| if v < 1.0 { format!("{v}pt") } else { pt(v) };
+            let (w, h) = n.px.map_or_else(|| (len(n.pt.0), len(n.pt.1)), |(w, h)| (format!("{w}px"), format!("{h}px")));
+            let points = own.unwrap_or(&FRAME_CORNERS).iter().map(|p| on_whole_picture(*p, crop_of(img))).collect();
+            (w, h, points)
+        }
+        (None, Some(own)) => (pt(img.w), pt(img.h), own.to_vec()),
+        (None, None) => return String::new(),
+    };
+    let points: Vec<String> = points.iter().map(|[x, y]| format!("{x},{y}")).collect();
     let s = craft_wordmodel::wrap::WRAP_SPACE;
     format!(
-        "<draw:contour-polygon svg:width=\"{}\" svg:height=\"{}\" svg:viewBox=\"0 0 {s} {s}\" draw:points=\"{}\" draw:recreate-on-edit=\"false\"/>",
-        pt(w),
-        pt(h),
+        "<draw:contour-polygon svg:width=\"{w}\" svg:height=\"{h}\" svg:viewBox=\"0 0 {s} {s}\" draw:points=\"{}\" draw:recreate-on-edit=\"false\"/>",
         points.join(" ")
     )
+}
+
+/// The corners of a frame in the wrap space.
+const FRAME_CORNERS: [[i32; 2]; 4] = {
+    let s = craft_wordmodel::wrap::WRAP_SPACE;
+    [[0, 0], [0, s], [s, s], [s, 0]]
+};
+
+/// A picture's crop (left, top, right, bottom), each a usable fraction of its size.
+pub(super) fn crop_of(img: &craft_flow::Img) -> [f32; 4] {
+    img.crop.map(|c| if c.is_finite() { c.clamp(0.0, 0.99) } else { 0.0 })
+}
+
+/// `p`, in the wrap space of a frame showing a picture cropped by `crop`, in that of the whole
+/// picture.
+fn on_whole_picture([x, y]: [i32; 2], [l, t, r, b]: [f32; 4]) -> [i32; 2] {
+    let s = craft_wordmodel::wrap::WRAP_SPACE as f32;
+    let map = |v: i32, before: f32, after: f32| (before * s + v as f32 * (1.0 - before - after).max(0.0)).round() as i32;
+    [map(x, l, r), map(y, t, b)]
+}
+
+/// `outline`, read in the wrap space of a whole picture, in that of the frame showing it cropped
+/// by `crop`: the other way round from [`on_whole_picture`]. `None` for the frame's rectangle,
+/// which says nothing the picture doesn't (it is written for a picture with no outline).
+pub(super) fn contour_in_frame(
+    outline: &craft_wordmodel::wrap::WrapPolygon,
+    [l, t, r, b]: [f32; 4],
+) -> Option<std::sync::Arc<craft_wordmodel::wrap::WrapPolygon>> {
+    let s = craft_wordmodel::wrap::WRAP_SPACE as f32;
+    let map = |v: i32, before: f32, after: f32| ((v as f32 - before * s) / (1.0 - before - after).max(0.01)).round() as i64;
+    let points: Vec<(i64, i64)> = outline.points.iter().map(|[x, y]| (map(*x, l, r), map(*y, t, b))).collect();
+    // Within what rounding moves a corner by.
+    let at = |v: i64, corner: i32| (v - i64::from(corner)).abs() <= 100;
+    // From any corner, either way round; corners in another order cross.
+    let rectangle = |from: usize, step: usize| {
+        points.iter().enumerate().all(|(i, p)| {
+            let [x, y] = FRAME_CORNERS[(from + i * step) % 4];
+            at(p.0, x) && at(p.1, y)
+        })
+    };
+    if points.len() == 4 && (0..4).any(|from| rectangle(from, 1) || rectangle(from, 3)) {
+        return None;
+    }
+    craft_wordmodel::wrap::WrapPolygon::new(outline.edited, points).map(std::sync::Arc::new)
 }
 
 impl Graphic {

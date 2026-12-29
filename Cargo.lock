@@ -3906,6 +3906,7 @@ dependencies = [
  "chrono",
  "craft-flow",
  "craft-html",
+ "craft-image-codecs",
  "craft-markdown",
  "craft-math",
  "craft-metafile",

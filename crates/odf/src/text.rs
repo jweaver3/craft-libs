@@ -50,6 +50,7 @@ mod geometry;
 mod import;
 mod kept;
 mod limits;
+mod natural_size;
 mod objects;
 mod package;
 mod parts;

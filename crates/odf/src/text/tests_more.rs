@@ -25,6 +25,7 @@ mod kept;
 mod lists;
 mod lossless;
 mod named_styles;
+mod natural_size;
 mod notes;
 mod numbering_fields;
 mod objects;
