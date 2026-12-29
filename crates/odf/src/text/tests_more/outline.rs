@@ -239,6 +239,55 @@ fn such_a_style_is_numbered_with_its_level() {
 }
 
 #[test]
+fn a_level_is_linked_to_the_style_the_file_gives_it() {
+    // Chapters in a style of their own and sections in Heading 1, as documents from OpenOffice's
+    // `Heading` style have them. A reader of the file saved for Word numbers the paragraphs of
+    // the one style a level names.
+    let styles = format!(
+        r#"{HEAD}<style:style style:name="Heading_20_1" style:display-name="Heading 1" style:family="paragraph" style:default-outline-level="2"/>{NUMBERED}"#
+    );
+    let chapter = r#"<text:h text:style-name="Head" text:outline-level="1">Chapter</text:h>"#;
+    let heading = |level: u8| format!(r#"<text:h text:style-name="Heading_20_1" text:outline-level="{level}">Heading</text:h>"#);
+    let linked = |body: &str| {
+        let d = in_custom_style(&styles, body);
+        let first = &d.body[0].as_para().unwrap().props;
+        let number = d.styles.resolve_para(first).numbering.unwrap();
+        (d.numbering.level(number.num, number.level).unwrap().style.clone(), first.style.clone())
+    };
+    let (link, style) = linked(&format!("{chapter}{}", heading(2)));
+    assert_eq!(link, style);
+    // Where Heading 1 is used at the level too, the level stays its own.
+    let (link, _) = linked(&format!("{chapter}{}", heading(1)));
+    assert_eq!(link.as_deref(), Some("Heading1"));
+    // Also when it is used only in a text box or a page header.
+    let styles = styles.replace(r#"level="2"/>"#, r#"level="1"/>"#);
+    let heading_1 = |body: &str, master: &str| {
+        let styles = format!(
+            r#"<office:document-styles {NS_T}><office:styles><style:style style:name="Standard" style:family="paragraph"/>{styles}</office:styles><office:automatic-styles><style:page-layout style:name="L"/></office:automatic-styles><office:master-styles><style:master-page style:name="Standard" style:page-layout-name="L">{master}</style:master-page></office:master-styles></office:document-styles>"#
+        );
+        let content =
+            format!(r#"<office:document-content {NS_T}><office:body><office:text>{body}</office:text></office:body></office:document-content>"#);
+        let d = import(&package(&content, Some(&styles))).unwrap();
+        let number = d.styles.resolve_para(&d.body[0].as_para().unwrap().props).numbering.unwrap();
+        d.numbering.level(number.num, number.level).unwrap().style.as_deref() == Some("Heading1")
+    };
+    let boxed = format!(
+        r#"{chapter}<text:p><draw:frame text:anchor-type="paragraph" svg:width="4cm" svg:height="2cm"><draw:text-box>{}</draw:text-box></draw:frame></text:p>"#,
+        heading(1)
+    );
+    assert!(!heading_1(chapter, ""));
+    assert!(heading_1(&boxed, ""));
+    assert!(heading_1(chapter, &format!("<style:header>{}</style:header>", heading(1))));
+    // And when it is used only through a style based on it.
+    let styles = format!(
+        r#"{HEAD}<style:style style:name="Heading_20_1" style:display-name="Heading 1" style:family="paragraph" style:default-outline-level="1"/><style:style style:name="Term" style:family="paragraph" style:parent-style-name="Heading_20_1"/>{NUMBERED}"#
+    );
+    let d = in_custom_style(&styles, &format!(r#"{chapter}<text:h text:style-name="Term" text:outline-level="1">Term</text:h>"#));
+    let number = d.styles.resolve_para(&d.body[1].as_para().unwrap().props).numbering.unwrap();
+    assert_eq!(d.numbering.level(number.num, number.level).unwrap().style.as_deref(), Some("Heading1"));
+}
+
+#[test]
 fn custom_styles_based_on_any_kinds_style_keep_their_name_when_edited() {
     // The kind's style took their place, without their own look.
     let styles = r##"<style:style style:name="Title" style:family="paragraph"/><style:style style:name="Quotations" style:family="paragraph"/><style:style style:name="Preformatted_20_Text" style:display-name="Preformatted Text" style:family="paragraph"/><style:style style:name="Heading_20_2" style:display-name="Heading 2" style:family="paragraph"/><style:style style:name="Banner" style:family="paragraph" style:parent-style-name="Title"><style:text-properties fo:color="#cc6600"/></style:style><style:style style:name="Aside" style:family="paragraph" style:parent-style-name="Quotations"/><style:style style:name="Listing" style:family="paragraph" style:parent-style-name="Preformatted_20_Text"/><style:style style:name="Plaque" style:family="paragraph" style:parent-style-name="Heading_20_2"/>"##;
