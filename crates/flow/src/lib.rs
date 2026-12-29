@@ -277,6 +277,46 @@ mod tests {
         out
     }
 
+    /// pandoc numbers a list item's further paragraph with a bullet that shows nothing. It came
+    /// out as an item with a visible bullet, and the item after it started again at 1.
+    #[test]
+    fn a_blank_bullet_after_an_item_is_a_further_paragraph_of_it() {
+        let mut doc = craft_wordmodel::Document::new();
+        let numbering = std::sync::Arc::make_mut(&mut doc.numbering);
+        let num = numbering.add_list(craft_wordmodel::ListKind::Numbered);
+        let blank = numbering.add_list(craft_wordmodel::ListKind::Bullet);
+        let abstract_id = numbering.num(blank).unwrap().abstract_id;
+        for level in numbering.abstracts.iter_mut().filter(|a| a.id == abstract_id).flat_map(|a| &mut a.levels) {
+            level.text = " ".into();
+        }
+        let item = move |p: &mut craft_wordmodel::ParaProps| p.numbering = Some(NumRef { num, level: 0 });
+        let more = move |p: &mut craft_wordmodel::ParaProps| p.numbering = Some(NumRef { num: blank, level: 0 });
+        doc.body = doc_of(&[("Alone", &more), ("One", &item), ("More", &more), ("Again", &more), ("Two", &item)]).body;
+        let got: Vec<(String, bool, Option<u8>)> = from_doc(&doc)
+            .blocks
+            .into_iter()
+            .filter_map(|b| if let FBlock::Para(p) = b { Some((p.text(), p.list.is_some(), p.item)) } else { None })
+            .collect();
+        // With no item before it, it stays the list paragraph it is.
+        let expected = [("Alone", true, None), ("One", true, None), ("More", false, Some(0)), ("Again", false, Some(0)), ("Two", true, None)];
+        assert_eq!(got, expected.map(|(text, list, item)| (text.to_string(), list, item)));
+
+        // Every piece of one with a page break in it stays in the item.
+        let paged = format!("More{}after", craft_wordmodel::para::PAGE_BREAK);
+        doc.body = doc_of(&[("One", &item), (&paged, &more), ("Two", &item)]).body;
+        let items: Vec<Option<u8>> = from_doc(&doc).blocks.iter().filter_map(|b| if let FBlock::Para(p) = b { Some(p.item) } else { None }).collect();
+        assert_eq!(items, [None, Some(0), Some(0), None]);
+
+        // An item, or a further paragraph of one, closes the deeper items before it.
+        let sub_item = move |p: &mut craft_wordmodel::ParaProps| p.numbering = Some(NumRef { num, level: 1 });
+        let sub_more = move |p: &mut craft_wordmodel::ParaProps| p.numbering = Some(NumRef { num: blank, level: 1 });
+        for between in [&item as &dyn Fn(&mut craft_wordmodel::ParaProps), &more] {
+            doc.body = doc_of(&[("One", &item), ("Sub", &sub_item), ("Next", between), ("Late", &sub_more)]).body;
+            let FBlock::Para(late) = from_doc(&doc).blocks.remove(3) else { panic!("a paragraph") };
+            assert_eq!((late.list.is_some(), late.item), (true, None));
+        }
+    }
+
     #[test]
     fn character_indents_set_the_list_continuation_baseline() {
         let mut doc = craft_wordmodel::Document::new();
