@@ -21,15 +21,19 @@ pub(in crate::text) fn box_look_attrs(look: &model::BoxLook, defs: &mut crate::t
         pt(b)
     ));
     a.push_str(&fill_attrs(look.fill.as_ref(), true, defs, prefix));
-    // Which way its text runs (§20.404; upward is LibreOffice's own `bt-lr`; stacked letters
-    // have no ODF form).
-    a.push_str(match look.vert {
+    a.push_str(writing_mode(look.vert));
+    a
+}
+
+/// Which way the text of a box or shape runs (§20.404; upward is LibreOffice's own `bt-lr`; stacked
+/// letters have no ODF form).
+fn writing_mode(vert: craft_wordmodel::props::TextVert) -> &'static str {
+    match vert {
         craft_wordmodel::props::TextVert::Vert => " style:writing-mode=\"tb-rl\"",
         craft_wordmodel::props::TextVert::Vert270 => " loext:writing-mode=\"bt-lr\"",
         craft_wordmodel::props::TextVert::VertLeftToRight => " style:writing-mode=\"tb-lr\"",
         _ => "",
-    });
-    a
+    }
 }
 
 /// The graphic properties of fill `fill` (§20.118 `draw:fill`, §20.119 `draw:fill-color`,
@@ -188,6 +192,7 @@ pub(in crate::text) fn shape_look_attrs(look: &model::BoxLook, defs: &mut crate:
             pt(b)
         ));
     }
+    a.push_str(writing_mode(look.vert));
     a
 }
 
@@ -220,7 +225,11 @@ impl Writer {
         blocks: &[FBlock],
         out: &mut String,
     ) {
-        if kind == craft_wordmodel::para::ShapeKind::TextBox {
+        // (LibreOffice leaves a table out of a group's frame, not out of its shapes. One of linked
+        // boxes stays a frame all the same: only those link, §19.112 `draw:chain-next-name`.)
+        let linked = look.chain.as_deref().is_some_and(|c| c.next.is_some() || self.linked_boxes.contains(&c.name));
+        let framed = linked || !(matches!(place, Place::Member(..)) && holds_table(blocks));
+        if kind == craft_wordmodel::para::ShapeKind::TextBox && framed {
             self.text_box(size, place, look, blocks, out);
         } else {
             self.shape(kind, size, place, (look, path), blocks, out);
@@ -456,8 +465,14 @@ impl Writer {
         let float = place.float();
         let (anchor, props, xy) = placement(place, size.0, size.1);
         let look_attrs = shape_look_attrs(look, &mut self.draw_defs, self.prefix);
-        let style = self.graphic_style(format!("{props}{look_attrs}"));
-        let body = self.story(blocks);
+        // LibreOffice shows a table only in a custom shape whose style is based on a frame's, by
+        // its own names.
+        let tabled = !kind.is_open() && holds_table(blocks);
+        let style = self.graphic_style(format!("{}{props}{look_attrs}", if tabled { super::FRAME_PARENT } else { "" }));
+        let mut body = self.story(blocks);
+        if tabled {
+            body = shape_tables(&body);
+        }
         self.boxes += 1;
         // A custom shape's geometry as read: written back whole, LibreOffice's own shape.
         let kept = look.geometry.as_deref().filter(|_| {
@@ -465,6 +480,9 @@ impl Writer {
         });
         let (element, geometry) = match crate::text::shapes::element_of(kind) {
             _ if kept.is_some() => ("draw:custom-shape", None),
+            ("draw:ellipse", _) if tabled => ("draw:custom-shape", Some("ellipse")),
+            ("draw:path", _) if tabled && path.is_some() => ("draw:custom-shape", Some("non-primitive")),
+            ("draw:rect" | "draw:path", _) if tabled => ("draw:custom-shape", Some("rectangle")),
             // A freeform without paths has nothing to draw but its frame.
             ("draw:path", _) if path.is_none() => ("draw:rect", None),
             // Paths filled and unfilled: a custom shape, whose path says which is which
@@ -612,6 +630,17 @@ impl Writer {
         };
         format!("{}fr{}", self.prefix, k + 1)
     }
+}
+
+/// Whether the text `blocks` of a shape has a table in it.
+fn holds_table(blocks: &[FBlock]) -> bool {
+    blocks.iter().any(|b| matches!(b, FBlock::Table(_)))
+}
+
+/// The text `body` of a shape, its tables in LibreOffice's namespace: ODF has none in a drawn
+/// shape (§10.3.2 `draw:custom-shape` holds paragraphs and lists).
+fn shape_tables(body: &str) -> String {
+    body.replace("<table:", "<loext:").replace("</table:", "</loext:")
 }
 
 /// The name a watermark shape carries (Word's and LibreOffice's: how readers know it).

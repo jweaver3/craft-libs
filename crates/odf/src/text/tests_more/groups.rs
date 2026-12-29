@@ -92,6 +92,80 @@ fn groups_round_trip() {
     assert_eq!(groups(&import(&bytes).unwrap()), groups(&d));
 }
 
+/// A table in the text of a shape, its elements in namespace `ns`.
+fn table_in(ns: &str) -> String {
+    format!(
+        r#"<{ns}:table table:name="T"><{ns}:table-column table:number-columns-repeated="2"/><{ns}:table-row><{ns}:table-cell><text:p>Item</text:p></{ns}:table-cell><{ns}:table-cell><text:p>Price</text:p></{ns}:table-cell></{ns}:table-row><{ns}:table-row><{ns}:table-cell table:number-columns-spanned="2"><text:p>Sum</text:p></{ns}:table-cell><{ns}:covered-table-cell/></{ns}:table-row></{ns}:table><text:p>Below</text:p>"#
+    )
+}
+
+/// A document of one paragraph with `drawing` in it.
+fn with_drawing(drawing: &str) -> Document {
+    let content = format!(
+        r#"<office:document-content {NS_T} {NS_D} xmlns:loext="urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0"><office:body><office:text><text:p>Bill{drawing}</text:p></office:text></office:body></office:document-content>"#
+    );
+    import(&package(&content, None)).unwrap()
+}
+
+/// Whether a story of `d` holds [`table_in`]'s table and the paragraph after it.
+fn has_the_table(d: &Document) -> bool {
+    let text = |c: &craft_wordmodel::Cell| c.blocks.iter().filter_map(|b| b.as_para()).map(|p| p.text.clone()).collect::<String>();
+    d.parts.values().any(|p| {
+        let below = p.blocks.iter().filter_map(|b| b.as_para()).any(|p| p.text == "Below");
+        let rows = |t: &craft_wordmodel::Table| t.rows.iter().map(|r| r.cells.iter().map(text).collect()).collect::<Vec<Vec<String>>>();
+        below && p.blocks.iter().filter_map(|b| b.as_table()).any(|t| rows(t) == [vec!["Item", "Price"], vec!["Sum"]])
+    })
+}
+
+#[test]
+fn a_table_in_a_shapes_text_is_kept() {
+    // LibreOffice writes a table in a shape, alone or in a group, in its own namespace.
+    let anchor = r#"text:anchor-type="paragraph""#;
+    let at = r#"svg:width="3in" svg:height="1in" svg:x="1in" svg:y="1in""#;
+    let shape = |attrs: &str| {
+        format!(r#"<draw:custom-shape {attrs} {at}>{}<draw:enhanced-geometry draw:type="ellipse"/></draw:custom-shape>"#, table_in("loext"))
+    };
+    let boxed = format!(r#"<draw:frame {at}><draw:text-box>{}</draw:text-box></draw:frame>"#, table_in("table"));
+    for drawing in [shape(anchor), format!("<draw:g {anchor}>{}</draw:g>", shape("")), format!("<draw:g {anchor}>{boxed}</draw:g>")] {
+        let d = with_drawing(&drawing);
+        assert!(has_the_table(&d), "{drawing}");
+        // Written so too: ODF has no table in a shape, and LibreOffice drops one in a group's box.
+        let saved = crate::text::tests::export_model(&d).unwrap();
+        let c = content_of(&saved);
+        assert!(c.contains("<loext:table ") && !c.contains("<table:"), "{c}");
+        assert!(has_the_table(&import(&saved).unwrap()), "{c}");
+    }
+}
+
+#[test]
+fn a_groups_box_with_a_table_keeps_its_direction_and_its_links() {
+    use craft_wordmodel::props::TextVert;
+    let at = r#"svg:width="1in" svg:height="1in""#;
+    let framed = |name: &str, next: &str, text: &str| {
+        format!(r#"<draw:frame draw:name="{name}" {at}><draw:text-box{next}>{text}</draw:text-box></draw:frame>"#)
+    };
+    let group = |members: String| with_drawing(&format!(r#"<draw:g text:anchor-type="paragraph">{members}</draw:g>"#));
+    let resaved = |d: &Document| import(&crate::text::tests::export_model(d).unwrap()).unwrap();
+
+    let mut d = group(framed("A", "", &table_in("table")));
+    for vert in [TextVert::Vert, TextVert::Vert270, TextVert::VertLeftToRight] {
+        d.parts.values_mut().for_each(|p| p.body.vert = vert);
+        let back = resaved(&d);
+        assert!(has_the_table(&back) && back.parts.values().all(|p| p.body.vert == vert), "{vert:?}");
+    }
+
+    // The table in the box that goes on in the other, then in the other.
+    let next = r#" draw:chain-next-name="B""#;
+    let table = table_in("table");
+    for (first, second) in [(table.as_str(), ""), ("", table.as_str())] {
+        let d = group(framed("A", next, first) + &framed("B", "", second));
+        for d in [&d, &resaved(&d)] {
+            let links: Vec<_> = d.parts.values().filter_map(|p| p.body.next).collect();
+            assert!(links.len() == 1 && d.parts.contains_key(&links[0]) && has_the_table(d), "{links:?}");
+        }
+    }
+}
+
 #[test]
 fn hostile_groups_do_not_panic() {
     let deep = "<draw:g>".repeat(200);

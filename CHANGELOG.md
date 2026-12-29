@@ -4,6 +4,15 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-odf: tables in shapes are kept, from and to LibreOffice
+
+- A table in the text of a drawn shape, alone or in a group, opens with the shape. The table and
+  all its text were left out, because LibreOffice writes such a table with element names of its own.
+- Saving one uses those names too, also for a text box in a group, so LibreOffice shows the table.
+  A text box linked to another stays a text box, since only those can be linked: LibreOffice leaves
+  out a table in one in a group.
+- The text of a shape keeps its direction, as that of a text box does.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
