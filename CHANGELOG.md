@@ -4,6 +4,9 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-odf, craft-flow: ODT headings are numbered as in LibreOffice
+- A heading in a style that isn't a heading style (Text body, for example) keeps its level and its number. A heading whose style names a list of its own, or none, no longer gets a chapter number, so the headings after it count right.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
