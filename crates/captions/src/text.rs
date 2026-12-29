@@ -85,6 +85,56 @@ pub fn plain_text(s: &str) -> String {
     out
 }
 
+/// The WebVTT tag at the start of `s`, which a WebVTT import keeps in the cue text: its length in
+/// bytes, whether it closes, and its name (empty for a time stamp such as `<00:00:01.500>`). A tag
+/// may carry classes (`<c.red>`, `<b.loud>`), and `<v>` and `<lang>` an annotation (`<v Bob>`).
+/// Text such as `a<b and c>d` is not one.
+pub(crate) fn webvtt_tag(s: &str) -> Option<(usize, bool, &str)> {
+    let rest = s.strip_prefix('<')?;
+    let end = rest.find(['<', '>', '\n'])?;
+    let (tag, after) = rest.split_at(end);
+    if !after.starts_with('>') {
+        return None;
+    }
+    let len = end + 2;
+    if is_time_stamp(tag) {
+        return Some((len, false, ""));
+    }
+    let (closing, tag) = tag.strip_prefix('/').map_or((false, tag), |t| (true, t));
+    let (head, annotation) = tag.split_once([' ', '\t']).unwrap_or((tag, ""));
+    let name = head.split('.').next().unwrap_or_default();
+    let known = match name {
+        "v" | "lang" => true,
+        "c" | "b" | "i" | "u" | "ruby" | "rt" => annotation.trim().is_empty(),
+        _ => false,
+    };
+    known.then_some((len, closing, name))
+}
+
+/// Whether `tag` is a WebVTT time stamp, `[hh:]mm:ss.ttt`: "<1:2>" is text.
+fn is_time_stamp(tag: &str) -> bool {
+    let Some((clock, ms)) = tag.split_once('.') else { return false };
+    let mut parts = clock.rsplit(':');
+    ms.len() == 3
+        && parts.next().is_some_and(|s| s.len() == 2)
+        && parts.next().is_some_and(|m| m.len() == 2)
+        && parts.next().is_none_or(|h| h.len() >= 2)
+        && crate::parse_clock(tag).is_some()
+}
+
+/// The length of the SSA override block at the start of `s` (`{\an8}`), which some SubRip files
+/// carry and an import keeps. One of its codes has a value; `{\alpha}` is text.
+pub(crate) fn override_block(s: &str) -> Option<usize> {
+    let rest = s.strip_prefix("{\\")?;
+    let end = rest.find(['{', '}', '\n', '\r'])?;
+    let (block, after) = rest.split_at(end);
+    let has_value = |code: &str| {
+        let value = code.trim_start_matches(|c: char| c.is_ascii_digit()).trim_start_matches(|c: char| c.is_ascii_alphabetic());
+        value.starts_with(|c: char| c.is_ascii_digit() || matches!(c, '&' | '(' | '-'))
+    };
+    (after.starts_with('}') && block.split('\\').any(has_value)).then_some(end + 3)
+}
+
 use crate::time::{TICKS_PER_SECOND, Tick};
 use crate::{Cue, Document, TICKS_PER_MS};
 

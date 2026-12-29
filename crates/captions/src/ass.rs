@@ -10,10 +10,12 @@
 //!
 //! Writing gives a minimal ASS v4+ file: one `Default` style, one `Dialogue:` line per cue with
 //! times to the centisecond. Braces in the text, which ASS reads as override blocks, are written
-//! as the full-width `｛` and `｝`.
+//! as the full-width `｛` and `｝`; an override block some SubRip files carry (`{\an8}`)
+//! keeps its position and style codes.
+//! Tags ASS has no form for, such as WebVTT's classes and voices, are left out.
 
 use crate::time::{TICKS_PER_SECOND, Tick};
-use crate::{Cue, Document, Error, Result};
+use crate::{Cue, Document, Error, Result, entity_at};
 
 const TICKS_PER_CS: i64 = TICKS_PER_SECOND / 100;
 
@@ -48,6 +50,24 @@ fn format_time(t: Tick) -> String {
     format!("{h}:{m:02}:{s:02}.{c:02}")
 }
 
+/// Adds `c` as cue text. A `<` becomes an entity so that it is not read as a tag, and so does the `&` of what would
+/// read as an entity, which is known at its `;` because a dropped override can stand inside it.
+fn push_char(out: &mut String, c: char) {
+    /// The longest entity, `&nbsp;`.
+    const ENTITY: usize = 6;
+    if c == '<' {
+        out.push_str("&lt;");
+        return;
+    }
+    out.push(c);
+    if c == ';'
+        && let Some((at, _)) = out.char_indices().rev().take(ENTITY).find(|(_, c)| *c == '&')
+        && entity_at(out.get(at..).unwrap_or("")).is_some_and(|(_, len)| at + len == out.len())
+    {
+        out.insert_str(at + 1, "amp;");
+    }
+}
+
 /// The Text field of a Dialogue line as cue text; `None` when the line draws shapes.
 fn convert_text(raw: &str) -> Option<String> {
     let mut out = String::new();
@@ -71,7 +91,9 @@ fn convert_text(raw: &str) -> Option<String> {
                 if !closed {
                     // An unterminated block is literal text.
                     out.push('{');
-                    out.push_str(&block);
+                    for b in block.chars() {
+                        push_char(&mut out, b);
+                    }
                     continue;
                 }
                 for tag in block.split('\\').skip(1) {
@@ -123,7 +145,7 @@ fn convert_text(raw: &str) -> Option<String> {
                 if drawing {
                     dropped_drawing = true;
                 } else {
-                    out.push(c);
+                    push_char(&mut out, c);
                 }
             }
         }
@@ -187,43 +209,51 @@ pub fn parse(text: &str) -> Result<Document> {
     Ok(doc)
 }
 
+/// Whether `code` (`an8`) sets the position or the italic, bold or underline style.
+fn is_subrip_code(code: &str) -> bool {
+    let name = code.split(|c: char| !c.is_ascii_alphabetic()).next().unwrap_or("");
+    matches!(name, "an" | "a" | "pos" | "i" | "b" | "u")
+}
+
 fn escape(text: &str) -> String {
     let mut out = String::with_capacity(text.len() + 8);
+    let mut tags = crate::ttml::Tags::new(text);
     let mut rest = text;
-    while !rest.is_empty() {
-        if let Some(r) = rest.strip_prefix("\r\n") {
-            out.push_str("\\N");
-            rest = r;
-        } else if let Some(r) = rest.strip_prefix("<i>") {
-            out.push_str("{\\i1}");
-            rest = r;
-        } else if let Some(r) = rest.strip_prefix("</i>") {
-            out.push_str("{\\i0}");
-            rest = r;
-        } else if let Some(r) = rest.strip_prefix("<b>") {
-            out.push_str("{\\b1}");
-            rest = r;
-        } else if let Some(r) = rest.strip_prefix("</b>") {
-            out.push_str("{\\b0}");
-            rest = r;
-        } else if let Some(r) = rest.strip_prefix("<u>") {
-            out.push_str("{\\u1}");
-            rest = r;
-        } else if let Some(r) = rest.strip_prefix("</u>") {
-            out.push_str("{\\u0}");
-            rest = r;
-        } else if let Some(c) = rest.chars().next() {
-            match c {
-                '\n' | '\r' => out.push_str("\\N"),
-                // A no-op override separates a literal slash from N/n/h.
-                '\\' => out.push_str("\\{\\}"),
-                '{' => out.push('\u{ff5b}'),
-                '}' => out.push('\u{ff5d}'),
-                '\u{a0}' => out.push_str("\\h"),
-                c => out.push(c),
+    while let Some(c) = rest.chars().next() {
+        let at = text.len() - rest.len();
+        if let Some((end, closing, name)) = tags.at(at) {
+            // ASS has no form for another tag, such as WebVTT's classes.
+            if matches!(name.as_str(), "i" | "b" | "u") {
+                out.push_str(&format!("{{\\{name}{}}}", u8::from(!closing)));
             }
-            rest = &rest[c.len_utf8()..];
+            rest = text.get(end..).unwrap_or("");
+            continue;
         }
+        if let Some(len) = crate::text::override_block(rest) {
+            // Only the codes players read in SubRip files; another one, such as `\p1`, could turn text into a drawing.
+            let codes: String =
+                rest.get(1..len - 1).unwrap_or("").split('\\').filter(|code| is_subrip_code(code)).map(|code| format!("\\{code}")).collect();
+            if !codes.is_empty() {
+                out.push_str(&format!("{{{codes}}}"));
+            }
+            rest = rest.get(len..).unwrap_or("");
+            continue;
+        }
+        let (c, len) = match entity_at(rest) {
+            Some(named) => named,
+            None if rest.starts_with("\r\n") => ('\n', 2),
+            None => (c, c.len_utf8()),
+        };
+        match c {
+            '\n' | '\r' => out.push_str("\\N"),
+            // A no-op override separates a literal slash from N/n/h.
+            '\\' => out.push_str("\\{\\}"),
+            '{' => out.push('\u{ff5b}'),
+            '}' => out.push('\u{ff5d}'),
+            '\u{a0}' => out.push_str("\\h"),
+            c => out.push(c),
+        }
+        rest = rest.get(len..).unwrap_or("");
     }
     out
 }
