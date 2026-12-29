@@ -909,7 +909,11 @@ fn walk<'a>(ctx: &WalkCtx<'a>, cp_start: u32, cp_end: u32, pics: &mut media::Pic
                     Some(f) => {
                         f.depth = f.depth.saturating_add(1);
                     }
-                    None => field = Some(FieldBuild { depth: 1, instr: String::new(), sep: None, anchor: anchor_props(ctx, cp) }),
+                    None => {
+                        let chpx = ctx.chpx_bins.chpx(ctx.word, ctx.pieces.fc_of_cp(cp).unwrap_or(0));
+                        let anchor = char_props_with_revs(chpx, ctx.pieces.piece_prm(cp), ctx.fonts, &CharProps::default(), ctx.work, ctx.revs);
+                        field = Some(FieldBuild { depth: 1, instr: String::new(), sep: None, anchor });
+                    }
                 }
                 cp = cp.saturating_add(1);
                 continue;
@@ -1014,7 +1018,7 @@ struct FieldBuild {
     depth: u32,
     instr: String,
     sep: Option<FieldResult>,
-    /// The begin character's revision marks, for the field object's anchor.
+    /// The begin character's formatting and revision marks, for the field object's anchor.
     anchor: CharProps,
 }
 
@@ -1051,7 +1055,7 @@ fn object_cost(obj: &InlineObject) -> u64 {
 }
 
 /// The properties of an object anchor at `cp`: only its revision marks, so a tracked
-/// insertion or deletion of a picture, note reference or field survives.
+/// insertion or deletion of a picture or note reference survives.
 fn anchor_props(ctx: &WalkCtx<'_>, cp: u32) -> CharProps {
     let fc = ctx.pieces.fc_of_cp(cp).unwrap_or(0);
     let mut props = CharProps::default();
@@ -1060,7 +1064,8 @@ fn anchor_props(ctx: &WalkCtx<'_>, cp: u32) -> CharProps {
 }
 
 /// Emit a finished field: HYPERLINK keeps its result text as a linked run; every other
-/// field becomes one inline object with its cached result.
+/// field becomes one inline object with its cached result, formatted as the result begins (as
+/// the .docx reader has it), or as the field itself when it shows nothing.
 ///
 /// The target is copied once per run of equally formatted result text, not per character,
 /// and each copy is charged to `work` ([`MAX_WORK`]); once that is spent the rest of the
@@ -1088,7 +1093,13 @@ fn finish_field(pb: &mut ParaBuild, f: FieldBuild, work: &Work) {
         }
         return;
     }
-    pb.push('\u{FFFC}', f.anchor);
+    let FieldBuild { anchor, .. } = f;
+    let look = match result.runs.into_iter().next() {
+        // The tracked changes are the field's own.
+        Some((_, shown)) => CharProps { ins: anchor.ins, del: anchor.del, fmt_change: anchor.fmt_change, ..shown },
+        None => anchor,
+    };
+    pb.push('\u{FFFC}', look);
     pb.objects.push(InlineObject::Field { instr, result: result.text, locked: false, dirty: false, code: false, form: String::new() });
 }
 

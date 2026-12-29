@@ -3579,9 +3579,26 @@ fn formatting_runs_break_where_the_chpx_changes() {
     let doc = read(&rich_doc(&spec)).expect("opens");
     let p = para0(&doc);
     let shape: Vec<(usize, Option<bool>, Option<bool>)> = p.runs.iter().map(|r| (r.len, r.props.bold, r.props.italic)).collect();
-    // "aaaa" bold, "bbbb" plain plus the field's anchor (3 bytes, default formatting), "ccd" bold
-    // (the run from the field to CP 20), "d(ee" italic.
-    assert_eq!(shape, [(4, Some(true), None), (7, None, None), (3, Some(true), None), (4, None, Some(true))], "{shape:?}");
+    // "aaaa" bold, "bbbb" plain, the field's anchor (3 bytes) and "ccd" bold (the run from the
+    // field to CP 20), "d(ee" italic.
+    assert_eq!(shape, [(4, Some(true), None), (4, None, None), (6, Some(true), None), (4, None, Some(true))], "{shape:?}");
+}
+
+/// A field whose code is formatted unlike its result looks as the result does.
+#[test]
+fn a_field_takes_its_results_formatting_not_its_codes() {
+    let spec = RichSpec {
+        text: "a\u{13}PAGE\u{14}12\u{15}\r",
+        styles: vec![(1, 0x0FFF, "Normal", Vec::new(), Vec::new())],
+        fonts: vec!["Times New Roman"],
+        chpx_runs: vec![(0, Vec::new()), (1, grpprl(&[(0x0835, &[1])])), (7, grpprl(&[(0x0836, &[1])])), (9, Vec::new())],
+        papx_entries: vec![(10, 0, Vec::new())],
+    };
+    let doc = read(&rich_doc(&spec)).expect("opens");
+    let p = para0(&doc);
+    assert_eq!(p.text, "a\u{FFFC}");
+    let field = p.props_of_char(1);
+    assert_eq!((field.bold, field.italic), (None, Some(true)));
 }
 
 #[test]
