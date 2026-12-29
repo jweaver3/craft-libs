@@ -24,6 +24,14 @@ impl Writer<'_> {
             self.rev_close(w, props);
             return;
         }
+        if craft_wordmodel::fields::button_text(instr).is_some_and(|t| t == result || result.is_empty()) {
+            // Its text is in its code: Word writes no result for it.
+            self.rev_open(w, props);
+            self.field_code(w, FieldData { result: "", ..field }, props);
+            field_run(w, props, &|w| w.empty("w:fldChar", &[("w:fldCharType", "end")]));
+            self.rev_close(w, props);
+            return;
+        }
         let del = self.is_del(props);
         self.rev_open(w, props);
         self.field_start(w, field, props);
@@ -107,6 +115,12 @@ impl Writer<'_> {
 
     /// A field's begin, code and separator. Its legacy form data belongs inside the begin.
     pub(super) fn field_start(&mut self, w: &mut W, field: FieldData<'_>, props: &CharProps) {
+        self.field_code(w, field, props);
+        field_run(w, props, &|w| w.empty("w:fldChar", &[("w:fldCharType", "separate")]));
+    }
+
+    /// A field's begin character and its code.
+    fn field_code(&mut self, w: &mut W, field: FieldData<'_>, props: &CharProps) {
         let FieldData { instr, result, locked, dirty, form } = field;
         let del = self.is_del(props);
         w.open("w:r", &[]);
@@ -134,7 +148,6 @@ impl Writer<'_> {
         w.close("w:r");
         let instr_text = format!(" {} ", instr.trim());
         field_run(w, props, &|w| w.leaf(if del { "w:delInstrText" } else { "w:instrText" }, &[("xml:space", "preserve")], &instr_text));
-        field_run(w, props, &|w| w.empty("w:fldChar", &[("w:fldCharType", "separate")]));
     }
 }
 

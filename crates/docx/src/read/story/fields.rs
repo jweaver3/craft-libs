@@ -166,7 +166,12 @@ impl Reader<'_> {
         let (instr, result) = match enclosure(&f) {
             // Word writes no result for enclosed characters: the text is their plain text.
             Some(e) => (e.instr(), if result.is_empty() { e.text } else { result }),
-            None => (f.instr.trim().to_string(), result),
+            None => {
+                let instr = f.instr.trim().to_string();
+                // Word shows a button field by the text in its code.
+                let shown = craft_wordmodel::fields::button_text(&instr).filter(|_| result.is_empty()).map(str::to_string);
+                (instr, shown.unwrap_or(result))
+            }
         };
         // The visible result owns the field's formatting; empty results keep the begin's.
         let props = f

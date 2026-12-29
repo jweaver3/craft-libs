@@ -13,6 +13,23 @@ use crate::{Block, Blocks, Document, InlineObject, Path, Pos, StoryRef};
 /// Deepest table nesting scanned (matches `walk` in the crate root).
 const MAX_DEPTH: usize = 16;
 
+/// The text a `MACROBUTTON` or `GOTOBUTTON` field shows: such a field has no result, and shows
+/// the rest of its code after the macro's or the place's name ("[Click here and type your name]"
+/// in Word's letter and fax templates). `None` for other fields, and without a text.
+pub fn button_text(instr: &str) -> Option<&str> {
+    let (kind, rest) = instr.trim().split_once(char::is_whitespace)?;
+    if !["MACROBUTTON", "GOTOBUTTON"].iter().any(|k| kind.eq_ignore_ascii_case(k)) {
+        return None;
+    }
+    let rest = rest.trim_start();
+    let text = match rest.strip_prefix('"') {
+        // A quoted name; the text can follow the closing quote at once.
+        Some(name) => name.split_once('"')?.1,
+        None => rest.split_once(char::is_whitespace)?.1,
+    };
+    Some(text.trim_start()).filter(|t| !t.is_empty())
+}
+
 /// A whole range field.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FieldRange {
@@ -130,5 +147,20 @@ impl Document {
             }
         }
         removed
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::button_text;
+
+    #[test]
+    fn a_button_field_shows_the_rest_of_its_code() {
+        assert_eq!(button_text(" MACROBUTTON  NoMacro [Click here and type] "), Some("[Click here and type]"));
+        assert_eq!(button_text(r#"macrobutton ""[Item]"#), Some("[Item]"));
+        assert_eq!(button_text("GOTOBUTTON Annex see the annex"), Some("see the annex"));
+        for none in ["MACROBUTTON", "MACROBUTTON NoMacro", r#"MACROBUTTON "NoMacro"#, "PAGE", "REF x y"] {
+            assert_eq!(button_text(none), None, "{none}");
+        }
     }
 }

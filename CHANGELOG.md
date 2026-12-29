@@ -4,6 +4,14 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-docx, craft-doc-binary, craft-wordmodel: Word's click-to-fill prompts show their text
+
+- A `MACROBUTTON` or `GOTOBUTTON` field ("[Click here and type your name]" in Word's letter, fax
+  and menu templates) has no result, and Word shows the text in its code. It opened as nothing;
+  now it shows that text, in ODT, RTF and other exports too.
+- Such a field is saved without a result, as Word does, instead of with an empty one.
+- `craft_wordmodel::fields::button_text` gives the text.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

@@ -1067,7 +1067,13 @@ fn anchor_props(ctx: &WalkCtx<'_>, cp: u32) -> CharProps {
 /// result is kept as plain text (#3708).
 fn finish_field(pb: &mut ParaBuild, f: FieldBuild, work: &Work) {
     let instr = f.instr.trim().to_string();
-    let result = f.sep.unwrap_or_default();
+    let mut result = f.sep.unwrap_or_default();
+    // Word shows a button field by the text in its code.
+    if result.text.is_empty()
+        && let Some(shown) = craft_wordmodel::fields::button_text(&instr)
+    {
+        result.text.push_str(shown);
+    }
     if let Some(target) = hyperlink_target(&instr) {
         let cost = target.len() as u64;
         let mut chars = result.text.chars();
