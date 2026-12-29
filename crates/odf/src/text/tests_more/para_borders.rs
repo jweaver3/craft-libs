@@ -136,3 +136,22 @@ fn borders_and_background_round_trip() {
         assert_eq!((a.style, a.width, a.color, a.space), (b.style, b.width, b.color, b.space));
     }
 }
+
+/// ODF gives the width of a whole double border, the document that of each of its lines: opened,
+/// `1.5pt double` has lines of half a point, and saved it is 1.5pt again.
+#[test]
+fn a_double_borders_width_is_that_of_its_two_lines_and_the_gap() {
+    let d = open(r##"fo:border-top="1.5pt double #ff0000" fo:border-bottom="1.5pt solid #ff0000""##, "Framed");
+    let of = |d: &Document| {
+        let b = props(d).borders.expect("borders");
+        [b.top, b.bottom].map(|side| side.map(|l| (l.style, l.width)))
+    };
+    assert_eq!(of(&d), [Some((BorderStyle::Double, 0.5)), Some((BorderStyle::Single, 1.5))]);
+    let odt = crate::text::tests::export_model(&d).unwrap();
+    assert!(crate::text::tests::content_of(&odt).contains(r##"fo:border-top="1.5pt double #ff0000""##));
+    assert_eq!(of(&import(&odt).unwrap()), of(&d));
+    // A thin one isn't made thicker: the thinnest width written is that of the whole border.
+    let thin = open(r##"fo:border-top="0.12pt double #ff0000""##, "Framed");
+    let odt = crate::text::tests::export_model(&thin).unwrap();
+    assert!(crate::text::tests::content_of(&odt).contains(r##"fo:border-top="0.12pt double #ff0000""##));
+}
