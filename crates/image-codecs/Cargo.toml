@@ -66,6 +66,8 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 png = "0.18"
 tiff = { version = "0.11", default-features = false, features = ["deflate", "fax", "jpeg", "lzw"] }
 exr = { version = "1.73", default-features = false, optional = true }
+# Zstandard strips and tiles in TIFF files.
+ruzstd = { version = "0.9.1", default-features = false, features = ["std"] }
 half = "2"
 serde_json = { workspace = true }
 flate2 = { version = "1.1.10", default-features = false, features = ["zlib-rs", "runtime_detection"] }

@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-image-codecs: TIFF files compressed with Zstandard open
+
+- TIFF files with Zstandard strips or tiles (Compression 50000, a choice in GDAL, libtiff and other tools) are read. They were refused.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
