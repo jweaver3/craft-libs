@@ -144,31 +144,47 @@ pub(crate) struct LineStyle {
     pub underline: bool,
 }
 
-/// The style that wraps the whole of `line`, and the line without it. `<i>a</i> b <i>c</i>` is not
-/// italic as a whole.
-pub(crate) fn whole_line_style(line: &str) -> (LineStyle, &str) {
-    let mut style = LineStyle::default();
-    let mut rest = line.trim();
-    loop {
-        let mut changed = false;
-        for (open, close, flag) in [("<i>", "</i>", 0), ("<b>", "</b>", 1), ("<u>", "</u>", 2)] {
-            if let Some(inner) = rest.strip_prefix(open).and_then(|r| r.strip_suffix(close))
-                && !inner.contains(open)
-                && !inner.contains(close)
-            {
-                match flag {
-                    0 => style.italic = true,
-                    1 => style.bold = true,
-                    _ => style.underline = true,
+/// The lines of cue text as plain text, each with the style that all its text has. A style may be opened on an earlier
+/// line; `<i>a</i> b <i>c</i>` is not italic as a whole.
+pub(crate) fn styled_lines(text: &str) -> Vec<(LineStyle, String)> {
+    const TAGS: [(&str, &str); 3] = [("<i>", "</i>"), ("<b>", "</b>"), ("<u>", "</u>")];
+    // How many of each tag are open.
+    let mut depth = [0usize; 3];
+    let mut lines = Vec::new();
+    for line in text.lines() {
+        let mut plain = String::new();
+        let mut whole = [true; 3];
+        // The text between two style tags, which all has the same style. A `<` in it can't pair with a style tag's `>`.
+        let mut add = |part: &str, depth: &[usize; 3]| {
+            let part = plain_text(part);
+            if !part.trim().is_empty() {
+                for (whole, depth) in whole.iter_mut().zip(depth) {
+                    *whole &= *depth > 0;
                 }
-                rest = inner.trim();
-                changed = true;
+            }
+            plain.push_str(&part);
+        };
+        let mut start = 0;
+        for (i, _) in line.match_indices('<') {
+            let rest = line.get(i..).unwrap_or("");
+            for (k, (open, close)) in TAGS.iter().enumerate() {
+                let (tag, now) = if rest.starts_with(open) {
+                    (open, depth[k] + 1)
+                } else if rest.starts_with(close) {
+                    (close, depth[k].saturating_sub(1))
+                } else {
+                    continue;
+                };
+                add(line.get(start..i).unwrap_or(""), &depth);
+                depth[k] = now;
+                start = i + tag.len();
             }
         }
-        if !changed {
-            return (style, rest);
-        }
+        add(line.get(start..).unwrap_or(""), &depth);
+        let [italic, bold, underline] = whole;
+        lines.push((LineStyle { italic, bold, underline }, plain.trim().to_string()));
     }
+    lines
 }
 
 /// Cue text from a line's style and its (already escaped) text.
