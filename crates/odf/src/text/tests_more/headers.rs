@@ -90,6 +90,55 @@ fn each_section_keeps_its_own_header() {
     assert_eq!(part_text(&back, back.last_section.headers.default), "H2");
 }
 
+/// A section that leaves out a header or footer goes on with the one before it, also when the one
+/// before it is a continuous section, which has no master page of its own.
+#[test]
+fn a_section_linked_to_the_one_before_it_shows_its_headers_and_footers() {
+    let mut d = Document::new();
+    let ends_section = |text: &str, sec: craft_wordmodel::SectionProps| {
+        let mut p = Paragraph::new();
+        p.text = text.into();
+        p.runs = vec![craft_wordmodel::para::Run { len: text.len(), props: Default::default() }];
+        p.section = Some(Box::new(sec));
+        para_block(p)
+    };
+    let mut one = d.last_section.clone();
+    one.headers.default = Some(1);
+    one.footers.default = Some(2);
+    let two = d.last_section.clone();
+    let mut three = d.last_section.clone();
+    three.start = craft_wordmodel::section::SectionStart::Continuous;
+    three.headers.default = Some(3);
+    d.body = vec![ends_section("One", one), ends_section("Two", two), ends_section("Three", three), text_para("Four", Default::default())];
+    for (id, kind, text) in [(1, PartKind::Header, "H1"), (2, PartKind::Footer, "F1"), (3, PartKind::Header, "H3")] {
+        d.parts.insert(id, part(kind, vec![text_para(text, Default::default())]));
+    }
+    let back = import(&export(&d).unwrap()).unwrap();
+    let shown: Vec<_> =
+        back.sections().into_iter().map(|(_, s)| (part_text(&back, s.headers.default), part_text(&back, s.footers.default))).collect();
+    let pair = |h: &str, f: &str| (h.to_string(), f.to_string());
+    assert_eq!(shown.first(), Some(&pair("H1", "F1")));
+    assert_eq!(shown.get(1), Some(&pair("H1", "F1")));
+    assert_eq!(shown.last(), Some(&pair("H3", "F1")));
+}
+
+/// Master pages stand alone: one with a first-page footer and no first-page header shows nothing
+/// at the top of its first page, not the header of the master page before it.
+#[test]
+fn a_master_page_without_a_first_page_header_does_not_take_the_one_before_it() {
+    let styles = r#"<office:document-styles xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0">
+        <office:automatic-styles><style:page-layout style:name="L"><style:page-layout-properties/></style:page-layout></office:automatic-styles>
+        <office:master-styles>
+            <style:master-page style:name="Standard" style:page-layout-name="L"><style:header-first><text:p>H1</text:p></style:header-first></style:master-page>
+            <style:master-page style:name="Other" style:page-layout-name="L"><style:footer-first><text:p>F2</text:p></style:footer-first></style:master-page>
+        </office:master-styles></office:document-styles>"#;
+    let content = r#"<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0"><office:automatic-styles><style:style style:name="P2" style:family="paragraph" style:master-page-name="Other"/></office:automatic-styles><office:body><office:text><text:p>One</text:p><text:p text:style-name="P2">Two</text:p></office:text></office:body></office:document-content>"#;
+    let d = import(&crate::text::tests::package(content, Some(styles))).unwrap();
+    let back = import(&crate::text::tests::export_model(&d).unwrap()).unwrap();
+    let shown: Vec<_> = back.sections().into_iter().map(|(_, s)| (part_text(&back, s.headers.first), part_text(&back, s.footers.first))).collect();
+    assert_eq!(shown, [("H1".to_string(), String::new()), (String::new(), "F2".to_string())]);
+}
+
 #[test]
 fn header_styles_do_not_clash_with_body_styles() {
     // The header's automatic styles live in styles.xml, the body's in content.xml: their names
