@@ -4,6 +4,18 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-odf, craft-flow: text keeps the look of the Normal style in ODT files
+
+- The font, colour, bold, italic, letter spacing and alignment that a document's Normal style
+  sets are written to the ODT's Default Paragraph Style. Only its size, language and spacing
+  were, so plain text and every style based on Normal lost the rest.
+- A style that isn't based on Normal doesn't take its look, and text of automatic colour stays
+  automatic in a style that has a colour.
+- The tab stops of Normal and of the document's defaults are written and read there too. Text in
+  tabbed columns fell back to the default tab interval.
+- So is the alignment of the document's defaults: text of a document justified there came out
+  left-aligned.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

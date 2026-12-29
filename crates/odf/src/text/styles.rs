@@ -1,7 +1,7 @@
 use super::xml::{Attrs, Ev, events, get, length, local};
 use super::{Align, Arc, Columns, Fmt, HashMap, Kind, Rgb, VAlign, model};
 use craft_flow::Spacing;
-use craft_wordmodel::props::{Border, BorderStyle, Borders, LineSpacing, TabAlign, TabLeader, TabStop, Underline};
+use craft_wordmodel::props::{Border, BorderStyle, Borders, CharProps, LineSpacing, TabAlign, TabLeader, TabStop, TextColor, Underline};
 use craft_wordmodel::section::NumFormat;
 
 // ---------------------------------------------------------------------------------------------
@@ -69,6 +69,9 @@ impl FmtDelta {
         }
         if self.color.is_some() {
             f.color = self.color;
+            f.extra = f.extra.take().map(|x| Box::new(CharProps { color: None, ..*x })).filter(|x| **x != CharProps::default());
+        } else if self.extra.color.is_some() {
+            f.color = None;
         }
         if self.background.is_some() {
             f.background = self.background;
@@ -886,6 +889,12 @@ fn default_font(a: &Attrs, faces: &HashMap<String, String>) -> Option<String> {
     (!family.is_empty() && !model::is_mono(family)).then(|| family.to_string())
 }
 
+/// Whether the text takes the colour that suits its background, whatever `fo:color` says
+/// (`style:use-window-font-color`).
+fn automatic_color(a: &Attrs) -> bool {
+    get(a, "style:use-window-font-color").is_some_and(|v| v.trim() == "true")
+}
+
 fn text_properties(a: &Attrs, style: &mut StyleInfo, faces: &HashMap<String, String>) {
     let fmt = &mut style.fmt;
     let is_bold = |weight: &str| {
@@ -930,8 +939,10 @@ fn text_properties(a: &Attrs, style: &mut StyleInfo, faces: &HashMap<String, Str
             fmt.raise = Some(0.0);
         }
     }
-    if let Some(color) = get(a, "fo:color").and_then(model::parse_color) {
-        fmt.color = Some(color);
+    if automatic_color(a) {
+        (fmt.color, fmt.extra.color) = (None, Some(TextColor::Auto));
+    } else if let Some(color) = get(a, "fo:color").and_then(model::parse_color) {
+        (fmt.color, fmt.extra.color) = (Some(color), None);
     }
     if let Some(color) = get(a, "fo:background-color").and_then(model::parse_color) {
         fmt.background = Some(color);
@@ -959,15 +970,20 @@ fn text_properties(a: &Attrs, style: &mut StyleInfo, faces: &HashMap<String, Str
     script_properties(a, &mut style.fmt.extra, faces);
 }
 
-/// A paragraph style's `style:paragraph-properties` (ODF 1.3 §17.6) into `s`.
-fn paragraph_properties(a: &Attrs, s: &mut StyleInfo) {
-    s.align = match get(a, "fo:text-align").map(|v| v.trim().to_ascii_lowercase()).as_deref() {
+/// The alignment `fo:text-align` states.
+fn text_align(a: &Attrs) -> Option<Align> {
+    match get(a, "fo:text-align").map(|v| v.trim().to_ascii_lowercase()).as_deref() {
         Some("center") => Some(Align::Center),
         Some("end") | Some("right") => Some(Align::Right),
         Some("justify") => Some(Align::Justify),
         Some("start") | Some("left") => Some(Align::Left),
-        _ => s.align,
-    };
+        _ => None,
+    }
+}
+
+/// A paragraph style's `style:paragraph-properties` (ODF 1.3 §17.6) into `s`.
+fn paragraph_properties(a: &Attrs, s: &mut StyleInfo) {
+    s.align = text_align(a).or(s.align);
     if get(a, "fo:break-before").is_some_and(|b| b.trim().eq_ignore_ascii_case("column")) {
         s.column_break = true;
     }
@@ -1141,6 +1157,8 @@ pub(super) struct Styles {
     default_spacing: Spacing,
     /// Default paragraph background; Some(None) explicitly clears it.
     default_shading: Option<Option<Rgb>>,
+    /// The alignment `style:default-style` for paragraphs states, if it does.
+    pub(super) default_align: Option<Align>,
     /// Tab stops are measured from the paragraph's indent (LibreOffice's `TabsRelativeToIndent`
     /// setting in `settings.xml`, on unless it says otherwise).
     pub(super) tabs_from_indent: bool,
@@ -1230,7 +1248,7 @@ impl Styles {
                         self.default_size = Some(sz.min(1638.0));
                     }
                     self.default_kern = get(&a, "style:letter-kerning").is_some_and(|k| k.trim() == "true");
-                    self.default_color = get(&a, "fo:color").and_then(model::parse_color);
+                    self.default_color = get(&a, "fo:color").filter(|_| !automatic_color(&a)).and_then(model::parse_color);
                     script_properties(&a, &mut self.default_scripts, &self.faces);
                     self.default_lang = language(&a);
                 }
@@ -1239,6 +1257,7 @@ impl Styles {
                     // A later one without a usable background keeps the earlier one.
                     self.default_shading = table_background_of(&a).or(self.default_shading);
                     self.default_widows = widows(&a);
+                    self.default_align = text_align(&a);
                     if let Some(d) = get(&a, "style:tab-stop-distance").and_then(length).filter(|d| d.is_finite() && *d > 0.0) {
                         self.default_tab = Some(d.clamp(1.0, MAX_LEN));
                     }
@@ -1319,7 +1338,22 @@ impl Styles {
     /// The document's default text colour: the Standard paragraph style's, else the default
     /// style's.
     pub(super) fn doc_color(&self) -> Option<craft_wordmodel::props::Rgb> {
-        self.map.get("Standard").filter(|s| !s.auto).and_then(|s| s.fmt.color).or(self.default_color)
+        match self.map.get("Standard").filter(|s| !s.auto) {
+            Some(s) if s.fmt.extra.color.is_some() => None,
+            s => s.and_then(|s| s.fmt.color).or(self.default_color),
+        }
+    }
+
+    /// Give `fmt`, the look of a style with no parent, the default style's colour where Standard's
+    /// (the document's default here) differs and `fmt` has none of its own.
+    fn color_apart(&self, fmt: &mut Fmt) {
+        if fmt.color.is_some() || fmt.extra.as_ref().is_some_and(|x| x.color.is_some()) || self.doc_color() == self.default_color {
+            return;
+        }
+        fmt.color = self.default_color;
+        if fmt.color.is_none() {
+            fmt.extra.get_or_insert_with(Default::default).color = Some(TextColor::Auto);
+        }
     }
 
     pub(super) fn doc_size(&self) -> Option<f32> {
@@ -1377,6 +1411,11 @@ impl Styles {
             overlay_spacing(&mut sp, &s.spacing);
         }
         sp
+    }
+
+    /// The document's tab stops: the Standard paragraph style's.
+    pub(super) fn doc_tabs(&self) -> Option<Vec<TabStop>> {
+        self.map.get("Standard").filter(|s| !s.auto).and_then(|s| s.tabs.clone()).filter(|t| !t.is_empty())
     }
 
     /// Standard overrides the default paragraph background, including an explicit clear.
@@ -1693,6 +1732,9 @@ impl Styles {
                     s.fmt.apply(&mut fmt);
                     overlay_spacing(&mut spacing, &s.spacing);
                 }
+                if chain.last().is_some_and(|(_, s)| s.parent.is_none()) {
+                    self.color_apart(&mut fmt);
+                }
                 let align = chain.iter().find_map(|(_, s)| s.align);
                 let keep_next = chain.iter().find_map(|(_, s)| s.keep_next).unwrap_or(false);
                 let contextual = chain.iter().find_map(|(_, s)| s.contextual);
@@ -1768,6 +1810,13 @@ impl Styles {
         // defaults here): its size, when Standard's differs.
         if s.parent.is_none() && fmt.size.is_none() && self.doc_size() != self.default_size {
             fmt.size = self.default_size;
+        }
+        // Its font, likewise.
+        if s.parent.is_none() && fmt.font.is_none() && self.doc_font() != self.default_font {
+            fmt.font = self.default_font.as_deref().map(std::sync::Arc::from);
+        }
+        if s.parent.is_none() {
+            self.color_apart(&mut fmt);
         }
         // And its language, likewise.
         if s.parent.is_none()

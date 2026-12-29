@@ -63,6 +63,10 @@ pub(in crate::text) fn extra_props(x: &craft_wordmodel::props::CharProps, size: 
     p
 }
 
+/// Automatic text colour over a colour that would be inherited (ODF
+/// `style:use-window-font-color`), black for readers that don't know it.
+pub(in crate::text) const AUTO_COLOR: &str = " fo:color=\"#000000\" style:use-window-font-color=\"true\"";
+
 /// `style:text-properties` attributes for character properties `cp` (a style's look).
 pub(in crate::text) fn props_text(cp: &craft_wordmodel::props::CharProps) -> String {
     use craft_wordmodel::props::{TextColor, Underline, VertAlign};
@@ -82,7 +86,7 @@ pub(in crate::text) fn props_text(cp: &craft_wordmodel::props::CharProps) -> Str
         // A style's own properties, with its text border at the width it is drawn at: the flow
         // model does that for direct formatting, and a style does not go through it
         // (storytold/wordcraft#5065).
-        extra: Some(Box::new(craft_wordmodel::props::CharProps { border: cp.border.map(|b| b.as_drawn()), ..cp.clone() })),
+        extra: Some(Box::new(craft_wordmodel::props::CharProps { border: cp.border.map(|b| b.as_drawn()), color: None, ..cp.clone() })),
         ..Default::default()
     };
     text_props(&f)
@@ -237,6 +241,8 @@ pub(in crate::text) fn text_props(f: &Fmt) -> String {
     }
     if let Some(c) = f.color {
         p.push_str(&format!(" fo:color=\"#{}\"", c.hex().to_ascii_lowercase()));
+    } else if extra.is_some_and(|e| e.color == Some(craft_wordmodel::props::TextColor::Auto)) {
+        p.push_str(AUTO_COLOR);
     }
     if let Some(c) = f.background {
         p.push_str(&format!(" fo:background-color=\"#{}\"", c.hex().to_ascii_lowercase()));
