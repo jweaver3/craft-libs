@@ -464,8 +464,16 @@ pub(super) fn shape_name(kind: ShapeKind, freeform: Option<&craft_wordmodel::fre
 
 /// A freeform's geometry as DrawingML custom geometry (`a:custGeom`): each path in EMUs of its
 /// own coordinate space (the shape's size when it has none), from `a:moveTo` along `a:lnTo`.
+/// A space too large for lengths in EMUs (LibreOffice's shapes have 21600 units each way), or with
+/// points too far out, is made smaller, each way on its own.
 fn cust_geom(w: &mut W, f: &craft_wordmodel::freeform::Freeform, sw: f32, sh: f32) {
     let (pw, ph) = (if f.w > 0.0 { f.w } else { sw.max(0.0) }, if f.h > 0.0 { f.h } else { sh.max(0.0) });
+    let scale = |space: f32, axis: usize| {
+        let points = f.paths.iter().flat_map(|p| &p.pts).filter_map(|p| p.get(axis));
+        let reach = points.fold(space, |far, v| far.max(v.abs()));
+        if space > 0.0 && reach > crate::units::MAX_LEN_PT { crate::units::MAX_LEN_PT / reach } else { 1.0 }
+    };
+    let (kx, ky) = (scale(pw, 0), scale(ph, 1));
     w.open("a:custGeom", &[]);
     w.empty("a:avLst", &[]);
     w.empty("a:gdLst", &[]);
@@ -475,11 +483,11 @@ fn cust_geom(w: &mut W, f: &craft_wordmodel::freeform::Freeform, sw: f32, sh: f3
     w.open("a:pathLst", &[]);
     let pt = |w: &mut W, tag: &str, [x, y]: [f32; 2]| {
         w.open(tag, &[]);
-        w.empty("a:pt", &[("x", &emu(x)), ("y", &emu(y))]);
+        w.empty("a:pt", &[("x", &emu(x * kx)), ("y", &emu(y * ky))]);
         w.close(tag);
     };
     for p in f.paths.iter().take(craft_wordmodel::freeform::MAX_PATHS) {
-        let mut attrs = vec![("w", emu(pw)), ("h", emu(ph))];
+        let mut attrs = vec![("w", emu(pw * kx)), ("h", emu(ph * ky))];
         if !p.closed || f.is_ink() {
             attrs.push(("fill", "none".to_string()));
         }
