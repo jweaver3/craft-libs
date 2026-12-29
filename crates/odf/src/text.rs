@@ -55,6 +55,7 @@ mod package;
 mod parts;
 mod path;
 mod shapes;
+mod stops;
 mod strokes;
 mod styles;
 mod writer;

@@ -262,6 +262,8 @@ pub(super) struct Defs {
     /// The part read is older than ODF 1.3: unitless angles are tenths of a degree (see
     /// [`legacy_angles`]).
     pub(super) legacy_angles: bool,
+    /// The stops of the gradient being read, while its element is open; `None` for one not kept.
+    reading: Option<super::stops::Reading>,
 }
 
 impl Defs {
@@ -270,28 +272,45 @@ impl Defs {
     pub(super) fn element(&mut self, q: &str, a: &Attrs) {
         match q {
             "office:document-styles" | "office:document-content" | "office:document" => self.legacy_angles = legacy_angles(get(a, "office:version")),
-            "draw:stroke-dash" => self.read("stroke-dash", a),
-            "draw:gradient" => self.read("gradient", a),
+            "draw:stroke-dash" => {
+                self.read("stroke-dash", a);
+            }
+            "draw:gradient" => {
+                self.reading = self.read("gradient", a).then(|| super::stops::Reading::start(a));
+            }
+            "loext:gradient-stop" => {
+                if let Some(reading) = &mut self.reading
+                    && let Some(fill) = self.gradients.get_mut(reading.name())
+                {
+                    reading.stop(a, fill);
+                }
+            }
             _ => {}
         }
     }
 
-    /// Element `name` (local) with attributes `a`, when it is a definition.
-    pub(super) fn read(&mut self, name: &str, a: &Attrs) {
-        let Some(id) = get(a, "draw:name").map(String::from) else { return };
+    /// The end of a `draw:gradient`: stops after it are none of its.
+    pub(super) fn end_gradient(&mut self) {
+        self.reading = None;
+    }
+
+    /// Element `name` (local) with attributes `a`, when it is a definition; whether it is kept.
+    fn read(&mut self, name: &str, a: &Attrs) -> bool {
+        let Some(id) = get(a, "draw:name").map(String::from) else { return false };
         if self.dashes.len() + self.gradients.len() >= MAX_DEFS {
-            return;
+            return false;
         }
         match name {
             "stroke-dash" => {
                 self.dashes.insert(id, Dash::read(a));
+                true
             }
             "gradient" => {
-                if let Some(g) = gradient(a, self.legacy_angles) {
-                    self.gradients.insert(id, g);
-                }
+                let Some(g) = gradient(a, self.legacy_angles) else { return false };
+                self.gradients.insert(id, g);
+                true
             }
-            _ => {}
+            _ => false,
         }
     }
 
@@ -337,7 +356,7 @@ impl DrawDefs {
 
     /// The `draw:gradient` name for `g`.
     pub(super) fn gradient(&mut self, g: &Gradient, prefix: &str) -> Option<String> {
-        self.named("Gradient", prefix, |n| gradient_def(n, g))
+        self.named("Gradient", prefix, |n| super::stops::many_colors_def(n, g).or_else(|| gradient_def(n, g)))
     }
 
     /// The arrowhead's `draw:marker` name.
