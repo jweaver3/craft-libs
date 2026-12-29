@@ -243,9 +243,11 @@ pub fn balanced(chars: &[char], closers: &[Option<usize>], open: usize) -> Optio
     Some((chars.get(open + 1..close).unwrap_or_default().iter().collect(), close + 1))
 }
 
+mod structures;
+
 /// A linear-format equation as LaTeX math.
 pub fn linear_to_latex(linear: &str) -> String {
-    linear_to_latex_at(linear, 0)
+    structures::write(linear).unwrap_or_else(|| linear_to_latex_at(linear, 0))
 }
 
 fn linear_to_latex_at(linear: &str, depth: usize) -> String {
@@ -540,6 +542,7 @@ fn math_seq(t: &[MTok], pos: &mut usize, depth: usize, in_opt: bool) -> String {
                     continue;
                 }
                 match name {
+                    name if let Some(structure) = structures::read(name, t, pos, depth) => o.push_str(&structure),
                     "frac" | "dfrac" | "tfrac" | "cfrac" => {
                         let a = math_arg(t, pos, depth);
                         let b = math_arg(t, pos, depth);
@@ -572,7 +575,7 @@ fn math_seq(t: &[MTok], pos: &mut usize, depth: usize, in_opt: bool) -> String {
                             o.push_str(&a);
                         }
                     }
-                    "overline" | "bar" => o.push_str(&format!("{}¯", wrap_part(&math_arg(t, pos, depth)))),
+                    "overline" | "bar" => o.push_str(&format!("¯({})", math_arg(t, pos, depth).trim())),
                     "hat" | "widehat" => o.push_str(&format!("{}̂", math_arg(t, pos, depth))),
                     "tilde" | "widetilde" => o.push_str(&format!("{}̃", math_arg(t, pos, depth))),
                     "vec" => o.push_str(&format!("{}⃗", math_arg(t, pos, depth))),

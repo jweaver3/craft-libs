@@ -4,6 +4,13 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-math, craft-latex: Word equations with functions, limits, braces and boxes export to LaTeX that builds
+
+- `linear_to_latex` writes an equation with one of these structures through the equation tree: a function's argument (`sin⁡x`), limits (`┬`, `┴`), braces and brackets over or under, a frame, a phantom, bars, `(a│b)`, a binomial, and `√2`. Their signs were copied to the file, where pdfLaTeX stops at them.
+- `latex_to_linear` reads these commands back: `\underline`, `\boxed`, `\phantom`, `\overset`, `\underset`, `\overbrace`, `\underbrace`, `\middle|`, and a function with limits.
+- `\overline` and `\bar` read as `¯(AB)`, not `(AB)¯`, which the linear format takes for a bar over what comes next.
+- `math_latex::to_latex` writes a binomial as `\binom{n}{k}`, not as `\genfrac` in parentheses.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
