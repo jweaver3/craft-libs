@@ -20,6 +20,7 @@ mod format_changes;
 mod forms;
 mod groups;
 mod headers;
+mod html_spacing;
 mod indexes;
 mod kept;
 mod lists;

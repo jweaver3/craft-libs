@@ -4,6 +4,9 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-odf: automatic paragraph spacing is kept in ODT
+- Paragraphs with automatic space before and after (Word's Normal (Web) style, text pasted from web pages) keep their distance in ODT files instead of running together: none at the top of the page text, of a cell or between the items of a list, as in Word.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

@@ -37,6 +37,7 @@ use craft_wordmodel::{Align, Document, RevisionKind, Rgb, SectionProps};
 
 use craft_flow::{self as model, Cell, FBlock, FComment, FTable, Flow, Fmt, Inline, Kind, ListInfo, Meta, Para, RevMark, make_img, mime_of};
 
+mod auto_spacing;
 mod body;
 mod cell_formula;
 mod chart;

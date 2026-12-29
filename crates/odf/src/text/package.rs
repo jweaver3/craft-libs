@@ -1097,13 +1097,13 @@ pub const TEMPLATE_MIME: &str = "application/vnd.oasis.opendocument.text-templat
 
 /// `doc` as an `.odt` package.
 pub fn export(doc: &Document) -> Result<Vec<u8>, String> {
-    export_as(doc, TEXT_MIME)
+    export_as(&super::auto_spacing::stated(doc), TEXT_MIME)
 }
 
 /// `doc` as an OpenDocument text template (`.ott`): the same package with the template's
 /// media type.
 pub fn export_template(doc: &Document) -> Result<Vec<u8>, String> {
-    export_as(doc, TEMPLATE_MIME)
+    export_as(&super::auto_spacing::stated(doc), TEMPLATE_MIME)
 }
 
 fn export_as(doc: &Document, mime: &str) -> Result<Vec<u8>, String> {
