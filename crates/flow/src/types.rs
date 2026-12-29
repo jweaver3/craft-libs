@@ -1023,6 +1023,8 @@ pub struct TableExtra {
     pub heights: Vec<Option<(f32, bool)>>,
     /// Whether each row keeps from breaking across pages, by row.
     pub keep_rows: Vec<bool>,
+    /// The whole table was deleted while changes were tracked (`w:del` on each of its rows).
+    pub del: Option<RevMark>,
     /// Its columns keep their widths, never fitted to their content (Word's fixed layout,
     /// `w:tblLayout`): an ODT table's always do.
     pub fixed: bool,

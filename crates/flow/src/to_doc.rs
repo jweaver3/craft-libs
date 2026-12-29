@@ -896,7 +896,7 @@ impl<'a> Builder<'a> {
         // A table from a format that keeps cell formatting (ODT) has its cells' own borders and no
         // table style of Word's kind: Table Grid's single spacing would change its text. An
         // extra saying only that it runs right to left (as RTF's) says nothing of that.
-        let direction_only = |x: &TableExtra| *x == TableExtra { rtl: true, ..Default::default() };
+        let direction_only = |x: &TableExtra| (x.rtl || x.del.is_some()) && *x == TableExtra { rtl: x.rtl, del: x.del.clone(), ..Default::default() };
         if t.borderless || t.extra.as_deref().is_some_and(|x| !direction_only(x)) {
             tb.props.style = None;
         }
@@ -914,9 +914,11 @@ impl<'a> Builder<'a> {
             (tb.props.space_before, tb.props.space_after) = (space(x.space[0]), space(x.space[1]));
             tb.props.bidi_visual = x.rtl;
         }
+        let deleted = t.extra.as_ref().and_then(|x| x.del.as_ref()).map(|m| self.revision(RevisionKind::Delete, m));
         for (ri, r) in rows {
             let mut row = craft_wordmodel::Row { props: RowProps::default(), cells: Vec::new(), controls: Default::default() };
             row.props.header = !r.is_empty() && r.iter().all(|c| c.header);
+            row.props.del = deleted;
             if let Some(&Some((h, exact))) = t.extra.as_ref().and_then(|x| x.heights.get(ri))
                 && h.is_finite()
                 && h > 0.0

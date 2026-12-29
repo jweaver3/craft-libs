@@ -1485,15 +1485,7 @@ impl Body<'_> {
                     self.skip = 1;
                 }
             }
-            "change" => {
-                if let Some(id) = get(a, "text:change-id")
-                    && self.regions.get(id).is_some_and(|r| r.kind == Some(RevisionKind::Delete))
-                    && let Some(r) = self.regions.remove(id)
-                {
-                    let mark = r.mark();
-                    self.place_deletion(r.blocks, mark);
-                }
-            }
+            "change" => self.change_point(a),
             "change-start" | "change-end" => {
                 let start = local(q) == "change-start";
                 change_mark(&self.regions, &mut self.active_ins, RevisionKind::Insert, start, a);
@@ -1685,8 +1677,7 @@ impl Body<'_> {
         // ODF's `table:align` is the page's side (§20.300); the model's is the table's own (left
         // is where a right-to-left table starts, at the right).
         let align = align.map(|al| al.visual(rtl));
-        let extra =
-            model::TableExtra { align, width: None, width_pct, heights: Vec::new(), keep_rows: Vec::new(), fixed: true, space, header_rows: 0, rtl };
+        let extra = model::TableExtra { align, width_pct, fixed: true, space, rtl, ..Default::default() };
         let background = get(a, "table:style-name").and_then(|s| self.styles.table_background(s));
         self.tables.push(TableB {
             rows: Vec::new(),
