@@ -899,13 +899,14 @@ impl Writer {
             vec![total / cols as f32; cols]
         };
         let rtl = t.extra.as_ref().is_some_and(|x| x.rtl);
-        for row in &t.rows {
+        let header_rows = t.extra.as_ref().map_or(0, |x| x.header_rows);
+        for (r, row) in t.rows.iter().enumerate() {
             out.push_str("\\trowd\\trgaph108\\trleft0");
             // Its cells run right to left (RTF 1.9.1 `\taprtl`, `\rtlrow`).
             if rtl {
                 out.push_str("\\rtlrow\\taprtl");
             }
-            if !row.is_empty() && row.iter().all(|c| c.header) {
+            if r < header_rows {
                 out.push_str("\\trhdr");
             }
             let mut g = 0usize;
@@ -939,23 +940,7 @@ impl Writer {
                 if c.covered {
                     out.push_str("\\pard\\plain\\intbl \\cell\n");
                 } else {
-                    let blocks: Vec<FBlock> = c
-                        .blocks
-                        .iter()
-                        .cloned()
-                        .map(|b| match b {
-                            FBlock::Para(mut p) if c.header => {
-                                for i in &mut p.inlines {
-                                    if let Inline::Text(_, f) = i {
-                                        f.bold = true;
-                                    }
-                                }
-                                FBlock::Para(p)
-                            }
-                            other => other,
-                        })
-                        .collect();
-                    self.blocks(&blocks, true, "\\cell", out, depth);
+                    self.blocks(&c.blocks, true, "\\cell", out, depth);
                 }
             }
             out.push_str("\\row\n");
@@ -1008,7 +993,7 @@ pub fn export_with_generator(doc: &Document, generator: &str) -> String {
     });
     let doc = shown.as_ref().unwrap_or(doc);
     // `chars` keeps hidden text (`\v`) in the run's extra properties for the writer.
-    let flow = model::from_doc_with(doc, model::FlowOpts { tracked: true, chars: true, ..Default::default() });
+    let flow = model::from_doc_with(doc, model::FlowOpts { tracked: true, chars: true, table_styles: true, ..Default::default() });
     let base_font = doc.styles.default_chr.font.clone().unwrap_or_else(|| craft_wordmodel::styles::BODY_FONT.to_string());
     let mut w = Writer {
         styles: doc.styles.clone(),

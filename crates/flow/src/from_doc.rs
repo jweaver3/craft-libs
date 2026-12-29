@@ -744,7 +744,7 @@ fn flow_paras_in(doc: &Document, p: &Paragraph, opts: FlowOpts, links: &mut Draw
         let hidden = props.hidden.unwrap_or(false) || props.del.is_some();
         // Formats that keep hidden text get it, marked hidden.
         let hidden_text = (props.hidden.unwrap_or(false) && !opts.chars) || (props.del.is_some() && !tracked);
-        let hidden_obj = (props.hidden.unwrap_or(false) && !opts.chars) || props.del.is_some();
+        let hidden_obj = (props.hidden.unwrap_or(false) && (!opts.chars || opts.table_styles)) || props.del.is_some();
         let mut f = run_fmt(doc, p.props.style.as_deref(), props, in_code, opts);
         if tracked {
             (f.ins, f.del) = rev_marks(doc, props);
@@ -1363,10 +1363,17 @@ fn with_cell_text(doc: &Document, blocks: &Blocks, styled: &StyledCell, margins:
                 let mut p = p.clone();
                 let pstyle = p.props.style.clone();
                 if !chr.is_empty() {
+                    let stated = |own: &CharProps| {
+                        let mut props = doc.styles.table_char_patch(pstyle.as_deref(), own.style.as_deref(), chr);
+                        props.overlay(own);
+                        props
+                    };
                     for r in &mut p.runs {
-                        let mut props = doc.styles.table_char_patch(pstyle.as_deref(), r.props.style.as_deref(), chr);
-                        props.overlay(&r.props);
-                        r.props = props;
+                        r.props = stated(&r.props);
+                        // The formatting before a tracked change was in the same table.
+                        if let Some(c) = r.props.fmt_change.as_deref_mut() {
+                            c.old = stated(&c.old);
+                        }
                     }
                     let mut mark = doc.styles.table_char_patch(pstyle.as_deref(), p.mark.style.as_deref(), chr);
                     mark.overlay(&p.mark);
@@ -1375,11 +1382,19 @@ fn with_cell_text(doc: &Document, blocks: &Blocks, styled: &StyledCell, margins:
                 // A part's alignment is table style paragraph formatting too, under the paragraph's styles.
                 let table = ParaProps { align: align.or(para.align), ..para.clone() };
                 if !table.is_empty() {
-                    let mut props = doc.styles.table_para_patch(&p.props, &table);
-                    props.overlay(&p.props);
-                    // Direct only, so no overlay carries it: a list item's further paragraph stays one.
-                    props.list_item = p.props.list_item;
-                    p.props = props;
+                    let stated = |own: &ParaProps| {
+                        let mut props = doc.styles.table_para_patch(own, &table);
+                        props.overlay(own);
+                        // Direct only, so no overlay carries them: a list item's further paragraph
+                        // stays one, and a tracked change stays tracked.
+                        props.list_item = own.list_item;
+                        props.fmt_change.clone_from(&own.fmt_change);
+                        props
+                    };
+                    p.props = stated(&p.props);
+                    if let Some(c) = p.props.fmt_change.as_deref_mut() {
+                        c.old = stated(&c.old);
+                    }
                 }
                 if margins {
                     let resolved = doc.styles.resolve_para(&p.props);
@@ -1400,7 +1415,7 @@ fn flow_table(doc: &Document, t: &Table, depth: usize, tracked: FlowOpts, links:
     let mut rows = Vec::new();
     // Formats that keep cell formatting get the table style's and the table's borders cell by cell.
     let style = t.props.style.as_deref().and_then(|id| doc.styles.table_style(id));
-    let bake = tracked.paras || tracked.cell_paragraph_margins;
+    let bake = tracked.paras || tracked.cell_paragraph_margins || tracked.table_styles;
     let ncols =
         t.rows.iter().map(|r| r.first_grid() + r.cells.iter().map(|c| c.span()).sum::<usize>() + r.grid_after()).max().unwrap_or(0).max(t.grid.len());
     for (ri, r) in t.rows.iter().enumerate() {
@@ -1468,6 +1483,7 @@ fn flow_table(doc: &Document, t: &Table, depth: usize, tracked: FlowOpts, links:
     let visible = |b: &Option<craft_wordmodel::props::Borders>| b.as_ref().is_some_and(|b| b.any_visible());
     let borderless =
         t.props.style.is_none() && !visible(&t.props.borders) && t.rows.iter().flat_map(|r| &r.cells).all(|c| !visible(&c.props.borders));
+    let header_rows = t.rows.iter().take_while(|r| r.props.header).count();
     // Formats that keep them get the table's alignment, width and row heights.
     let extra = tracked.paras.then(|| {
         use craft_wordmodel::props::HeightRule;
@@ -1488,12 +1504,16 @@ fn flow_table(doc: &Document, t: &Table, depth: usize, tracked: FlowOpts, links:
             keep_rows: t.rows.iter().map(|r| r.props.cant_split).collect(),
             fixed: t.props.fixed,
             space: [t.props.space_before, t.props.space_after],
-            header_rows: t.rows.iter().take_while(|r| r.props.header).count(),
+            header_rows,
             rtl: t.props.bidi_visual,
         }
     });
-    // The others still get its direction (RTF's `\taprtl`), when it runs right to left.
-    let extra = extra.or_else(|| t.props.bidi_visual.then(|| super::types::TableExtra { rtl: true, ..Default::default() }));
+    // The others still get its direction (RTF's `\taprtl`), when it runs right to left, and the
+    // rows that repeat, when they ask.
+    let header_rows = if tracked.table_styles { header_rows } else { 0 };
+    let extra = extra.or_else(|| {
+        (t.props.bidi_visual || header_rows > 0).then(|| super::types::TableExtra { rtl: t.props.bidi_visual, header_rows, ..Default::default() })
+    });
     // Kept whole for formats that ask for it: its header rows count even without the rest.
     let extra = extra.map(Box::new);
     let kept = (tracked.paras && depth == 0).then(|| doc.kept.of("odt").and_then(|k| k.table(t)).cloned()).flatten();

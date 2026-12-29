@@ -39,6 +39,76 @@ fn basic_reader() {
     assert!(matches!(&l.inlines[0], Inline::Text(_, f) if f.link.as_deref() == Some("http://a.b")));
 }
 
+/// A table looks as its style says, and only a row set to repeat does.
+#[test]
+fn a_tables_style_is_kept_and_only_repeating_rows_repeat() {
+    use craft_wordmodel::props::{Border, Borders};
+    use craft_wordmodel::styles::{PartFormat, Style, StyleKind, TablePart};
+    let (red, blue) = (Rgb(200, 0, 0), Rgb(0, 0, 200));
+    let mut d =
+        import(br"{\rtf1\ansi\trowd\cellx2000\cellx4000\intbl A\cell B\cell\row\trowd\cellx2000\cellx4000\intbl C\cell D\cell\row\pard x\par}")
+            .unwrap();
+    let mut parts = craft_wordmodel::styles::TableStyleParts::default();
+    let mut style = Style { id: "Red".into(), name: "Red".into(), kind: StyleKind::Table, ..Default::default() };
+    parts.borders = Some(Borders { bottom: Some(Border { color: Some(blue), ..Border::single(1.0) }), ..Default::default() });
+    let white = craft_wordmodel::CharProps { bold: Some(false), color: Some(craft_wordmodel::TextColor::Rgb(Rgb::WHITE)), ..Default::default() };
+    parts.set_part(TablePart::FirstRow, PartFormat { fill: Some(red), chr: white, ..Default::default() });
+    style.table = Some(parts);
+    Arc::make_mut(&mut d.styles).styles.push(style);
+    let table = |d: &Document| match &*d.body[0] {
+        Block::Table(t) => t.clone(),
+        b => panic!("{b:?}"),
+    };
+    for repeat in [false, true] {
+        if let Block::Table(t) = Arc::make_mut(&mut d.body[0]) {
+            t.props.style = Some("Red".into());
+            t.rows[0].props.header = repeat;
+        }
+        let saved = export(&d);
+        let t = table(&import(saved.as_bytes()).unwrap());
+        assert_eq!(t.rows.iter().map(|r| r.props.header).collect::<Vec<_>>(), [repeat, false]);
+        assert_eq!(t.rows.iter().map(|r| r.cells[1].props.shading).collect::<Vec<_>>(), [Some(red), None]);
+        let text = t.rows[0].cells[0].blocks[0].as_para().unwrap().props_at(1);
+        assert_eq!((text.bold.unwrap_or(false), text.color), (false, Some(craft_wordmodel::TextColor::Rgb(Rgb::WHITE))), "{saved}");
+        // The table's bottom edge, and no other.
+        let edges = |r: usize| {
+            t.rows[r].cells[0].props.borders.map(|b| [b.top, b.left, b.bottom, b.right].map(|e| e.filter(|e| e.is_drawn()).and_then(|e| e.color)))
+        };
+        assert_eq!(edges(0).unwrap_or_default(), [None; 4]);
+        assert_eq!(edges(1), Some([None, None, Some(blue), None]));
+    }
+}
+
+/// A saved table's style shows in what a tracked formatting change goes back to, and hides
+/// pictures with the text.
+#[test]
+fn a_tables_style_reaches_tracked_changes_and_pictures() {
+    use craft_wordmodel::styles::{Style, StyleKind};
+    let png = "89504e470d0a1a0a0000000d4948445200000001000000010806000000";
+    let saved = |chr: craft_wordmodel::CharProps| {
+        let rtf = format!(
+            r"{{\rtf1\ansi{{\*\revtbl{{Unknown;}}{{Ann;}}}}\trowd\cellx2000\pard\intbl{{\*\oldpprops\pard}}\prauth1\prdate0\sb200 {{\i{{\*\oldcprops\plain\crauth1\crdate0}} A}}{{\pict\pngblip\picwgoal200\pichgoal200 {png}}}\cell\row\pard x\par}}"
+        );
+        let mut d = import(rtf.as_bytes()).unwrap();
+        let para = craft_wordmodel::ParaProps { align: Some(craft_wordmodel::Align::Center), ..Default::default() };
+        let style = Style { id: "T".into(), name: "T".into(), kind: StyleKind::Table, chr, para, ..Default::default() };
+        Arc::make_mut(&mut d.styles).styles.push(style);
+        if let Block::Table(t) = Arc::make_mut(&mut d.body[0]) {
+            t.props.style = Some("T".into());
+        }
+        let d = import(export(&d).as_bytes()).unwrap();
+        d.body[0].as_table().unwrap().rows[0].cells[0].blocks[0].as_para().unwrap().clone()
+    };
+    let p = saved(craft_wordmodel::CharProps { bold: Some(true), ..Default::default() });
+    let run = p.props_at(1);
+    let old = &run.fmt_change.as_ref().unwrap().old;
+    assert_eq!([(run.bold, run.italic.unwrap_or(false)), (old.bold, old.italic.unwrap_or(false))], [(Some(true), true), (Some(true), false)]);
+    assert!(p.props.align.is_some());
+    assert_eq!(p.props.fmt_change.as_ref().unwrap().old.align, p.props.align);
+    assert_eq!(p.objects.len(), 1);
+    assert_eq!(saved(craft_wordmodel::CharProps { hidden: Some(true), ..Default::default() }).objects.len(), 0);
+}
+
 #[test]
 fn note_export_declares_mixed_mode_only_when_both_types_are_written() {
     use craft_wordmodel::para::NoteKind;
