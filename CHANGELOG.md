@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-flow, craft-odf: the words of a list's number are kept whole in ODT files
+
+- "Paragraph (1)", "Schedule 1" or "Приложение 1" stays as it is when a document is saved as ODT or an ODT is opened. The words on each side of the number were cut to 8 bytes ("Paragrap1)"); the limit is now 32.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

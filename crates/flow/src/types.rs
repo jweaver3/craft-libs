@@ -577,7 +577,7 @@ pub struct Affix {
 }
 
 impl Affix {
-    pub const MAX: usize = 8;
+    pub const MAX: usize = 32;
 
     /// The characters of `s` that fit in [`Affix::MAX`] bytes, without control characters and
     /// `%` (which would read as a number placeholder).
