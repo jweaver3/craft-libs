@@ -277,6 +277,7 @@ pub(crate) use encode::encode;
 #[cfg(test)]
 use encode::{Extras, try_with_capacity};
 use tags::F;
+pub(crate) use tags::drops_text;
 pub use tags::{PhotoshopTags, photoshop_tags, writes_little_endian};
 custom_colortype!(GrayA8, u8, PI::BlackIsZero, &[8, 8], &[SampleFormat::Uint; 2], int);
 custom_colortype!(GrayA16, u16, PI::BlackIsZero, &[16, 16], &[SampleFormat::Uint; 2], int);

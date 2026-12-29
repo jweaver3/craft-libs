@@ -4,6 +4,12 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-image-codecs: TIFF export keeps the author and accented texts
+
+- A picture's `Author` text (PNG's name for it) is written to the TIFF `Artist` field.
+- Descriptions, authors and copyright lines with letters outside ASCII ("© Zoë") are written, as UTF-8. They were left out.
+- `fidelity_warnings` reports `TextDropped` for a TIFF when a text has no field there, such as a PNG `Title` or `Comment`.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
