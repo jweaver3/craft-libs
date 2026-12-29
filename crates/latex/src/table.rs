@@ -1,6 +1,6 @@
 use super::lex::{Tok, text_symbol};
 use super::limits::MAX_NEST;
-use super::parser::Parser;
+use super::parser::{Parser, skip_blank};
 use super::units::{parse_color, spec_widths};
 use super::{Cell, FTable};
 
@@ -101,20 +101,21 @@ pub(super) fn table(toks: &[Tok], spec: &str, depth: usize) -> FTable {
     let mut out = FTable { rows: Vec::new(), widths: Vec::new(), borderless: !has_rules, extra: None, kept: None, wrap: None };
     // Rows still covered by a `\multirow` above, per grid column.
     let mut covering: Vec<u32> = Vec::new();
-    for r in rows {
+    for (index, r) in rows.into_iter().enumerate() {
         let mut cells = Vec::new();
         let mut g = 0usize;
         // A document row keeps MAX_COLS cells; the rest would only widen `covering`, which is
         // walked once per row.
-        for cell_toks in r.into_iter().take(craft_wordmodel::table::MAX_COLS) {
+        for (column, cell_toks) in r.into_iter().take(craft_wordmodel::table::MAX_COLS).enumerate() {
             let mut cell = Cell::default();
-            let mut content = trim_cell(cell_toks);
+            let (mut content, first_text) = trim_cell(cell_toks, index > 0 && column == 0);
             // `\multicolumn{n}{spec}{content}`, `\multirow{n}{width}{content}`. Each wrapper
             // rescans its content, so only MAX_NEST of them are unwrapped (a cell nests one or
             // two); further ones stay in the content.
             let mut sub = Parser::new(content, depth + 1);
+            sub.pending = first_text;
             let mut wrappers = 0usize;
-            loop {
+            while sub.pending.is_none() {
                 sub.skip_spaces();
                 match sub.t.get(sub.pos) {
                     Some(Tok::Cmd(c)) if c == "multicolumn" && wrappers < MAX_NEST => {
@@ -185,44 +186,108 @@ pub(super) fn table(toks: &[Tok], spec: &str, depth: usize) -> FTable {
     out
 }
 
-/// A cell's tokens without the rules (`\hline`…) and spaces around them.
-fn trim_cell(toks: &[Tok]) -> &[Tok] {
-    let skip = |t: &Tok| match t {
-        Tok::Cmd(c) => {
-            matches!(c.as_str(), "hline" | "toprule" | "midrule" | "bottomrule" | "endhead" | "endfirsthead" | "endfoot" | "endlastfoot" | "noalign")
+/// The commands between two rows, each with the arguments it takes in order: `o` is a `[…]`, `m` a
+/// `{…}`, and `x` a `[…]`, a `(…)` and a `{…}`, each if it is there (`\cmidrule[1pt](lr){1-2}`).
+const ROW_COMMANDS: &[(&str, &str)] = &[
+    ("hline", ""),
+    ("toprule", "o"),
+    ("midrule", "o"),
+    ("bottomrule", "o"),
+    ("addlinespace", "o"),
+    ("specialrule", "mmm"),
+    ("hhline", "m"),
+    ("Xhline", "m"),
+    ("noalign", "m"),
+    ("cline", "x"),
+    ("cmidrule", "x"),
+    ("endhead", ""),
+    ("endfirsthead", ""),
+    ("endfoot", ""),
+    ("endlastfoot", ""),
+];
+
+/// The text that comes next, if it is text, consumed.
+fn next_text<'a>(p: &mut Parser<'a>) -> Option<&'a str> {
+    if p.pending.is_some() {
+        return p.pending.take();
+    }
+    p.skip_spaces();
+    let Some(Tok::Text(s)) = p.t.get(p.pos) else { return None };
+    p.pos += 1;
+    Some(s)
+}
+
+/// Skip the `(…)` of a `\cmidrule`, which may have lengths in it: `(l{2pt}r)`.
+fn trim_arg(p: &mut Parser<'_>) {
+    let (start, pending) = (p.pos, p.pending);
+    let mut text = next_text(p).filter(|s| skip_blank(s).starts_with('('));
+    if text.is_none() {
+        (p.pos, p.pending) = (start, pending);
+        return;
+    }
+    loop {
+        if let Some((_, rest)) = text.and_then(|s| s.split_once(')')) {
+            p.pending = Some(rest).filter(|rest| !skip_blank(rest).is_empty());
+            return;
         }
-        Tok::Text(s) => s.trim().is_empty(),
-        _ => false,
-    };
-    let mut a = 0;
-    while let Some(t) = toks.get(a) {
-        if skip(t) {
-            a += 1;
-        } else if matches!(t, Tok::Cmd(c) if c == "cline" || c == "cmidrule" || c == "addlinespace") {
-            // `\cline{2-3}`, `\cmidrule(lr){1-2}`: the command and its argument.
-            a += 1;
-            while let Some(Tok::Text(s)) = toks.get(a) {
-                if s.trim().is_empty() || s.trim_start().starts_with('(') || s.trim_start().starts_with('[') {
-                    a += 1;
-                } else {
-                    break;
+        text = match p.t.get(p.pos) {
+            Some(Tok::Text(s)) => Some(s),
+            Some(Tok::Par) | None => return,
+            _ => None,
+        };
+        p.pos += 1;
+    }
+}
+
+/// A cell's tokens without the rules (`\hline`…) and spaces around them, and the text before them
+/// that shared a token with an argument. `after_break`: the cell follows a `\\`, so it may start
+/// with the space to leave below the row (`\\[2pt]`).
+fn trim_cell(toks: &[Tok], after_break: bool) -> (&[Tok], Option<&str>) {
+    let mut front = Parser::new(toks, 0);
+    if after_break {
+        let _ = front.opt_arg();
+    }
+    while front.pending.is_none() {
+        front.skip_spaces();
+        let Some(Tok::Cmd(c)) = toks.get(front.pos) else { break };
+        let Some((_, args)) = ROW_COMMANDS.iter().find(|(name, _)| name == c) else { break };
+        front.pos += 1;
+        for arg in args.chars() {
+            match arg {
+                'o' => {
+                    let _ = front.opt_arg();
                 }
-            }
-            if toks.get(a) == Some(&Tok::Open) {
-                while let Some(t) = toks.get(a) {
-                    a += 1;
-                    if *t == Tok::Close {
-                        break;
+                'x' => {
+                    let _ = front.opt_arg();
+                    trim_arg(&mut front);
+                    front.skip_spaces();
+                    if front.pending.is_none() && toks.get(front.pos) == Some(&Tok::Open) {
+                        let _ = front.arg_tokens();
                     }
                 }
+                // Without braces, the argument is one character and the rest is text.
+                _ => match next_text(&mut front) {
+                    Some(s) => {
+                        let mut rest = skip_blank(s).chars();
+                        rest.next();
+                        front.pending = Some(rest.as_str()).filter(|rest| !skip_blank(rest).is_empty());
+                    }
+                    None => {
+                        let _ = front.arg_tokens();
+                    }
+                },
             }
-        } else {
-            break;
         }
     }
-    let mut b = toks.len();
-    while b > a && toks.get(b - 1).is_some_and(skip) {
-        b -= 1;
+    let mut end = toks.len();
+    while end > front.pos
+        && toks.get(end - 1).is_some_and(|t| match t {
+            Tok::Cmd(c) => ROW_COMMANDS.iter().any(|(name, _)| name == c),
+            Tok::Text(s) => s.trim().is_empty(),
+            _ => false,
+        })
+    {
+        end -= 1;
     }
-    toks.get(a..b).unwrap_or_default()
+    (toks.get(front.pos..end).unwrap_or_default(), front.pending)
 }

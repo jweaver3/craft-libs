@@ -40,7 +40,7 @@ fn arg_token_reads(n: usize) {
 }
 
 /// `s` without its leading whitespace. Counts the whitespace and the byte after it as read.
-fn skip_blank(s: &str) -> &str {
+pub(super) fn skip_blank(s: &str) -> &str {
     let rest = s.trim_start();
     opt_arg_reads(s.len().saturating_sub(rest.len()).saturating_add(1));
     rest
@@ -182,7 +182,7 @@ pub(super) struct Parser<'a> {
     ctx: Ctx,
     /// Text that followed an optional argument's `]` in the same token, emitted next. A slice
     /// of the token, so reading `[]` after `[]` copies nothing.
-    pending: Option<&'a str>,
+    pub(super) pending: Option<&'a str>,
     /// Open lists: ordered?
     lists: Vec<bool>,
     page_break: bool,
