@@ -1164,7 +1164,9 @@ impl Writer {
                     pt(-hanging),
                     pt(indent)
                 );
-                if *ordered {
+                // A level without a number shows its other text, if any: a bullet would add a sign.
+                let unnumbered = out.label.is_some_and(|lb| lb.format == craft_wordmodel::section::NumFormat::None);
+                if *ordered || unnumbered {
                     let fmt = ["1", "a", "i"].get(l % 3).copied().unwrap_or("1");
                     // The level's own label, else WordCraft's default for the level.
                     let attrs = match out.label {
