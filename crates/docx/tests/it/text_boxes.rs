@@ -111,6 +111,52 @@ fn hostile_links_read_without_chains_running_wild() {
 }
 
 #[test]
+fn text_boxes_past_the_part_limit_are_kept_without_text() {
+    // The part limit of `craft_docx`'s reader (`MAX_PARTS`); empty footnotes, read first, use it up.
+    const LIMIT: usize = 50_000;
+    let text = "<w:txbxContent><w:p><w:r><w:t>Text</w:t></w:r></w:p></w:txbxContent>";
+    let vml = |inner: &str| format!(r#"<w:p><w:r><w:pict><v:shape style="width:100pt;height:40pt">{inner}</v:shape></w:pict></w:r></w:p>"#);
+    let body = [
+        wsp(r#"<wps:linkedTxbx id="7" seq="1"/>"#),
+        wsp(&format!("<wps:txbx>{text}</wps:txbx>")),
+        vml(&format!("<v:textbox>{text}</v:textbox>")),
+        vml(r#"<v:textpath string="Art"/>"#),
+    ]
+    .concat();
+    let relationship = |kind: &str, target: &str| {
+        format!(
+            r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/{kind}" Target="{target}"/></Relationships>"#
+        )
+    };
+    // The number of shapes read, and of parts made, from a file with `body` and `notes` footnotes.
+    let read = |body: &str, notes: usize| {
+        let doc = format!(
+            r#"<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"><w:body>{body}</w:body></w:document>"#
+        );
+        let notes: String = (1..=notes).map(|id| format!(r#"<w:footnote w:id="{id}"/>"#)).collect();
+        let notes = format!(r#"<w:footnotes xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">{notes}</w:footnotes>"#);
+        let d = craft_docx::read(&zip(&[
+            ("_rels/.rels", relationship("officeDocument", "word/document.xml").as_bytes()),
+            ("word/_rels/document.xml.rels", relationship("footnotes", "footnotes.xml").as_bytes()),
+            ("word/footnotes.xml", notes.as_bytes()),
+            ("word/document.xml", doc.as_bytes()),
+        ]))
+        .unwrap();
+        let mut shapes = 0;
+        d.objects_in_reading_order(&mut |o| shapes += usize::from(matches!(o, InlineObject::Shape { .. })));
+        (shapes, d.parts.len())
+    };
+    assert_eq!(read(&body, 10), (4, 14), "each kind of box has its text");
+    assert_eq!(read(&body, LIMIT - 1), (4, LIMIT), "only the first box has room for its text");
+    // With room for one more part, the outer box takes it, so the box in its text is still shown.
+    let within = |inner: &str| format!("<w:txbxContent>{inner}</w:txbxContent>");
+    let nested = wsp(&format!("<wps:txbx>{}</wps:txbx>", within(&wsp(&format!("<wps:txbx>{text}</wps:txbx>")))));
+    assert_eq!(read(&nested, LIMIT - 1), (2, LIMIT), "a DrawingML box in a box");
+    let nested = vml(&format!("<v:textbox>{}</v:textbox>", within(&vml(&format!("<v:textbox>{text}</v:textbox>")))));
+    assert_eq!(read(&nested, LIMIT - 1), (2, LIMIT), "a VML box in a box");
+}
+
+#[test]
 fn vml_text_boxes_keep_their_inset_fit_and_anchor() {
     // ECMA-376 Part 4 §19.1.2.22: `inset="l,t,r,b"`, each one left out keeping the default
     // (0.1in, 0.05in); `mso-fit-shape-to-text` resizes the shape to its text; `v-text-anchor`
