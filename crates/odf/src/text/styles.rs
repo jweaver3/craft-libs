@@ -84,18 +84,16 @@ impl FmtDelta {
                 let size = f.size.unwrap_or(12.0);
                 x.position = Some((r / 100.0 * size).clamp(-1584.0, 1584.0)).filter(|p| *p != 0.0);
             }
-            // An explicit "off" only cancels what a parent style set (capitals are kept: a
-            // paragraph's or span's style may set them too).
-            if self.strike == Some(false) {
+            // An explicit "off" or usual value stays said, as a paragraph's or span's style, or the
+            // document's own, may set another. (A strike's is said above.)
+            if self.strike == Some(false) || x.double_strike == Some(false) {
                 x.double_strike = None;
             }
-            for b in [&mut x.double_strike, &mut x.hidden, &mut x.outline, &mut x.shadow, &mut x.emboss, &mut x.engrave] {
-                if *b == Some(false) {
-                    *b = None;
-                }
+            match (x.emboss, x.engrave) {
+                (Some(true), Some(false)) => x.engrave = None,
+                (Some(false), Some(true)) => x.emboss = None,
+                _ => {}
             }
-            x.spacing = x.spacing.filter(|s| *s != 0.0);
-            x.scale = x.scale.filter(|s| *s != 100.0);
             f.extra = (x != craft_wordmodel::props::CharProps::default()).then(|| Box::new(x));
         }
     }
@@ -476,6 +474,8 @@ pub(super) struct ParaLook {
     /// paragraph is in, by its ODF name; the formatting above is then only what the automatic
     /// styles over it add.
     pub(super) named: Option<String>,
+    /// A common style that isn't based on Standard, which has a look of its own.
+    pub(super) apart: bool,
     /// The paragraph's left indent over its whole style chain, points: where tab stops are
     /// measured from when they are measured from the indent.
     pub(super) tab_origin: f32,
@@ -1661,6 +1661,65 @@ impl Styles {
         self.chain(name).iter().find_map(|(_, s)| s.cell_direction).unwrap_or_default()
     }
 
+    /// What Standard says of text and alignment besides the document's defaults (its font, size,
+    /// colour and languages, read by the methods above): the look of the document's Normal style.
+    pub(super) fn standard_look(&self) -> (craft_wordmodel::props::CharProps, Option<Align>) {
+        let mut fmt = Fmt::default();
+        let mut align = None;
+        for (_, s) in self.chain("Standard").iter().rev().filter(|(_, s)| !s.auto) {
+            s.fmt.apply(&mut fmt);
+            align = s.align.or(align);
+        }
+        let chr = craft_wordmodel::props::CharProps {
+            font: None,
+            font_ea: None,
+            font_cs: None,
+            size: None,
+            size_cs: None,
+            color: None,
+            kern: None,
+            lang: None,
+            lang_ea: None,
+            lang_bidi: None,
+            ..craft_flow::char_props(&fmt)
+        };
+        (chr, align)
+    }
+
+    /// What undoes Standard's look on the text of a paragraph that isn't based on it: its
+    /// formatting that text can state the lack of.
+    fn standard_undone(&self) -> Fmt {
+        use craft_wordmodel::props::{CharProps, EmphasisMark};
+        let (chr, _) = self.standard_look();
+        let off = |on: Option<bool>| (on == Some(true)).then_some(false);
+        let x = CharProps {
+            bold: off(chr.bold),
+            italic: off(chr.italic),
+            underline: chr.underline.filter(|u| *u != Underline::None).map(|_| Underline::None),
+            strike: off(chr.strike).or(off(chr.double_strike)),
+            caps: off(chr.caps),
+            small_caps: off(chr.small_caps),
+            hidden: off(chr.hidden),
+            outline: off(chr.outline),
+            shadow: off(chr.shadow),
+            emboss: off(chr.emboss),
+            engrave: off(chr.engrave),
+            bold_cs: off(chr.bold_cs),
+            italic_cs: off(chr.italic_cs),
+            spacing: chr.spacing.map(|_| 0.0),
+            scale: chr.scale.map(|_| 100.0),
+            position: chr.position.map(|_| 0.0),
+            emphasis: chr.emphasis.map(|_| EmphasisMark::None),
+            ..Default::default()
+        };
+        Fmt { extra: (x != CharProps::default()).then(|| Box::new(x)), ..Default::default() }
+    }
+
+    /// Whether Standard has a look that a style not based on it must be kept from taking.
+    fn standard_has_look(&self) -> bool {
+        self.standard_look() != Default::default()
+    }
+
     /// Paragraph kind, alignment, page break, rule, keep-with-next and base formatting. The text formatting of
     /// every style in the chain applies (automatic and common, ODF 1.3 §16.2 inheritance), except
     /// the style that gives the paragraph its kind and that style's ancestors: their formatting
@@ -1686,7 +1745,9 @@ impl Styles {
         found
             .into_iter()
             .map(|(kind, _, name)| {
-                let chain: Vec<_> = self.chain(name).into_iter().filter(|(n, _)| *n != "Standard").collect();
+                let chain = self.chain(name);
+                let apart = self.standard_has_look() && !chain.iter().any(|(n, _)| *n == "Standard");
+                let chain: Vec<_> = chain.into_iter().filter(|(n, _)| *n != "Standard").collect();
                 let mut fmt = Fmt::default();
                 let mut spacing = Spacing::default();
                 for (_, s) in chain.iter().rev() {
@@ -1706,6 +1767,7 @@ impl Styles {
                 (
                     kind,
                     ParaLook {
+                        apart,
                         kind,
                         align,
                         keep_next,
@@ -1797,6 +1859,7 @@ impl Styles {
             }
         }
         let look = ParaLook {
+            apart: s.parent.is_none() && self.standard_has_look(),
             align: s.align,
             keep_next: s.keep_next == Some(true),
             fmt,
@@ -1855,10 +1918,15 @@ impl Styles {
         });
         let kind_at = named_at.unwrap_or(kind_at);
         let align = if named.is_some() { chain.iter().take(kind_at).find_map(|(_, s)| s.align) } else { chain.iter().find_map(|(_, s)| s.align) };
+        // An automatic style based on nothing: the paragraph is in Normal, and says itself that it
+        // doesn't look as Standard.
+        let apart =
+            named.is_none() && kind == Kind::Normal && self.standard_has_look() && chain.last().is_some_and(|(_, s)| s.auto && s.parent.is_none());
+        let align = align.or_else(|| self.standard_look().1.filter(|_| apart).map(|_| Align::Left));
         let pb = chain.iter().take_while(|(_, s)| s.auto).any(|(_, s)| s.page_break);
         let column_break = !pb && chain.iter().take_while(|(_, s)| s.auto).any(|(_, s)| s.column_break);
         let rule = chain.iter().any(|(_, s)| s.border_bottom);
-        let mut f = Fmt::default();
+        let mut f = if apart { self.standard_undone() } else { Fmt::default() };
         let mut spacing = Spacing::default();
         for (_, s) in chain.iter().take(kind_at).rev().filter(|(n, s)| s.auto || *n != "Standard") {
             s.fmt.apply(&mut f);
@@ -1905,6 +1973,7 @@ impl Styles {
             shading: shading.flatten(),
             shading_auto: shading == Some(None),
             named,
+            apart: false,
             contextual,
             rtl,
             tab_origin,

@@ -4,6 +4,12 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-odf: an ODT's Default Paragraph Style keeps bold, italic, spacing and alignment
+
+- Bold, italic, underline, letter spacing and the like, and the alignment, that the file's
+  Default Paragraph Style (Standard) sets are read into the Normal style, so plain text and the
+  styles based on it show them. A style that isn't based on it doesn't take them.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
