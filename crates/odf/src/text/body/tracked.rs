@@ -168,6 +168,7 @@ impl Body<'_> {
         }
         let mut rest = Para { kind: cur.kind, list: cur.list, align: cur.align, ..Default::default() };
         // The host paragraph now ends at the first deleted paragraph's mark.
+        self.content_control.drop_open(&mut cur);
         cur.mark_del = Some(Box::new(mark.clone()));
         cur.mark_ins = first_mark_ins;
         self.finish_para(cur);

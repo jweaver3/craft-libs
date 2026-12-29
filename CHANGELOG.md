@@ -4,6 +4,13 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-odf: Word's content controls stay inline text fields in ODT
+
+- A plain text, date, check box, drop-down or combo box control from a Word document is saved as
+  LibreOffice's content control: its text stays text, in its own font and date format. It was a form
+  control, a box of another size that showed `3 August 2026` as `08/03/26`.
+- LibreOffice's content controls open as content controls. They opened as plain text.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
