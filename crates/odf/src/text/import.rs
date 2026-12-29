@@ -5,8 +5,23 @@ use super::xml::{Attrs, Ev, events, get, length, local};
 use super::{Columns, Document, FBlock, Flow, HashMap, Meta, Para, SectionProps, model, page_parts};
 use std::sync::Arc;
 
+/// The text of a part, as UTF-8 without a byte-order mark: the reader's places in its markup
+/// ([`super::xml::events_at`]) are places in that, and markup kept as read is cut out by them.
+/// One that was in UTF-16 loses its XML declaration, which may say so: a part can be saved as read.
 pub(super) fn read_entry(z: &mut crate::Package<'_>, name: &str) -> Option<Vec<u8>> {
-    z.read(name).ok().flatten()
+    let part = z.read(name).ok().flatten()?;
+    Some(match craft_xml::to_utf8(&part) {
+        std::borrow::Cow::Borrowed(text) if text.len() == part.len() => part,
+        std::borrow::Cow::Borrowed(text) => text.to_vec(),
+        std::borrow::Cow::Owned(mut text) => {
+            if text.starts_with(b"<?xml")
+                && let Some(end) = text.windows(2).position(|w| w == b"?>")
+            {
+                text.drain(..end + 2);
+            }
+            text
+        }
+    })
 }
 
 /// How the reader opens a package: as [`crate::Limits::DEFAULT`], each file at most [`MAX_ENTRY`].

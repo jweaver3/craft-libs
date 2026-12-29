@@ -4,6 +4,9 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-odf: an ODT with a byte-order mark is saved intact
+- Opening an ODT whose XML starts with a byte-order mark and saving it gave a damaged file that other programs refuse. Files with UTF-16 XML open and save too.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

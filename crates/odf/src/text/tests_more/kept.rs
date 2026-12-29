@@ -6,7 +6,7 @@
 //! the purpose, with our own text: never a file or text taken from LibreOffice, a bug tracker,
 //! another application's templates or anyone else's document, so every sample can be committed.
 
-use crate::text::tests::{NS_T, content_of, package, styles_of};
+use crate::text::tests::{NS_T, content_of, entry, package, styles_of, zip_of};
 use crate::text::{export, import};
 use craft_wordmodel::Pos;
 
@@ -45,6 +45,39 @@ fn an_unedited_paragraph_is_written_as_it_was_read() {
     assert_eq!(back.body[0].as_para().unwrap().text, d.body[0].as_para().unwrap().text);
     // Saved again, still as read.
     assert!(content_of(&export(&back).unwrap()).contains(PARA));
+}
+
+/// Markup is cut out of the part by its places in it, whatever a byte-order mark or UTF-16 adds.
+#[test]
+fn a_part_with_a_byte_order_mark_is_written_as_it_was_read() {
+    use std::io::Write;
+    let para = r#"<text:p text:style-name="Standard">Größe <text:span>one</text:span></text:p>"#;
+    let content = format!(
+        r#"<office:document-content {NS_T}><office:body><office:text>{para}<text:p>two</text:p></office:text></office:body></office:document-content>"#
+    );
+    let utf16 = |bytes: fn(u16) -> [u8; 2]| std::iter::once(0xFEFF).chain(content.encode_utf16()).flat_map(bytes).collect::<Vec<u8>>();
+    for part in [format!("\u{FEFF}{content}").into_bytes(), utf16(u16::to_le_bytes), utf16(u16::to_be_bytes)] {
+        let mut z = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        for (name, data) in [("mimetype", b"application/vnd.oasis.opendocument.text".as_slice()), ("content.xml", &part)] {
+            z.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
+            z.write_all(data).unwrap();
+        }
+        let saved = content_of(&export(&import(&z.finish().unwrap().into_inner()).unwrap()).unwrap());
+        assert!(saved.replace('\n', "").contains(&format!("{para}<text:p>two</text:p>")), "{saved}");
+        craft_xml::Options::default().strict().parse(saved.as_bytes()).unwrap();
+    }
+}
+
+#[test]
+fn settings_read_as_utf_16_are_not_saved_as_saying_so() {
+    let content = format!(
+        r#"<office:document-content {NS_T}><office:body><office:text><text:p>a</text:p></office:text></office:body></office:document-content>"#
+    );
+    let settings = r#"<?xml version="1.0" encoding="UTF-16"?><office:document-settings xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:config="urn:oasis:names:tc:opendocument:xmlns:config:1.0"><office:settings><config:config-item-set config:name="ooo:configuration-settings"><config:config-item config:name="Own" config:type="boolean">true</config:config-item></config:config-item-set></office:settings></office:document-settings>"#;
+    let utf16: Vec<u8> = std::iter::once(0xFEFF).chain(settings.encode_utf16()).flat_map(u16::to_le_bytes).collect();
+    let file = zip_of(&[("content.xml", content.as_bytes()), ("settings.xml", &utf16)]);
+    let saved = entry(&export(&import(&file).unwrap()).unwrap(), "settings.xml");
+    assert!(saved.contains(r#"config:name="Own""#) && !saved.contains("UTF-16"), "{saved}");
 }
 
 #[test]
