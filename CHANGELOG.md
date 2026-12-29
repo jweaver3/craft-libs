@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-svg: elements that draw nothing no longer refuse a drawing
+
+- `paths::import` skips a drawing's metadata and elements of other namespaces, such as the licence Inkscape saves as RDF, and reads a `<path>` without `d` or a polygon without `points` as nothing. Each of them stopped the import.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

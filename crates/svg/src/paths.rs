@@ -705,6 +705,15 @@ fn import_node<'a, 'input, K: Kind>(
     Ok(())
 }
 
+/// Whether `node` is an element that can draw something, itself or through its children: not a
+/// description of the drawing, nor an application's own element (Inkscape's `sodipodi:namedview`,
+/// the RDF of a licence), which SVG readers skip with all it holds.
+fn can_draw(node: roxmltree::Node<'_, '_>) -> bool {
+    let tag = node.tag_name();
+    // A drawing without `xmlns` is read as SVG.
+    tag.namespace().is_none_or(|ns| ns == crate::write::SVG_NS) && !matches!(tag.name(), "title" | "desc" | "metadata")
+}
+
 fn import_element<'a, 'input, K: Kind>(
     node: roxmltree::Node<'a, 'input>,
     inherited: ImportState<K>,
@@ -717,6 +726,9 @@ fn import_element<'a, 'input, K: Kind>(
     }
     if depth > MAX_SVG_DEPTH {
         return Err(svg_error(context.path_name, "SVG nesting exceeds 128 levels"));
+    }
+    if !can_draw(node) {
+        return Ok(());
     }
     let tag = node.tag_name().name();
     // Definitions are not drawable content unless instantiated via `<use>`;
@@ -819,6 +831,9 @@ fn import_element<'a, 'input, K: Kind>(
                 context.id_index.get(id).copied().ok_or_else(|| svg_error(context.path_name, &format!("<use> references missing id #{id}")))?;
             if !matches!(target.tag_name().name(), "g" | "symbol" | "path" | "rect" | "circle" | "ellipse" | "line" | "polyline" | "polygon") {
                 return Err(svg_error(context.path_name, &format!("<use> reference #{id} targets unsupported <{}>", target.tag_name().name())));
+            }
+            if !can_draw(target) {
+                return Ok(());
             }
             let x = use_viewport_length(node, "x", 0.0, context.path_name)?;
             let y = use_viewport_length(node, "y", 0.0, context.path_name)?;
@@ -1027,7 +1042,7 @@ fn clip_region<K>(
         ));
         return Ok(None);
     };
-    if target.tag_name().name() != "clipPath" {
+    if target.tag_name().name() != "clipPath" || !can_draw(target) {
         context.warn(format!("{}: clip-path targets {}, not a <clipPath>; imported unclipped", label(node), label(target)));
         return Ok(None);
     }
@@ -1044,15 +1059,13 @@ fn clip_region<K>(
         space = compose(space, local);
     }
     let mut pieces = Vec::new();
-    for child in target.children().filter(|n| n.is_element()) {
+    for child in target.children().filter(|n| n.is_element() && can_draw(*n)) {
         let tag = child.tag_name().name();
         if child.attribute("display") == Some("none") {
             continue;
         }
         if !matches!(tag, "path" | "rect" | "circle" | "ellipse" | "line" | "polyline" | "polygon") {
-            if !matches!(tag, "title" | "desc" | "metadata") {
-                context.warn(format!("{}: {} inside a clip path is not supported; it adds nothing to the clip", label(target), label(child)));
-            }
+            context.warn(format!("{}: {} inside a clip path is not supported; it adds nothing to the clip", label(target), label(child)));
             continue;
         }
         let Some((path, drawable)) = geometry_for(child, context.path_name)? else {
@@ -1092,7 +1105,8 @@ fn geometry_for(node: roxmltree::Node<'_, '_>, path_name: &str) -> Result<Option
         "svg" | "g" | "defs" | "symbol" | "clipPath" | "mask" | "pattern" | "title" | "desc" | "metadata" | "style" | "stop" | "namedview"
         | "guide" | "perspective" => return Ok(None),
         "path" => {
-            let d = node.attribute("d").ok_or_else(|| svg_error(path_name, "<path> has no d attribute"))?;
+            // Without its data it draws nothing (SVG 2), like a polygon without points.
+            let Some(d) = node.attribute("d") else { return Ok(None) };
             BezPath::from_svg(&smooth_starts(d)).map_err(|e| svg_error(path_name, &format!("bad path data: {e}")))?
         }
         "rect" => {
@@ -1139,7 +1153,7 @@ fn geometry_for(node: roxmltree::Node<'_, '_>, path_name: &str) -> Result<Option
             p
         }
         "polyline" | "polygon" => {
-            let points = node.attribute("points").ok_or_else(|| svg_error(path_name, &format!("<{tag}> has no points attribute")))?;
+            let Some(points) = node.attribute("points") else { return Ok(None) };
             points_path(points, tag == "polygon", path_name)?
         }
         "text" | "tspan" | "image" | "foreignObject" => {
@@ -1457,7 +1471,12 @@ pub(crate) fn parse_stylesheets(
     let mut rules = Vec::new();
     let mut dropped = 0usize;
     let mut warn = |message: String| push_warning(warnings, &mut dropped, message);
-    for node in root.descendants().filter(|node| node.is_element() && node.tag_name().name() == "style") {
+    // An application's own `style` element is no stylesheet; an XHTML one is, as in a browser.
+    let is_stylesheet = |node: &roxmltree::Node<'_, '_>| {
+        let tag = node.tag_name();
+        tag.name() == "style" && tag.namespace().is_none_or(|ns| [crate::write::SVG_NS, "http://www.w3.org/1999/xhtml"].contains(&ns))
+    };
+    for node in root.descendants().filter(is_stylesheet) {
         if let Some(media) = node.attribute("media")
             && !matches!(media.trim(), "" | "all" | "screen")
         {
@@ -2356,6 +2375,43 @@ mod tests {
         assert_eq!(got.groups[1].parent, Some(0));
         assert!(got.groups[1].attributes.is_empty());
         assert_eq!(got.shapes.iter().map(|s| s.group).collect::<Vec<_>>(), [Some(1), Some(0), None]);
+    }
+
+    #[test]
+    fn elements_that_draw_nothing_do_not_refuse_the_drawing() {
+        // Metadata as Inkscape saves it, an element of its own, and shapes without geometry.
+        let got = read(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:x="urn:an-app">
+                 <metadata><rdf:RDF><x:path d="M5 5L6 6"/></rdf:RDF></metadata>
+                 <x:data><path d="M5 5L6 6"/></x:data>
+                 <desc><comment>a note</comment></desc>
+                 <path id="empty"/><polygon/><polyline/>
+                 <path id="art" d="M0 0L1 1"/>
+               </svg>"#,
+        );
+        let labels: Vec<&str> = got.shapes.iter().map(|s| s.label.as_str()).collect();
+        assert_eq!(labels, [r#"<path id="art">"#]);
+        assert!(got.warnings.is_empty(), "{:?}", got.warnings);
+        // Nor does what an application's element holds reach the drawing by reference or as style.
+        let got = read(
+            r##"<svg xmlns="http://www.w3.org/2000/svg" xmlns:x="urn:an-app">
+                 <x:data>
+                   <x:symbol id="s"><path d="M5 5L6 6"/></x:symbol>
+                   <x:clipPath id="c"><rect width="1" height="1"/></x:clipPath>
+                   <x:style>path { display: none }</x:style>
+                 </x:data>
+                 <clipPath id="own"><x:rect width="1" height="1"/><rect width="2" height="2"/></clipPath>
+                 <use href="#s"/>
+                 <path id="art" d="M0 0L1 1" clip-path="url(#c)"/>
+                 <path id="clipped" d="M0 0L1 1" clip-path="url(#own)"/>
+               </svg>"##,
+        );
+        let labels: Vec<&str> = got.shapes.iter().map(|s| s.label.as_str()).collect();
+        assert_eq!(labels, [r#"<path id="art">"#, r#"<path id="clipped">"#]);
+        assert!(got.shapes[0].clips.is_empty());
+        assert_eq!(got.clips.iter().map(|c| c.pieces.len()).collect::<Vec<_>>(), [1]);
+        // An unknown element of SVG's own still stops the import: it could be art.
+        fails(r#"<svg xmlns="http://www.w3.org/2000/svg"><blob/></svg>"#, "unsupported SVG element <blob>");
     }
 
     #[test]
