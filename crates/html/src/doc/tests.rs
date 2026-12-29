@@ -875,6 +875,20 @@ fn word_html_rowspan_with_explicit_vmerge_continue_no_duplicate_cell() {
 }
 
 #[test]
+fn a_merged_cells_borders_and_background_reach_every_row() {
+    let html = "<table><tr><td rowspan=3 style='border:2px solid red;background:#ffee88'>A</td><td>1</td></tr><tr><td>2</td></tr><tr><td>3</td></tr></table>";
+    let doc = import(html);
+    let t = doc.body.iter().find_map(|b| b.as_table()).unwrap();
+    let first = &t.rows[0].cells[0].props;
+    assert!(first.borders.is_some() && first.shading.is_some());
+    // The cells below it, whose edges are the merged cell's there.
+    for row in &t.rows[1..] {
+        assert_eq!((row.cells[0].props.borders, row.cells[0].props.shading), (first.borders, first.shading));
+        assert_ne!(row.cells[1].props.shading, first.shading);
+    }
+}
+
+#[test]
 fn to_doc_normalises_row_0_continue_cell() {
     use craft_wordmodel::props::VMerge;
     // Case 1: Row 0 has continue and Row 1 has continue -> Row 0 normalised to Restart.

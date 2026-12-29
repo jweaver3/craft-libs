@@ -1067,7 +1067,7 @@ impl FTable {
         const MAX_COVERED_WORK: usize = 1 << 17;
         let mut work = 0usize;
         let nrows = self.rows.len();
-        for r in 0..nrows {
+        'rows: for r in 0..nrows {
             let mut g = 0usize;
             let mut ci = 0usize;
             while let Some(c) = self.rows.get(r).and_then(|row| row.get(ci)) {
@@ -1076,7 +1076,7 @@ impl FTable {
                     for k in 1..rs {
                         work += 1;
                         if work > MAX_COVERED_WORK {
-                            return;
+                            break 'rows;
                         }
                         let Some(row) = self.rows.get_mut(r + k) else { break };
                         // Find the index in that row at grid column `g`.
@@ -1103,6 +1103,31 @@ impl FTable {
                 g += span;
                 ci += 1;
             }
+        }
+        self.dress_covered();
+    }
+
+    /// Give each cell [`Self::insert_covered`] added the borders and shading of the merged cell it
+    /// is part of, from the row above: the edges of a merged cell in a row are drawn as that row's
+    /// cell says.
+    fn dress_covered(&mut self) {
+        // The cells of the row above: the grid column each ends before, and its look.
+        let mut above = Vec::new();
+        for row in &mut self.rows {
+            let mut looks = Vec::with_capacity(row.len());
+            let mut over = above.iter().peekable();
+            let mut g = 0usize;
+            for c in row {
+                while over.next_if(|(end, _)| *end <= g).is_some() {}
+                if c.synthetic_covered
+                    && let Some((_, look)) = over.peek()
+                {
+                    (c.borders, c.shading) = *look;
+                }
+                g += c.colspan.clamp(1, 63) as usize;
+                looks.push((g, (c.borders, c.shading)));
+            }
+            above = looks;
         }
     }
 }
