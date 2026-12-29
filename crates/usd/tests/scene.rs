@@ -267,3 +267,41 @@ fn decoded_budget_and_invalid_inputs_are_enforced() {
     assert!(matches!(write_usdc(&bad_target), Err(SceneError::Invalid(_))));
     assert_eq!(MAX_DEPTH, 128);
 }
+
+#[test]
+fn usda_strings_take_escapes_and_quotes() {
+    // As Pixar's library writes them, then other escapes it reads.
+    let cases = [
+        (r#""q\"'""#, "q\"'"),
+        (r#""\x01\x7f\ta\\""#, "\u{1}\u{7f}\ta\\"),
+        ("\"\"\"q\\\"'\n\"\"\"", "q\"'\n"),
+        ("\"\"\"'\n\\\"\"\"\"", "'\n\""),
+        ("'''é\n\"'''", "é\n\""),
+        ("\"\"\"a\\\\n\\r\n\"\"\"", "a\\n\r\n"),
+        (r#""""a""b"c""""#, r#"a""b"c"#),
+        (r#""\101\x42\x4g\07z\1234\q\xc3\xa9""#, "AB\u{4}g\u{7}zS4qé"),
+        (r#""""#, ""),
+        (r#""""""""#, ""),
+    ];
+    for (text, want) in cases {
+        // The same string in a prim's metadata, before a value, must not end early.
+        let layer =
+            format!("#usda 1.0\n(\n    doc = {text}\n)\ndef \"A\" (\n    doc = {text}\n)\n{{\n    string s = {text}\n    int after = 1\n}}\n");
+        let layer = read_layer(layer.as_bytes()).unwrap_or_else(|e| panic!("{text}: {e}"));
+        let value = |name: &str| layer.prims[1].props.get(name).and_then(|p| p.value.clone());
+        assert_eq!(value("s"), Some(Val::Tok(vec![want.into()])), "{text}");
+        assert_eq!(value("after"), Some(Val::Num(vec![1.0])), "{text}");
+    }
+    // The string is the only thing wrong in each layer. The last two end the file with it.
+    let layer = |s: &str| format!("#usda 1.0\ndef \"A\" {{ string s = {s}");
+    for (bad, want) in [
+        (layer("\"a }"), "line 2: unterminated string"),
+        (layer("\"a\n\" }"), "line 2: newline in a string"),
+        (layer("\"\"\"a\\\"\"\" }"), "line 2: unterminated string"),
+        (layer("\"a\\"), "line 2: unterminated string"),
+        (layer("\"\\x"), "line 2: unterminated string"),
+    ] {
+        let error = read_layer(bad.as_bytes()).unwrap_err().to_string();
+        assert!(error.contains(want), "{bad}: {error}");
+    }
+}
