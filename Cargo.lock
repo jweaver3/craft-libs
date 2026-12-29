@@ -3406,6 +3406,7 @@ dependencies = [
  "craft-jxl",
  "craft-media-testkit",
  "craft-metadata",
+ "craft-stream-codecs",
  "craft-tiff",
  "craft-video",
  "crc32fast",

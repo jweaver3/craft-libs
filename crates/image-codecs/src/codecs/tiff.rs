@@ -10,14 +10,14 @@
 //! [`DecodeWarning::MorePages`], and [`decode_page`] opens any directory.
 //!
 //! **Pixels.** The `tiff` crate decompresses one strip or tile at a time (none, LZW, Deflate,
-//! PackBits, with the horizontal and floating-point predictors). The decoder sees the chosen
-//! directory through a byte view whose header points at it ([`Patched`]), so SubIFDs decode
-//! like IFD0. Decoding is banded: the output image is allocated once, at its final size, and
-//! each band of rows (one strip, or one row of tiles, across every plane) is decoded and
-//! converted straight into it, in parallel on native targets. A strip that already has the
-//! output's layout is decoded in place; anything else goes through one strip- or tile-sized
-//! scratch buffer per worker, so no second full-size buffer exists. Image data cut off by the
-//! end of the file leaves the missing chunks empty and adds a [`DecodeWarning::Truncated`].
+//! PackBits and Group 4 fax, with the horizontal and floating-point predictors; Group 3 fax is
+//! decoded here). The decoder sees the chosen directory through a byte view whose header points at
+//! it ([`Patched`]), so SubIFDs decode like IFD0. Decoding is banded: the output image is allocated
+//! once, at its final size, and each band of rows (one strip, or one row of tiles, across every
+//! plane) is decoded and converted straight into it, in parallel on native targets. A strip that
+//! already has the output's layout is decoded in place; anything else goes through one strip- or
+//! tile-sized scratch buffer per worker, so no second full-size buffer exists. Image data cut off
+//! by the end of the file leaves the missing chunks empty and adds a [`DecodeWarning::Truncated`].
 //! [`TiffBands`] runs the same decode a group of bands at a time and hands each group to its
 //! caller, so a document can be filled without the image ever existing whole (#8169).
 //!
@@ -268,6 +268,7 @@ pub fn encode_plain_rgba16(width: u32, height: u32, samples: &[u16]) -> Result<V
 mod bands;
 mod decode;
 mod encode;
+mod fax;
 mod tags;
 mod ycbcr;
 

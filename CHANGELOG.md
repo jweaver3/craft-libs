@@ -4,6 +4,11 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-image-codecs: Group 3 fax TIFFs open
+
+- TIFF files with CCITT Group 3 fax data open: one and two-dimensional T.4 (Compression 3) and plain run lengths
+  (Compression 2), in strips or tiles. A page whose data is damaged or cut off keeps the rows before that and says so.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

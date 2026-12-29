@@ -247,13 +247,17 @@ fn decode_band(
                 scratch.resize(pref.len, 0);
             }
             let buf = scratch.get_mut(..pref.len).ok_or_else(|| err("scratch buffer"))?;
-            match dec.read_chunk_bytes(chunk, buf) {
-                Ok(()) => tally.decoded += 1,
-                Err(e) if is_eof(&e) => {
-                    tally.missing += 1;
-                    continue;
+            if let Some(fax) = &lay.fax {
+                tally = tally + fax.read_chunk(dec.inner(), chunk, stride, buf)?;
+            } else {
+                match dec.read_chunk_bytes(chunk, buf) {
+                    Ok(()) => tally.decoded += 1,
+                    Err(e) if is_eof(&e) => {
+                        tally.missing += 1;
+                        continue;
+                    }
+                    Err(e) => return Err(map_err(e)),
                 }
-                Err(e) => return Err(map_err(e)),
             }
             let x0 = col * lay.cw;
             let n = lay.cw.min(lay.w.saturating_sub(x0));

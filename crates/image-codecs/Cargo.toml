@@ -59,6 +59,7 @@ craft-color = { workspace = true }
 # The HLG OOTF and its inverse (`hlg::Ootf`), which the HLG decode and the AVIF HLG encode use.
 craft-color-transform = { workspace = true }
 craft-dds = { workspace = true }
+craft-stream-codecs = { workspace = true }
 crc32fast = "1.5"
 thiserror = { workspace = true }
 bytemuck = { workspace = true }
