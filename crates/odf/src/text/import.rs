@@ -435,7 +435,8 @@ fn number_headings(doc: &mut Document, levels: &[super::styles::ListLevel]) {
     each_body_para(&mut doc.body, 0, &mut |p| {
         let Some(l) = p.props.outline_level.filter(|_| p.props.numbering.is_none()) else { return };
         let style = styles.resolve_para(&craft_wordmodel::props::ParaProps { style: p.props.style.clone(), ..Default::default() });
-        if style.outline_level.is_none() {
+        // (Text in the default style has none, and is numbered by its own.)
+        if style.outline_level.is_none() && p.props.style.is_some() {
             return;
         }
         let own = (numbered.get(usize::from(l)) == Some(&true)).then_some(NumRef { num: nid, level: l });

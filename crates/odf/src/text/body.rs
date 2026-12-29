@@ -1146,6 +1146,9 @@ impl Body<'_> {
         if let Some(h) = heading {
             match kind {
                 Kind::Heading(k) if k != h.clamp(1, 6) => level = Some(h.clamp(1, 10) - 1),
+                // In the default style: a paragraph of text with an outline level. (With no style
+                // at all, a heading.)
+                Kind::Normal if look.named.is_none() && style.is_some_and(|s| self.styles.is_standard(s)) => level = Some(h.clamp(1, 9) - 1),
                 _ => kind = Kind::Heading(h.clamp(1, 6)),
             }
         }

@@ -4,6 +4,12 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-odf: text with an outline level keeps its look and its list number in ODT
+- A paragraph in the Normal style with an outline level of its own is written to ODT as text at
+  that level, not in the look of Heading 1, and reads back the same.
+- A list item at an outline level whose style isn't a heading style shows its number or letter in
+  LibreOffice.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
