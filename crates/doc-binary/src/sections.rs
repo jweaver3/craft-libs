@@ -10,11 +10,18 @@ use crate::sprm::{self, Prl};
 
 /// Most sections we read.
 const MAX_SECTIONS: usize = 1024;
+/// Most columns of a section.
+const MAX_COLUMNS: u32 = 44;
 
 // Section sprms ([MS-DOC] §2.6.4).
 const S_BKC: u16 = 0x3009;
 const S_TITLE_PAGE: u16 = 0x300A; // sprmSFTitlePage
 const S_CCOLUMNS: u16 = 0x500B;
+const S_DXA_COLUMNS: u16 = 0x900C; // the space between columns
+const S_EVENLY_SPACED: u16 = 0x3005; // sprmSFEvenlySpaced
+const S_COLUMN_WIDTH: u16 = 0xF203; // sprmSDxaColWidth
+const S_COLUMN_SPACING: u16 = 0xF204; // sprmSDxaColSpacing
+const S_LINE_BETWEEN: u16 = 0x3019; // sprmSLBetween
 const S_NFC_PGN: u16 = 0x300E; // sprmSNfcPgn
 const S_PGN_RESTART: u16 = 0x3011; // sprmSFPgnRestart
 const S_PGN_START97: u16 = 0x501C; // sprmSPgnStart97
@@ -58,7 +65,9 @@ pub(crate) fn parse(word: &[u8], table: &[u8], fib: &Fib, revs: &Revisions) -> V
         let mut page_num_start = 0;
         // Sepx: cb u16, then a grpprl of section sprms.
         let mut explicit_orient = false;
-        let mut old_snap: Option<(SectionProps, bool, bool, u32)> = None;
+        // Columns of equal width have no widths of their own, whatever is stated before or after.
+        let mut evenly_spaced = false;
+        let mut old_snap: Option<(SectionProps, bool, bool, u32, bool)> = None;
         let mut prop_rmark = PropRMark::default();
         if let Some(grpprl) =
             word.get(fc_sepx as usize..).and_then(|sepx| sepx.get(..2).map(|b| u16::from_le_bytes([b[0], b[1]]) as usize)).and_then(|cb| {
@@ -69,7 +78,11 @@ pub(crate) fn parse(word: &[u8], table: &[u8], fib: &Fib, revs: &Revisions) -> V
             for prl in sprm::iter(grpprl) {
                 match prl.op {
                     rmark::S_WALL => {
-                        old_snap = if rmark::wall_on(prl.operand) { Some((props.clone(), explicit_orient, restart, page_num_start)) } else { None };
+                        old_snap = if rmark::wall_on(prl.operand) {
+                            Some((props.clone(), explicit_orient, restart, page_num_start, evenly_spaced))
+                        } else {
+                            None
+                        };
                     }
                     rmark::S_PROP_RMARK | rmark::S_PROP_RMARK_90 => prop_rmark.apply(prl.operand),
                     _ => {
@@ -81,6 +94,7 @@ pub(crate) fn parse(word: &[u8], table: &[u8], fib: &Fib, revs: &Revisions) -> V
                         // Property storage (2.2.5) applies records in order. Retain the last
                         // valid start, including the full-width form after its legacy form.
                         match prl.op {
+                            S_EVENLY_SPACED => evenly_spaced = prl.operand.first().is_some_and(|&v| v != 0),
                             S_PGN_RESTART => match prl.operand.first() {
                                 Some(0) => restart = false,
                                 Some(1) => restart = true,
@@ -117,17 +131,26 @@ pub(crate) fn parse(word: &[u8], table: &[u8], fib: &Fib, revs: &Revisions) -> V
         };
         // Without an explicit orientation sprm, infer it from the page shape.
         infer_orient(&mut props, explicit_orient);
-        if let Some((mut old, old_explicit, old_restart, old_page_num_start)) = old_snap
+        keep_whole_widths(&mut props.columns, evenly_spaced);
+        if let Some((mut old, old_explicit, old_restart, old_page_num_start, old_evenly_spaced)) = old_snap
             && let Some(rev) = prop_rmark.revision(revs)
         {
             old.page_num_start = old_restart.then_some(old_page_num_start);
             infer_orient(&mut old, old_explicit);
+            keep_whole_widths(&mut old.columns, old_evenly_spaced);
             old.fmt_change = None;
             props.fmt_change = PropChange::boxed(rev, old);
         }
         out.push(Section { end_cp, props });
     }
     out
+}
+
+/// Columns are of unequal width only when each has one of its own and they are not evenly spaced.
+fn keep_whole_widths(columns: &mut Columns, evenly_spaced: bool) {
+    if evenly_spaced || columns.count < 2 || columns.widths.len() != columns.count as usize || columns.widths.iter().any(|(width, _)| *width <= 0.0) {
+        columns.widths.clear();
+    }
 }
 
 /// Apply a section sprm to the model's section properties. All the measurement sprms here
@@ -155,7 +178,28 @@ fn apply_section(s: &mut SectionProps, prl: &Prl) {
         S_TITLE_PAGE => s.title_page = prl.operand.first().is_some_and(|&v| v != 0),
         S_CCOLUMNS => {
             if let Some(c) = s16(prl) {
-                s.columns = Columns { count: (c as u32).saturating_add(1).min(44), ..Default::default() };
+                s.columns.count = (c as u32).saturating_add(1).min(MAX_COLUMNS);
+            }
+        }
+        S_DXA_COLUMNS => {
+            if let Some(v) = s16(prl) {
+                s.columns.space = tw(v as i32);
+            }
+        }
+        S_LINE_BETWEEN => s.columns.separator = prl.operand.first().is_some_and(|&v| v != 0),
+        // A column's number, then its width or the space after it.
+        S_COLUMN_WIDTH | S_COLUMN_SPACING => {
+            if let [col, b0, b1, ..] = prl.operand
+                && u32::from(*col) < MAX_COLUMNS
+            {
+                let at = usize::from(*col);
+                if s.columns.widths.len() <= at {
+                    s.columns.widths.resize(at + 1, (0.0, 0.0));
+                }
+                if let Some((width, space)) = s.columns.widths.get_mut(at) {
+                    let v = tw(i16::from_le_bytes([*b0, *b1]) as i32);
+                    *(if prl.op == S_COLUMN_WIDTH { width } else { space }) = v;
+                }
             }
         }
         S_NFC_PGN => {

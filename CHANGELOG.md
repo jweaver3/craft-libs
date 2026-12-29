@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-doc-binary: columns keep their widths, spacing and dividing line
+
+- A section's text columns keep their own widths, the space between them and the line between them when a .doc file is read or saved. All columns got the same width, 36 pt apart, without a line.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
