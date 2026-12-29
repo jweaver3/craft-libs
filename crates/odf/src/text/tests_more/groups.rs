@@ -168,6 +168,72 @@ fn a_diagram_is_saved_as_a_group_of_its_drawing() {
     assert!(members.iter().any(|m| m.4 == "Plan"), "its text: {members:?}");
 }
 
+#[test]
+fn a_drawn_charts_bars_and_lines_are_saved() {
+    use craft_wordmodel::graphic::{Graphic, GraphicItem, GraphicKind, PathSeg::*};
+    use craft_wordmodel::props::Rgb;
+    let path = |segs: &[_], fill: Option<Rgb>| GraphicItem::Path {
+        segs: segs.to_vec(),
+        fill,
+        stroke: fill.is_none().then_some(Rgb(0, 0, 0)),
+        stroke_width: 1.0,
+    };
+    let red = Some(Rgb(200, 0, 0));
+    // A smooth series of many points.
+    let mut series = vec![Move(0.0, 50.0)];
+    series.extend((1..400u16).map(|k| f32::from(k) / 4.0).map(|x| Cubic(x - 0.2, 40.0, x - 0.1, 60.0, x, 50.0)));
+    let graphic = Graphic {
+        kind: GraphicKind::Chart,
+        items: vec![
+            path(&[Move(10.0, 90.0), Line(90.0, 90.0)], None),
+            path(&[Move(10.0, 80.0), Line(90.0, 20.0)], None),
+            path(&[Move(20.0, 90.0), Line(20.0, 30.0), Line(40.0, 30.0), Line(40.0, 90.0), Close], red),
+            path(&[Move(50.0, 50.0), Line(70.0, 40.0), Line(90.0, 60.0)], None),
+            // A quarter of a pie.
+            path(&[Move(50.0, 50.0), Line(50.0, 0.0), Cubic(77.6, 0.0, 100.0, 22.4, 100.0, 50.0), Close], red),
+            path(&[Move(f32::NAN, 0.0), Line(1.0, 1.0)], None),
+            // Its ends are finite, but not the way between them.
+            path(&[Move(-1e38, 0.0), Line(1e38, 1.0)], None),
+            // A bar thinner than a point.
+            path(&[Move(10.0, 10.0), Line(10.2, 10.0), Line(10.2, 90.0), Line(10.0, 90.0), Close], red),
+            path(&series, None),
+        ],
+        w: 100.0,
+        h: 100.0,
+        ..Graphic::default()
+    };
+    let mut p = craft_wordmodel::Paragraph::new();
+    let obj = InlineObject::Graphic { w: 200.0, h: 100.0, alt: "Sales".into(), float: Default::default(), graphic: std::sync::Arc::new(graphic) };
+    p.insert_object(0, obj, &Default::default()).unwrap();
+    let mut d = Document::new();
+    d.body = vec![craft_wordmodel::para_block(p)];
+    let saved = export(&d).unwrap();
+    let c = content_of(&saved);
+    assert!(c.contains(r#"svg:x1="20pt" svg:y1="80pt" svg:x2="180pt" svg:y2="20pt""#), "the rising line: {c}");
+    let g = groups(&import(&saved).unwrap());
+    let mut drawn: Vec<_> = g[0].3.iter().skip(1).map(|m| (m.0, m.1, m.2)).collect();
+    let series_drawn = drawn.pop();
+    assert_eq!(
+        drawn,
+        [
+            (ShapeKind::Line, (20.0, 90.0), (160.0, 0.0)),
+            (ShapeKind::Line, (20.0, 20.0), (160.0, 60.0)),
+            (ShapeKind::Freeform, (40.0, 30.0), (40.0, 60.0)),
+            (ShapeKind::Freeform, (100.0, 40.0), (80.0, 20.0)),
+            (ShapeKind::Freeform, (100.0, 0.0), (100.0, 50.0)),
+            (ShapeKind::Freeform, (20.0, 10.0), (1.0, 80.0)),
+        ],
+        "each where the chart draws it, twice as wide"
+    );
+    // The thin bar is as thin in the file (the reader makes a shape at least a point wide).
+    assert!(c.contains(r#"svg:width="0.4pt""#), "{c}");
+    // The bars and the slice are closed.
+    assert_eq!(c.matches(" Z\"").count(), 3, "{c}");
+    let (_, _, (across, _)) = series_drawn.unwrap();
+    // The last of its lines ends at its right edge (in hundredths of a point).
+    assert!(c.contains(&format!(" L{} ", across * 100.0)), "the whole series: {across}");
+}
+
 /// A group anchored to a page stays on that page, and a number on another anchor says nothing.
 #[test]
 fn a_group_anchored_to_a_page_stays_on_that_page() {
