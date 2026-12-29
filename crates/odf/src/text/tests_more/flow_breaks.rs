@@ -54,6 +54,78 @@ fn kept_lines_and_widow_control_are_read_and_written() {
     assert!(c.contains(r#"fo:keep-together="always""#) && c.contains(r#"fo:widows="0" fo:orphans="0""#), "{c}");
 }
 
+/// The page rules of a style reach its paragraphs, through a file and back, in a heading's style
+/// and in one of the document's own; a paragraph can turn them off for itself.
+#[test]
+fn a_styles_page_break_and_kept_lines_survive_a_save() {
+    use craft_wordmodel::props::ParaProps;
+    use std::sync::Arc;
+    let styled = |id: &str, own: ParaProps| {
+        let mut p = craft_wordmodel::Paragraph::with_text(id, Default::default());
+        p.props = ParaProps { style: Some(id.into()), ..own };
+        Arc::new(craft_wordmodel::Block::Para(p))
+    };
+    let rules = ParaProps { page_break_before: Some(true), keep_lines: Some(true), widow_control: Some(false), ..Default::default() };
+    let off = ParaProps { page_break_before: Some(false), keep_lines: Some(false), widow_control: Some(true), ..Default::default() };
+    let mut d = craft_wordmodel::Document::new();
+    let styles = Arc::make_mut(&mut d.styles);
+    styles.get_mut("Heading1").unwrap().para.overlay(&rules);
+    styles.upsert(craft_wordmodel::styles::Style {
+        id: "Chapter".into(),
+        name: "Chapter".into(),
+        based_on: Some("Normal".into()),
+        para: rules,
+        ..Default::default()
+    });
+    d.body = vec![
+        styled("Heading1", ParaProps::default()),
+        styled("Chapter", ParaProps::default()),
+        styled("Chapter", off),
+        styled("Heading2", ParaProps::default()),
+    ];
+    let seen = |d: &craft_wordmodel::Document| -> Vec<(bool, bool, bool)> {
+        paras(d).iter().map(|p| d.styles.resolve_para(p)).map(|p| (p.page_break_before, p.keep_lines, p.widow_control)).collect()
+    };
+    let before = seen(&d);
+    assert_eq!(before[..3], [(true, true, false), (true, true, false), (false, false, true)]);
+    assert!(!before[3].0);
+    assert_eq!(seen(&import(&export(&d).unwrap()).unwrap()), before);
+}
+
+/// A header's automatic styles and the note styles have no style of the document's to stand for
+/// them: what they say stays on the paragraph.
+#[test]
+fn header_and_note_paragraphs_keep_their_styles_page_rules() {
+    let rules = r#"<style:paragraph-properties fo:keep-together="always" fo:widows="0" fo:orphans="0"/>"#;
+    let styles = format!(
+        r#"<office:document-styles {NS_T}><office:styles><style:style style:name="Standard" style:family="paragraph"/><style:style style:name="Footnote" style:family="paragraph" style:parent-style-name="Standard">{rules}</style:style></office:styles><office:automatic-styles><style:page-layout style:name="pm1"/><style:style style:name="MP1" style:family="paragraph" style:parent-style-name="Standard">{rules}</style:style></office:automatic-styles><office:master-styles><style:master-page style:name="Standard" style:page-layout-name="pm1"><style:header><text:p text:style-name="MP1">H</text:p></style:header></style:master-page></office:master-styles></office:document-styles>"#
+    );
+    let content = format!(
+        r#"<office:document-content {NS_T}><office:body><office:text><text:p>x<text:note text:note-class="footnote"><text:note-citation>1</text:note-citation><text:note-body><text:p text:style-name="Footnote">n</text:p></text:note-body></text:note></text:p></office:text></office:body></office:document-content>"#
+    );
+    let d = import(&package(&content, Some(&styles))).unwrap();
+    for kind in [craft_wordmodel::PartKind::Header, craft_wordmodel::PartKind::Footnote] {
+        let part = d.parts.values().find(|p| p.kind == kind).unwrap();
+        let p = d.styles.resolve_para(&part.blocks[0].as_para().unwrap().props);
+        assert_eq!((p.keep_lines, p.widow_control), (true, false), "{kind:?}");
+    }
+}
+
+#[test]
+fn a_paragraph_turns_widow_control_on_though_the_document_is_without() {
+    let styles = format!(
+        r#"<office:document-styles {NS_T}><office:styles><style:default-style style:family="paragraph"><style:paragraph-properties fo:widows="0" fo:orphans="0"/></style:default-style><style:style style:name="Standard" style:family="paragraph"/><style:style style:name="Chapter" style:family="paragraph" style:parent-style-name="Standard"/></office:styles></office:document-styles>"#
+    );
+    let on = r#"<style:paragraph-properties fo:widows="2" fo:orphans="2"/>"#;
+    let content = format!(
+        r#"<office:document-content {NS_T}><office:automatic-styles><style:style style:name="P1" style:family="paragraph" style:parent-style-name="Chapter">{on}</style:style><style:style style:name="P2" style:family="paragraph" style:parent-style-name="Standard">{on}</style:style></office:automatic-styles><office:body><office:text><text:p text:style-name="P1">a</text:p><text:p text:style-name="P2">b</text:p><text:p text:style-name="Chapter">c</text:p></office:text></office:body></office:document-content>"#
+    );
+    let d = import(&package(&content, Some(&styles))).unwrap();
+    let seen = |d: &craft_wordmodel::Document| paras(d).iter().map(|p| d.styles.resolve_para(p).widow_control).collect::<Vec<_>>();
+    assert_eq!(seen(&d), [true, true, false]);
+    assert_eq!(seen(&import(&export(&d).unwrap()).unwrap()), [true, true, false]);
+}
+
 #[test]
 fn a_hyphenated_paragraph_makes_the_document_hyphenate() {
     // Hyphenation is a paragraph's in ODF, the document's in WordCraft: the document hyphenates
