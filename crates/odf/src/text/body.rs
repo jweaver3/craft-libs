@@ -1221,6 +1221,17 @@ impl Body<'_> {
             if let Some(u) = self.item_used.last_mut() {
                 *u = true;
             }
+            if level.label_placed
+                && let Some((indent, hanging)) = level.label.and_then(|l| l.position())
+            {
+                // The label's line; a further paragraph of the item has no label, and no first
+                // line of its own either.
+                let first = if self.para_cont { 0.0 } else { look.first_line - hanging };
+                // The list's indents alone where the paragraph adds nothing to them.
+                let adds = look.tab_origin != 0.0 || look.first_line != 0.0;
+                p.spacing.left = adds.then_some(look.tab_origin + indent);
+                p.spacing.first = adds.then_some(first);
+            }
         } else {
             self.para_cont = false;
         }
