@@ -1178,6 +1178,9 @@ impl Body<'_> {
         if look.rtl == Some(true) {
             p.extra.get_or_insert_with(Default::default).bidi = Some(true);
         }
+        if let Some(snap) = look.snap {
+            p.extra.get_or_insert_with(Default::default).snap_to_grid = Some(snap);
+        }
         if let Some((lines, distance)) = look.drop_cap {
             let x = p.extra.get_or_insert_with(Default::default);
             (x.drop_cap, x.drop_cap_distance) = (Some(lines), (distance > 0.0).then_some(distance));

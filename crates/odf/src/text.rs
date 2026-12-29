@@ -77,6 +77,7 @@ use writer::x;
 use xml::length;
 use xml::{Ev, events, get};
 
+mod page_grid;
 mod page_parts;
 
 #[cfg(test)]

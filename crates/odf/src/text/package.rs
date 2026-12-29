@@ -62,6 +62,9 @@ fn kind_styles(doc: &Document, on_outline: &std::collections::BTreeSet<String>) 
         } else if pp.shading_auto {
             para.push_str(" fo:background-color=\"transparent\"");
         }
+        if let Some(snap) = pp.snap_to_grid {
+            para.push_str(&format!(" style:snap-to-layout-grid=\"{snap}\""));
+        }
         if pp.keep_next == Some(true) {
             para.push_str(" fo:keep-with-next=\"always\"");
         }
@@ -163,6 +166,9 @@ fn custom_styles(doc: &Document, named: &std::collections::BTreeSet<String>, on_
         }
         if pp.bidi == Some(true) {
             attrs.push_str(" style:writing-mode=\"rl-tb\"");
+        }
+        if let Some(snap) = pp.snap_to_grid {
+            attrs.push_str(&format!(" style:snap-to-layout-grid=\"{snap}\""));
         }
         // At the width each side is drawn at, as the paragraph's own borders already are by the
         // time the flow model holds them: ODF has no border that is drawn and takes no room
@@ -403,7 +409,11 @@ fn styles_xml(
         x(&body_font),
         // Widow and orphan control as Normal has it, said either way (the standard leaves it open
         // when unsaid, and readers differ: docs/odf-interpretation.md).
-        widows = if normal.widow_control { " fo:widows=\"2\" fo:orphans=\"2\"" } else { " fo:widows=\"0\" fo:orphans=\"0\"" },
+        widows = [
+            if normal.widow_control { " fo:widows=\"2\" fo:orphans=\"2\"" } else { " fo:widows=\"0\" fo:orphans=\"0\"" },
+            if normal.snap_to_grid { "" } else { " style:snap-to-layout-grid=\"false\"" },
+        ]
+        .concat(),
         size = pt(size),
         size_cs = if doc.styles.default_chr.size_cs.is_none() { format!(" style:font-size-complex=\"{}\"", pt(size)) } else { String::new() },
         background = if let Some(bg) = normal.shading {
@@ -439,6 +449,9 @@ fn styles_xml(
     s.push_str(&notes_configuration(doc));
     if let Some(l) = pages.first().and_then(|(_, sec)| sec.line_numbers.as_ref()) {
         s.push_str(&line_numbering_xml(l));
+    }
+    if pages.iter().any(|(_, sec)| sec.grid_line_pitch().is_some()) {
+        s.push_str(super::page_grid::STANDARD_MODE);
     }
     s.push_str("</office:styles><office:automatic-styles>");
     s.push_str(part_styles);
@@ -860,10 +873,23 @@ fn styles_as_read(doc: &Document, kept: Option<&craft_wordmodel::kept::KeptXml>,
             used.2.entry(name.to_string()).or_insert_with(|| d.clone());
         }
     }
-    let (changed, rewritten) = common_changes(doc, k);
+    let (mut changed, rewritten) = common_changes(doc, k);
+    // The page layouts of a changed page setup are WordCraft's, and so is how their grid is read.
+    if !k.pages_as_read(doc) && styles.contains(super::page_grid::STANDARD_MODE) {
+        changed.insert("common~style:default-page-layout~".to_string());
+    }
     let ours = |id: &str| super::writer::odf_name(id);
     let read = super::kept::file_names(&k.style_ids, &ours);
     super::kept::with_common_as_read(&styles, &k.defs, &k.order, &changed, &rewritten, &read)
+}
+
+/// `styles` with the file's own page layouts and master pages, while nobody changed the page setup.
+fn page_setup_as_read(doc: &Document, kept: Option<&craft_wordmodel::kept::KeptXml>, styles: String) -> String {
+    let Some(k) = kept.filter(|k| k.pages_as_read(doc)) else { return styles };
+    // A grid as read has square cells unless the file's own default page layout says not.
+    let own = k.defs.contains_key("common~style:default-page-layout~");
+    let styles = if own { styles } else { styles.replacen(super::page_grid::STANDARD_MODE, "", 1) };
+    super::kept::with_pages_as_read(&styles, &k.defs, &k.order)
 }
 
 /// The keys of the file's style definitions `doc` has changed since they were read, and what
@@ -1350,11 +1376,7 @@ fn export_as(doc: &Document, mime: &str) -> Result<Vec<u8>, String> {
     // What the paragraphs written as read need, as read (see `super::kept`).
     // Style definitions as read while nobody changed them: the file's own `office:styles`.
     let styles = styles_as_read(doc, kept, styles, &mut w.kept_used);
-    // Page setup as read while nobody changed it: the file's own page layouts and master pages.
-    let styles = match kept.filter(|k| k.pages_as_read(doc)) {
-        Some(k) => super::kept::with_pages_as_read(&styles, &k.defs, &k.order),
-        None => styles,
-    };
+    let styles = page_setup_as_read(doc, kept, styles);
     let (content, styles) = with_kept_defs(content, styles, &w.kept_used, &w.kept_defs);
     // Choose the gap from everything actually written, including unknown retained
     // drawings and master pages. Remapping modeled frames alone can alias an order
@@ -1394,6 +1416,7 @@ fn page_look(doc: &Document, sec: &SectionProps) -> String {
     if let Some(c) = doc.settings.page_color {
         a.push_str(&format!(" fo:background-color=\"#{}\"", c.hex().to_ascii_lowercase()));
     }
+    a.push_str(&super::page_grid::attrs(sec, doc.styles.resolve_char(None, &Default::default()).size));
     a
 }
 

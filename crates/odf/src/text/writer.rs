@@ -436,6 +436,9 @@ impl Writer {
         if let Some(c) = p.extra.as_ref().and_then(|x| x.contextual_spacing) {
             props.push_str(&format!(" style:contextual-spacing=\"{c}\""));
         }
+        if let Some(snap) = p.extra.as_ref().and_then(|x| x.snap_to_grid) {
+            props.push_str(&format!(" style:snap-to-layout-grid=\"{snap}\""));
+        }
         if p.extra.as_ref().and_then(|x| x.bidi) == Some(true) {
             props.push_str(" style:writing-mode=\"rl-tb\"");
         }
