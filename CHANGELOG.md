@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-rtf: floating pictures are read and written
+- A picture in a picture frame (`\shp` with a `pib`) is read with its place, size and text wrapping. LibreOffice writes floating pictures only this way, and they were left out; Word's came in line with the text, from the copy it adds for older readers.
+- A floating picture is saved in such a frame too, with an inline copy for readers without shapes. It was saved in line. A picture placed by a page margin area, such as the right margin, still is.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
