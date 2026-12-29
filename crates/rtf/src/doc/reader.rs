@@ -173,6 +173,8 @@ impl Reader {
             'l' => Some(&mut b.left),
             'b' => Some(&mut b.bottom),
             'r' => Some(&mut b.right),
+            // `\brdrbtw`: the line between this paragraph and the next one like it.
+            'w' => Some(&mut b.between),
             _ => None,
         }
     }
