@@ -55,8 +55,12 @@ pub(crate) fn decode(bytes: &[u8], limits: &Limits, keep_orientation: bool) -> R
     if !keep_orientation && (info.coded_width, info.coded_height) != (w, h) {
         limits.check(info.coded_width, info.coded_height, layout, sample)?;
     }
+    // The coded picture can be larger than the size the container declares (padding to whole coding
+    // blocks), and craft-heif allocates 16-bit samples for all of it before it crops. It checks
+    // `max_pixels` against the coded size, so the byte budget is handed on as pixels too.
+    let coded_pixel_bytes = (layout.channels() * SampleType::U16.bytes()) as u64;
     let options = craft_heif::Options {
-        max_pixels: limits.max_pixels,
+        max_pixels: limits.max_pixels.min(limits.max_alloc / coded_pixel_bytes),
         apply_transforms: !keep_orientation,
         // PhotoCraft's HEIF fixtures and export expectations match Apple's decoder. In
         // particular, its left-sited bilinear chroma reconstruction differs at sharp edges
@@ -132,6 +136,30 @@ mod tests {
         for opts in [crate::DecodeOptions::default(), crate::DecodeOptions { keep_orientation: true, ..Default::default() }] {
             let r = crate::decode_with(&HEIC_RS_BOX_PANIC, &opts);
             assert!(matches!(r, Err(CodecError::Malformed { format: Format::Heif, .. })), "{r:?}");
+        }
+    }
+
+    /// Cameras code whole blocks and declare the smaller visible size (1920 x 1088 for 1920 x 1080).
+    #[cfg(feature = "heif")]
+    #[test]
+    fn feature_config_the_byte_budget_counts_padding_the_container_leaves_out() {
+        use craft_heif::testdata::{Spec, build};
+        // A single picture is refused by its coded size, a grid only by the canvas its payload declares.
+        for (coded, declared) in [(32u32, 24u32), (64, 40)] {
+            let mut bytes = build(&Spec::new(32, coded, &|x, y| [(x * 7 + y) as u16; 3]));
+            // Declare 32 x `declared` for the picture coded as 32 x `coded`.
+            let ispe: Vec<u8> = b"ispe".iter().copied().chain([0; 4]).chain(32u32.to_be_bytes()).chain(coded.to_be_bytes()).collect();
+            let at = bytes.windows(ispe.len()).position(|w| w == ispe).unwrap();
+            bytes[at + 12..at + 16].copy_from_slice(&declared.to_be_bytes());
+            let within = |max_alloc| {
+                let limits = crate::Limits { max_alloc, ..Default::default() };
+                crate::decode_with(&bytes, &crate::DecodeOptions { limits, ..Default::default() })
+            };
+            let rgb16 = |height: u32| u64::from(32 * height * 6);
+            let refused = within(rgb16(declared)).map(|_| ());
+            assert!(matches!(refused, Err(CodecError::LimitExceeded(_))), "the coded picture needs more: {refused:?}");
+            let image = within(rgb16(coded)).unwrap();
+            assert_eq!((image.width(), image.height()), (32, declared));
         }
     }
 }
