@@ -97,10 +97,11 @@ pub(crate) fn anchors(
         let (mut x, mut y) = (tw(xl as i64), tw(yt as i64));
         let (mut w, mut h) = (tw(xr as i64 - xl as i64).clamp(0.0, MAX_PT), tw(yb as i64 - yt as i64).clamp(0.0, MAX_PT));
         let sp = node.sp();
-        let rot = craft_wordmodel::geom::normalize_degrees(if sp.props.rot.is_finite() { sp.props.rot } else { 0.0 });
         // A shape turned by 45°–135° (or 225°–315°) is anchored by its turned bounds: the
-        // unrotated frame has the other aspect, about the same centre.
-        if (45.0..135.0).contains(&rot) || (225.0..315.0).contains(&rot) {
+        // unrotated frame has the other aspect, about the same centre. The angle is the file's own:
+        // turned the other way for a flip, 45° would fall outside.
+        let stored = craft_wordmodel::geom::normalize_degrees(sp.props.rot);
+        if (45.0..135.0).contains(&stored) || (225.0..315.0).contains(&stored) {
             x += (w - h) / 2.0;
             y += (h - w) / 2.0;
             std::mem::swap(&mut w, &mut h);
@@ -108,7 +109,7 @@ pub(crate) fn anchors(
         let mut float = spa_float(flags, &sp.props);
         float.x = x;
         float.y = y;
-        float.rot = rot;
+        float.rot = sp.turn();
         float.flip_h = sp.flip_h();
         float.flip_v = sp.flip_v();
         let obj = match node {
@@ -282,7 +283,7 @@ fn members_into(nodes: &[Node], t: (f32, f32, f32, f32), depth: usize, b: &Build
                 members_into(members, nt, depth + 1, b, pics, out);
             }
             Node::Shape(sp) => {
-                let float = Float { rot: sp.props.rot, flip_h: sp.flip_h(), flip_v: sp.flip_v(), ..Float::default() };
+                let float = Float { rot: sp.turn(), flip_h: sp.flip_h(), flip_v: sp.flip_v(), ..Float::default() };
                 let (w, h) = (fit(ew * sx).max(0.0), fit(eh * sy).max(0.0));
                 if let Some(obj) = leaf(sp, w, h, float, b, pics) {
                     out.push(GroupChild { link: None, x: fit(x0 + ox * sx), y: fit(y0 + oy * sy), obj });

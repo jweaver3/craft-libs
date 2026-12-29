@@ -4,6 +4,11 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-doc-binary: shapes both turned and flipped
+
+- A shape of a `.doc` that is turned and flipped once, on the page or in a group, is turned the way the file draws it.
+  Its angle was taken the other way round.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

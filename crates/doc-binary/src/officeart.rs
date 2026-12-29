@@ -10,6 +10,7 @@ use std::io::Write;
 
 use image::ImageEncoder;
 
+use craft_wordmodel::geom::normalize_degrees;
 use craft_wordmodel::props::Rgb;
 
 /// Deepest container nesting walked (groups inside groups…).
@@ -437,6 +438,12 @@ impl Sp {
     }
     pub(crate) fn flip_v(&self) -> bool {
         self.flags & (1 << 7) != 0
+    }
+    /// The angle of a shape that is flipped first and then turned, as the word model has it: 0 to
+    /// 360 degrees. The file turns the shape first and flips it then, so one flip (not two) turns
+    /// the stored angle the other way.
+    pub(crate) fn turn(&self) -> f32 {
+        normalize_degrees(if self.flip_h() == self.flip_v() { self.props.rot } else { -self.props.rot })
     }
     fn deleted(&self) -> bool {
         self.flags & (1 << 3) != 0
