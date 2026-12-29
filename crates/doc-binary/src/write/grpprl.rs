@@ -6,7 +6,7 @@ use craft_wordmodel::Rgb;
 use craft_wordmodel::props::{
     Align, Border, BorderStyle, Borders, CharProps, Highlight, LineSpacing, ParaProps, TabAlign, TabLeader, TextColor, Underline, VertAlign,
 };
-use craft_wordmodel::section::{NumFormat, PageVAlign, SectionProps, SectionStart};
+use craft_wordmodel::section::{DocGridType, MAX_CHAR_SPACE, NumFormat, PageVAlign, SectionProps, SectionStart};
 
 /// A grpprl being built: Prls appended one by one.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
@@ -93,6 +93,7 @@ const C_SMALL_CAPS: u16 = 0x083A;
 const C_CAPS: u16 = 0x083B;
 const C_VANISH: u16 = 0x083C;
 const C_IMPRINT: u16 = 0x0854;
+const C_USE_GRID: u16 = 0x0868;
 pub(crate) const C_SPEC: u16 = 0x0855;
 const C_EMBOSS: u16 = 0x0858;
 const C_RTL: u16 = 0x085A;
@@ -164,6 +165,7 @@ pub(crate) fn chpx(p: &CharProps, ctx: &mut dyn CharCtx) -> Grpprl {
         (C_CAPS, p.caps),
         (C_VANISH, p.hidden),
         (C_IMPRINT, p.engrave),
+        (C_USE_GRID, p.snap_to_grid),
         (C_EMBOSS, p.emboss),
         (C_RTL, p.rtl),
         (C_BOLD_BI, p.bold_cs),
@@ -433,6 +435,7 @@ const P_TTP: u16 = 0x2417;
 const P_NO_AUTO_HYPH: u16 = 0x242A;
 const P_WIDOW: u16 = 0x2431;
 const P_BIDI: u16 = 0x2441;
+const P_USE_GRID: u16 = 0x2447;
 const P_OUTLVL: u16 = 0x2640;
 const P_CONTEXTUAL: u16 = 0x246D;
 const P_ILVL: u16 = 0x260A;
@@ -514,6 +517,7 @@ pub(crate) fn papx(p: &ParaProps, ctx: &dyn ParaCtx) -> Grpprl {
         (P_NO_AUTO_HYPH, p.suppress_hyphens),
         (P_NO_LINE_NUMB, p.suppress_line_numbers),
         (P_BIDI, p.bidi),
+        (P_USE_GRID, p.snap_to_grid),
     ] {
         if let Some(on) = v {
             g.u8(op, u8::from(on));
@@ -681,6 +685,9 @@ const S_DYA_BOTTOM: u16 = 0x9024;
 const S_DZA_GUTTER: u16 = 0xB025;
 const S_EVENLY_SPACED: u16 = 0x3005;
 const S_BIDI: u16 = 0x3228;
+const S_CLM: u16 = 0x5032;
+const S_DYA_LINE_PITCH: u16 = 0x9031;
+const S_DXT_CHAR_SPACE: u16 = 0x7030;
 
 /// The SEPX grpprl of a section: every page property, so the section reads the same whatever
 /// the reader's defaults.
@@ -746,6 +753,21 @@ pub(crate) fn sepx(s: &SectionProps) -> Grpprl {
     };
     if vjc != 0 {
         g.u8(S_VJC, vjc);
+    }
+    if let Some(grid) = &s.doc_grid {
+        g.u16(
+            S_CLM,
+            match grid.kind {
+                DocGridType::Default => 0,
+                DocGridType::LinesAndChars => 1,
+                DocGridType::Lines => 2,
+                DocGridType::SnapToChars => 3,
+            },
+        );
+        g.u16(S_DYA_LINE_PITCH, twips(grid.line_pitch()) as u16);
+        if grid.char_space != 0 {
+            g.u32(S_DXT_CHAR_SPACE, grid.char_space.clamp(-MAX_CHAR_SPACE, MAX_CHAR_SPACE) as u32);
+        }
     }
     if s.rtl {
         g.u8(S_BIDI, 1);

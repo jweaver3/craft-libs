@@ -8,6 +8,7 @@ use proptest::prelude::*;
 use super::read;
 
 mod drawing;
+mod east_asian_grid;
 mod encrypted;
 mod metadata;
 mod paragraph_shading;
