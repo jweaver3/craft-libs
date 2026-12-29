@@ -1,11 +1,3 @@
-/// A piece of a format section: literal text, a number character (`#`, `0`, `,`, `.`), or the
-/// exponent of a scientific format (`E+` when true, `E-` when false).
-enum Tok {
-    Lit(String),
-    Num(char),
-    Exp(bool),
-}
-
 /// The sections of a format code (positive; negative; zero; text), split outside quotes.
 fn sections(code: &str) -> Vec<&str> {
     let mut out = Vec::new();
@@ -31,125 +23,60 @@ fn first_section(code: &str) -> &str {
     sections(code).first().copied().unwrap_or("")
 }
 
-/// The pieces of one format section. Quoted text, escapes and `[$€-407]` currency symbols are
-/// literal; other brackets (`[Red]`) are dropped; `_x` (room for `x`) is a space; `*x` is dropped.
-fn format_toks(section: &str) -> Vec<Tok> {
-    let mut toks = Vec::new();
-    let mut chars = section.chars().peekable();
-    while let Some(c) = chars.next() {
-        match c {
-            '"' => toks.push(Tok::Lit(chars.by_ref().take_while(|q| *q != '"').collect())),
-            '[' => {
-                let inner: String = chars.by_ref().take_while(|q| *q != ']').collect();
-                if let Some(sym) = currency(&inner) {
-                    toks.push(Tok::Lit(sym.to_string()));
-                }
-            }
-            '\\' => toks.extend(chars.next().map(|n| Tok::Lit(n.to_string()))),
-            '_' => {
-                chars.next();
-                toks.push(Tok::Lit(" ".to_string()));
-            }
-            '*' => {
-                chars.next();
-            }
-            'E' | 'e' if matches!(chars.peek(), Some('+' | '-')) => toks.push(Tok::Exp(chars.next() == Some('+'))),
-            '#' | '0' | ',' | '.' => toks.push(Tok::Num(c)),
-            c => toks.push(Tok::Lit(c.to_string())),
-        }
-    }
-    toks
-}
-
 /// The symbol of a `$€-407` bracket content (`[$€-407]`), if it is one.
 fn currency(inner: &str) -> Option<&str> {
     inner.strip_prefix('$').map(|rest| rest.split('-').next().unwrap_or(""))
 }
 
-/// Tick text for `v` in a number format code (`#,##0`, `0.0`, `0%`, `0.00E+00`, and literal text
-/// such as `"€"0.00` or `#,##0.00 [$€-407]`). A negative number takes the second section when
-/// there is one, which shows it without a minus (`#,##0;(#,##0)`). `General` shows as many
-/// decimals as the step needs.
+/// Tick text for `v` in a number format code, as [`craft_drawingml::numfmt`] shows it. `General`
+/// (as no code, or a date code) shows as many decimals as the tick step needs instead.
 pub(super) fn format_value(v: f64, code: &str, step: f64) -> String {
     let v = if v.abs() < step * 1e-9 { 0.0 } else { v };
-    let secs = sections(code);
-    match secs.get(1) {
-        Some(neg) if v < 0.0 => format_section(-v, neg, step),
-        _ => format_section(v, secs.first().copied().unwrap_or(""), step),
+    let code = general_as_decimals(code, step);
+    let shown: String = format_toks_raw(&code).collect();
+    // These look at the first section, which doesn't show a negative number that has its own.
+    let has_own_section = v < 0.0 && sections(&code).len() > 1;
+    let has_digits = shown.contains(['0', '#', '?']);
+    if !has_own_section && !has_digits && (is_date_code(&code) || matches!(shown.trim(), "" | "@") && !code.contains('"')) {
+        return general(v, step);
     }
+    craft_drawingml::numfmt::format(&code, v, None)
 }
 
-/// `v` in one section of a format code.
-fn format_section(v: f64, section: &str, step: f64) -> String {
-    let toks = format_toks(section);
-    let is_num = |t: &Tok| matches!(t, Tok::Num(_) | Tok::Exp(_));
-    let lit = |r: &[Tok]| -> String {
-        r.iter()
-            .filter_map(|t| match t {
-                Tok::Lit(l) => Some(l.as_str()),
-                _ => None,
-            })
-            .collect()
-    };
-    let (Some(s), Some(e)) = (toks.iter().position(is_num), toks.iter().rposition(is_num)) else { return general(v, step) };
-    let body = toks.get(s..=e).unwrap_or(&[]);
-    let (pre, suf) = (lit(toks.get(..s).unwrap_or(&[])), lit(toks.get(e + 1..).unwrap_or(&[])));
-    let digits = |r: &[Tok]| -> String { r.iter().filter_map(|t| if let Tok::Num(c) = t { Some(*c) } else { None }).collect() };
-    if let Some(k) = body.iter().position(|t| matches!(t, Tok::Exp(_))) {
-        let plus = matches!(body.get(k), Some(Tok::Exp(true)));
-        let mantissa = digits(body.get(..k).unwrap_or(&[]));
-        let exp_digits = digits(body.get(k + 1..).unwrap_or(&[])).len();
-        return format!("{pre}{}{suf}", scientific(v, decimals(&mantissa), exp_digits, plus));
-    }
-    let body = digits(body);
-    let pct = pre.contains('%') || suf.contains('%');
-    let v = if pct { v * 100.0 } else { v };
-    let digits = format!("{:.*}", decimals(&body), v.abs());
-    let (ip, fp) = match digits.split_once('.') {
-        Some((a, b)) => (a.to_string(), format!(".{b}")),
-        None => (digits.clone(), String::new()),
-    };
-    let mut grouped = String::new();
-    for (k, ch) in ip.chars().enumerate() {
-        if body.contains(',') && k > 0 && (ip.len() - k) % 3 == 0 {
-            grouped.push(',');
-        }
-        grouped.push(ch);
-    }
-    let sign = if v < 0.0 && digits.chars().any(|c| c != '0' && c != '.') { "-" } else { "" };
-    format!("{sign}{pre}{grouped}{fp}{suf}")
-}
-
-/// Decimal places of a number body (`#,##0.00` has 2).
-fn decimals(body: &str) -> usize {
-    body.split_once('.').map_or(0, |(_, d)| d.chars().filter(|c| matches!(c, '0' | '#')).count()).min(12)
+/// The decimals the tick step needs, at most 6.
+fn step_decimals(step: f64) -> usize {
+    (0..6).find(|d| (step * 10f64.powi(*d)).fract().abs() <= 1e-9).unwrap_or(6) as usize
 }
 
 /// `v` with no number format (`General`): as many decimals as the tick step needs.
 fn general(v: f64, step: f64) -> String {
-    let mut d = 0;
-    while d < 6 && (step * 10f64.powi(d)).fract().abs() > 1e-9 {
-        d += 1;
-    }
-    let s = format!("{:.*}", d as usize, v);
+    let s = format!("{:.*}", step_decimals(step), v);
     if s.trim_start_matches(['-', '0', '.']).is_empty() { s.trim_start_matches('-').to_string() } else { s }
 }
 
-/// `v` in scientific notation: `decimals` mantissa decimals, at least `exp_digits` exponent
-/// digits, and a `+` on positive exponents when `plus` (`0.00E+00`: 1.23E+04).
-fn scientific(v: f64, decimals: usize, exp_digits: usize, plus: bool) -> String {
-    let s = format!("{:.*e}", decimals, v.abs());
-    let (mantissa, exp) = s.split_once('e').unwrap_or((s.as_str(), "0"));
-    let exp: i32 = if v == 0.0 { 0 } else { exp.parse().unwrap_or(0) };
-    let sign = if exp < 0 {
-        "-"
-    } else if plus {
-        "+"
-    } else {
-        ""
-    };
-    let minus = if v < 0.0 { "-" } else { "" };
-    format!("{minus}{mantissa}E{sign}{:0w$}", exp.unsigned_abs(), w = exp_digits.clamp(1, 4))
+/// `code` with `General`, in whichever section, as the decimals the tick step needs.
+fn general_as_decimals(code: &str, step: f64) -> String {
+    const GENERAL: &str = "general";
+    let (mut out, mut quoted, mut bracket, mut escaped) = (String::new(), false, false, false);
+    let mut rest = code;
+    while let Some(c) = rest.chars().next() {
+        if !quoted && !bracket && !escaped && rest.get(..GENERAL.len()).is_some_and(|w| w.eq_ignore_ascii_case(GENERAL)) {
+            out.push_str(&format!("{:.*}", step_decimals(step), 0.0));
+            rest = rest.get(GENERAL.len()..).unwrap_or("");
+            continue;
+        }
+        match c {
+            _ if escaped => escaped = false,
+            '\\' if !quoted => escaped = true,
+            '"' if !bracket => quoted = !quoted,
+            '[' if !quoted => bracket = true,
+            ']' => bracket = false,
+            _ => {}
+        }
+        out.push(c);
+        rest = rest.get(c.len_utf8()..).unwrap_or("");
+    }
+    out
 }
 
 /// A moment as Excel shows a serial day number.

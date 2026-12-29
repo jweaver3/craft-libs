@@ -557,6 +557,24 @@ fn date_codes_show_times_weekdays_and_early_serials() {
 }
 
 #[test]
+fn values_show_as_their_number_format_says() {
+    let t = |v: f64, code: &str| format_value(v, code, 1.0);
+    // Commas after the digits divide by a thousand each.
+    assert_eq!(t(1_500_000.0, "0.0,,\"M\""), "1.5M");
+    assert_eq!(t(-45_000.0, "$#,##0,\"K\""), "-$45K");
+    // `#` shows no zero that is not needed.
+    assert_eq!(t(2.5, "0.##"), "2.5");
+    // Zero has a section of its own, and a condition picks one.
+    assert_eq!(t(0.0, "0;-0;\"none\""), "none");
+    assert_eq!(t(2_500.0, "[>=1000]0.0,\"k\";0"), "2.5k");
+    assert_eq!(t(1.5, "# ?/?"), "1 1/2");
+    // `General` takes the step's decimals in whichever section it is, and leaves the others alone.
+    let t = |v: f64, code: &str| format_value(v, code, 0.5);
+    assert_eq!((t(1.5, "General;0.00"), t(-1.5, "General;0.00")), ("1.5".into(), "1.50".into()));
+    assert_eq!((t(2.0, "0.00;-General"), t(-2.0, "0.00;-General")), ("2.00".into(), "-2.0".into()));
+}
+
+#[test]
 fn negative_sections_and_scientific_numbers() {
     assert_eq!(format_value(-5.0, "#,##0;(#,##0)", 1.0), "(5)");
     assert_eq!(format_value(5.0, "#,##0;(#,##0)", 1.0), "5");
