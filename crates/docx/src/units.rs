@@ -9,6 +9,13 @@ pub const MAX_LEN_PT: f32 = 14_400.0;
 /// `3mm`, `1pc`, `1pi`). `per_pt` is how many file units make a point when there's no unit
 /// suffix (20 for twips, 2 for half-points, 8 for eighths, 12700 for EMU). Returns points.
 pub fn measure(s: &str, per_pt: f32) -> Option<f32> {
+    // Clamp while still in f64: a large but finite OOXML measurement can overflow f32 before
+    // the output limit is applied, even though its bounded point value is representable.
+    points(s, per_pt).map(|pt| pt.clamp(-f64::from(MAX_LEN_PT), f64::from(MAX_LEN_PT)) as f32)
+}
+
+/// [`measure`] without its limit, for numbers that aren't lengths yet.
+pub(crate) fn points(s: &str, per_pt: f32) -> Option<f64> {
     let t = s.trim();
     if t.is_empty() || t.len() > 40 {
         return None;
@@ -56,12 +63,7 @@ pub fn measure(s: &str, per_pt: f32) -> Option<f32> {
         "emu" => v / 12_700.0,
         _ => return None,
     };
-    // Clamp while still in f64: a large but finite OOXML measurement can overflow f32 before
-    // the output limit is applied, even though its bounded point value is representable.
-    if pt.is_nan() {
-        return None;
-    }
-    Some(pt.clamp(-f64::from(MAX_LEN_PT), f64::from(MAX_LEN_PT)) as f32)
+    (!pt.is_nan()).then_some(pt)
 }
 
 /// `w:line` under `lineRule="auto"`: the multiple of single line spacing, in 240ths (240 =

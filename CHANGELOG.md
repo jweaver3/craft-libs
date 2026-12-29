@@ -4,6 +4,9 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-docx: large VML groups of Word 2010 and later keep their layout
+- The shapes of a VML group whose `coordsize` is over 14400 units (about 4 cm in the units Word 2010 and later write) keep their places and sizes, instead of being moved to one corner and stretched.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
