@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-odf: an index set in columns in an ODT opens in its columns
+- The columns LibreOffice sets on an index (its dialog's Columns tab) are read, as a continuous
+  section around its entries. An unchanged index is still written back as it was.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

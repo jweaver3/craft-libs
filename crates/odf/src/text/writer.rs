@@ -841,6 +841,17 @@ impl Writer {
         (self.story_top, self.sections_open) = saved;
     }
 
+    /// Whether the blocks of `sec` are an index written as read ([`Writer::kept_run`]) that has
+    /// the section's columns itself, by its own style.
+    pub(super) fn has_own_columns(&mut self, sec: &craft_wordmodel::SectionProps, blocks: &[FBlock]) -> bool {
+        let Some(FBlock::Para(p)) = blocks.first() else { return false };
+        let Some(ix) = p.index.as_deref().filter(|ix| ix.1 == blocks.len() && !ix.0.starts_with("<text:list")) else { return false };
+        if super::kept::section_columns(&self.kept_defs, &ix.0, sec.text_width()).as_ref() != Some(&sec.columns) {
+            return false;
+        }
+        blocks.iter().all(|b| matches!(b, FBlock::Para(q) if self.group_whole(q))) && self.kept_defs_of(&ix.0)
+    }
+
     /// The run of top-level paragraphs `p` begins kept as read whole (an index's, a list's),
     /// written as it was, when it can be: how many blocks it took.
     fn kept_run(&mut self, blocks: &[FBlock], i: usize, out: &mut String) -> Option<usize> {
