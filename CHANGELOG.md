@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-doc-binary: horizontal lines are kept in .doc files
+
+- A horizontal line (Insert, Horizontal Line in Word, or one from a pasted web page) is read from and saved to `.doc` files. It was left out both ways.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

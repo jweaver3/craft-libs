@@ -6,6 +6,11 @@ use std::collections::{BTreeMap, HashMap};
 use std::ops::Range;
 use std::sync::Arc;
 
+use craft_wordmodel::connector::{HorizontalRule, ShapeExtra};
+use craft_wordmodel::fill::Fill;
+use craft_wordmodel::para::{InlineObject, ShapeKind};
+use craft_wordmodel::props::{Align, Rgb};
+
 use crate::officeart;
 
 /// `PICF.cbHeader` — the fixed size of the PICF structure.
@@ -44,6 +49,8 @@ pub(crate) struct Pictures {
     /// fc_pic → the inline picture already materialised (`None`: unreadable or over the cap,
     /// not retried).
     by_fc: HashMap<u32, Option<Inline>>,
+    /// fc_pic → the horizontal rule there (`None`: something else).
+    rules: HashMap<u32, Option<Box<InlineObject>>>,
     /// BLIP store index → media key (`None`: unreadable, not retried).
     by_bse: HashMap<u32, Option<String>>,
     /// (stream, foDelay, record length) of a BLIP record outside the store → media key: store
@@ -67,6 +74,7 @@ impl Default for Pictures {
     fn default() -> Self {
         Pictures {
             by_fc: HashMap::new(),
+            rules: HashMap::new(),
             by_bse: HashMap::new(),
             by_delay: HashMap::new(),
             media: BTreeMap::new(),
@@ -108,6 +116,18 @@ impl Pictures {
             self.by_fc.insert(fc_pic, pic);
         }
         self.by_fc.get(&fc_pic)?.as_ref()
+    }
+
+    /// The horizontal rule at `fc_pic` in the Data stream, if that is one. It is looked for once,
+    /// however many anchors name it, and at no more places than there may be pictures.
+    pub(crate) fn rule(&mut self, data: &[u8], fc_pic: u32) -> Option<InlineObject> {
+        if !self.rules.contains_key(&fc_pic) {
+            if self.rules.len() >= MAX_PICTURES {
+                return None;
+            }
+            self.rules.insert(fc_pic, rule(data, fc_pic).map(Box::new));
+        }
+        self.rules.get(&fc_pic)?.as_deref().cloned()
     }
 
     /// Read the inline picture at `fc_pic`: nothing is decoded or copied beyond what is left of
@@ -201,9 +221,65 @@ enum Found {
 const MM_SHAPE: u16 = 0x0064;
 const MM_SHAPEFILE: u16 = 0x0066;
 
-/// Locate the picture at `fc_pic` in the Data stream ([MS-DOC] §2.9.192 PICFAndOfficeArtData);
-/// the BLIP is decoded once per record and charged to the decode budget.
-fn locate(data: &[u8], fc_pic: u32, pics: &mut Pictures) -> Option<Found> {
+/// The most bytes a horizontal rule's shape takes: it is a rectangle with a few properties. A
+/// larger one is not looked at.
+const MAX_RULE: usize = 4096;
+
+/// The horizontal rule at `fc_pic` in the Data stream, `None` for anything else there. Word keeps
+/// one (Insert, Horizontal Line, or a pasted web page's `<hr>`) as an inline rectangle whose
+/// Group Shape properties say so. A rule drawn with a picture is a picture here.
+fn rule(data: &[u8], fc_pic: u32) -> Option<InlineObject> {
+    let p = picf(data, fc_pic).filter(|p| p.shape && p.body.len() <= MAX_RULE)?;
+    let recs = officeart::children(p.body, &mut 100);
+    let sp = recs.iter().find(|r| r.typ == officeart::rt::SP_CONTAINER).map(|r| officeart::shape(r.body, &mut 100))?;
+    let props = sp.props;
+    // A picture may be there without a `pib` that names it, as [`inline_shape`] allows.
+    if !props.hr || props.pib.is_some() || recs.iter().any(|r| r.typ == officeart::rt::FBSE) {
+        return None;
+    }
+    let align = match props.hr_align {
+        1 => Align::Center,
+        2 => Align::Right,
+        _ => Align::Left,
+    };
+    // One that gives no width is as wide as its line.
+    let pct = props.hr_pct.unwrap_or(1000).min(1000) as f32 / 10.0;
+    let hr = HorizontalRule { pct, align, standard: props.hr_standard };
+    Some(InlineObject::Shape {
+        kind: ShapeKind::Rectangle,
+        w: p.w.clamp(0.0, 1584.0),
+        h: p.h.clamp(0.25, 1584.0),
+        fill: (props.filled != Some(false)).then(|| Fill::Solid {
+            color: props.fill_color.unwrap_or(RULE_COLOR),
+            transparency: props.fill_opacity.map_or(0.0, |o| ((1.0 - o) * 100.0).clamp(0.0, 100.0)),
+        }),
+        stroke: (props.line != Some(false)).then(|| props.line_color.unwrap_or(Rgb::BLACK)),
+        stroke_width: props.line_width.map_or(0.75, |e| (e as f32 / 12_700.0).clamp(0.0, 100.0)),
+        float: Default::default(),
+        story: None,
+        freeform: None,
+        effects: Default::default(),
+        extra: ShapeExtra { hr: Some(hr), ..Default::default() },
+    })
+}
+
+/// The gray of Word's own horizontal line, for a rule whose colour is a system colour.
+const RULE_COLOR: Rgb = Rgb(0xA0, 0xA0, 0xA0);
+
+/// The `PICF` at `fc_pic` in the Data stream ([MS-DOC] §2.9.190).
+struct Picf<'a> {
+    /// What follows the header and the file name.
+    body: &'a [u8],
+    /// Whether that is a shape.
+    shape: bool,
+    /// Where `body` starts in the Data stream.
+    at: usize,
+    /// The size in points, before cropping.
+    w: f32,
+    h: f32,
+}
+
+fn picf(data: &[u8], fc_pic: u32) -> Option<Picf<'_>> {
     let base = fc_pic as usize;
     let pic = data.get(base..)?;
     let lcb = u32::from_le_bytes(pic.get(0..4)?.try_into().ok()?) as usize;
@@ -216,25 +292,35 @@ fn locate(data: &[u8], fc_pic: u32, pics: &mut Pictures) -> Option<Found> {
     let mx = u16::from_le_bytes([m[4], m[5]]) as f32;
     let my = u16::from_le_bytes([m[6], m[7]]) as f32;
     let scale = |r: f32| if r > 0.0 { (r / 1000.0).clamp(0.01, 100.0) } else { 1.0 };
-    let end = lcb.min(pic.len());
-    if mm == MM_SHAPE || mm == MM_SHAPEFILE {
-        let mut at = cb_header;
-        if mm == MM_SHAPEFILE {
-            at = at.checked_add(1 + *pic.get(at)? as usize)?;
-        }
-        let (key, props) = inline_shape(pic.get(at..end)?, data, pics)?;
+    let mut at = cb_header;
+    if mm == MM_SHAPEFILE {
+        at = at.checked_add(1 + *pic.get(at)? as usize)?;
+    }
+    Some(Picf {
+        body: pic.get(at..lcb.min(pic.len()))?,
+        shape: mm == MM_SHAPE || mm == MM_SHAPEFILE,
+        at: base.checked_add(at)?,
+        w: dxa_goal / 20.0 * scale(mx),
+        h: dya_goal / 20.0 * scale(my),
+    })
+}
+
+/// Locate the picture at `fc_pic` in the Data stream ([MS-DOC] §2.9.192 PICFAndOfficeArtData);
+/// the BLIP is decoded once per record and charged to the decode budget.
+fn locate(data: &[u8], fc_pic: u32, pics: &mut Pictures) -> Option<Found> {
+    let p = picf(data, fc_pic)?;
+    if p.shape {
+        let (key, props) = inline_shape(p.body, data, pics)?;
         // The goal size is before cropping; the crop fractions take their share off it.
         let [cl, ct, cr, cb] = props.crop;
-        let w = (dxa_goal / 20.0 * (1.0 - cl - cr).max(0.01) * scale(mx)).clamp(1.0, 1584.0);
-        let h = (dya_goal / 20.0 * (1.0 - ct - cb).max(0.01) * scale(my)).clamp(1.0, 1584.0);
+        let w = (p.w * (1.0 - cl - cr).max(0.01)).clamp(1.0, 1584.0);
+        let h = (p.h * (1.0 - ct - cb).max(0.01)).clamp(1.0, 1584.0);
         return Some(Found::Shape { w, h, key, props });
     }
-    let w = (dxa_goal / 20.0 * scale(mx)).clamp(1.0, 1584.0);
-    let h = (dya_goal / 20.0 * scale(my)).clamp(1.0, 1584.0);
-    let body = pic.get(cb_header..end)?;
-    let at = sniff(body)?;
-    let image = body.get(at..)?;
-    let start = base.checked_add(cb_header)?.checked_add(at)?;
+    let at = sniff(p.body)?;
+    let image = p.body.get(at..)?;
+    let start = p.at.checked_add(at)?;
+    let (w, h) = (p.w.clamp(1.0, 1584.0), p.h.clamp(1.0, 1584.0));
     Some(Found::Range(Located { w, h, range: start..start.checked_add(image.len())?, ext: ext_of(image) }))
 }
 
