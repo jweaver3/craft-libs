@@ -468,8 +468,11 @@ impl Writer {
             // A freeform without paths has nothing to draw but its frame.
             ("draw:path", _) if path.is_none() => ("draw:rect", None),
             // Paths filled and unfilled: a custom shape, whose path says which is which
-            // (LibreOffice fills no part of a path with an open part).
-            ("draw:path", _) if path.is_some_and(crate::text::path::is_mixed) => ("draw:custom-shape", Some("non-primitive")),
+            // (LibreOffice fills no part of a path with an open part). One that doesn't fill its
+            // box as well: a custom shape is placed by its box.
+            ("draw:path", _) if path.is_some_and(|f| crate::text::path::is_mixed(f) || !crate::text::path::fills_box(f, size.0, size.1)) => {
+                ("draw:custom-shape", Some("non-primitive"))
+            }
             e => e,
         };
         let mut custom_path = String::new();

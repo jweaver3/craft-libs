@@ -365,6 +365,21 @@ pub(super) fn is_mixed(f: &Freeform) -> bool {
     f.paths.iter().any(|p| p.closed) && f.paths.iter().any(|p| !p.closed)
 }
 
+/// Whether `freeform`'s points reach every edge of its `w` × `h` box (points), and go no
+/// further. LibreOffice places a `draw:path` by its points and not by its view box, so any other
+/// would land beside its place.
+pub(super) fn fills_box(f: &Freeform, w: f32, h: f32) -> bool {
+    /// How far off a point may be, points.
+    const NEAR: f32 = 0.5;
+    let reaches = |axis: usize, space: f32, size: f32| {
+        let k = if space > 0.0 { size / space } else { 1.0 };
+        let at = || f.paths.iter().flat_map(|p| &p.pts).filter_map(|p| p.get(axis)).map(|v| v * k);
+        let (from, to) = (at().fold(f32::MAX, f32::min), at().fold(f32::MIN, f32::max));
+        from > to || (from.abs() <= NEAR && (to - size).abs() <= NEAR)
+    };
+    reaches(0, f.w, w) && reaches(1, f.h, h)
+}
+
 /// `freeform`'s paths as a custom shape's path (§19.145 `draw:enhanced-path`) in a view box
 /// `vw` × `vh`: each path ended (`N`), open ones unfilled (`F`).
 pub(super) fn enhanced_path_data(f: &Freeform, vw: u32, vh: u32) -> String {
