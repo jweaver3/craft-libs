@@ -932,10 +932,7 @@ pub fn parse_space(ip: &mut Interp, o: &Obj, depth: usize) -> R<Space> {
             };
             let alt = parse_space(ip, params.get(1).ok_or(PsErr::Ps("rangecheck"))?, depth + 1)?;
             let tint = params.get(2).cloned().ok_or(PsErr::Ps("rangecheck"))?;
-            // A program can't make 2^64 spaces within its step limit, so ids don't wrap.
-            let id = ip.next_space_id;
-            ip.next_space_id = id.wrapping_add(1);
-            Space::Tint { names, alt: Box::new(alt), tint, written: Rc::default(), id }
+            Space::Tint { names, alt: Box::new(alt), tint, written: Rc::default(), id: new_space_id(ip) }
         }
         b"Indexed" | b"I" => {
             let base = parse_space(ip, params.first().ok_or(PsErr::Ps("rangecheck"))?, depth + 1)?;
@@ -958,10 +955,18 @@ pub fn parse_space(ip: &mut Interp, o: &Obj, depth: usize) -> R<Space> {
                 }
                 _ => return err("typecheck"),
             };
-            Space::Indexed { base: Box::new(base), hival, lookup }
+            Space::Indexed { base: Box::new(base), hival, lookup, id: new_space_id(ip) }
         }
         _ => return err("undefined"),
     })
+}
+
+/// An identity for a new colour space.
+fn new_space_id(ip: &mut Interp) -> u64 {
+    // A program can't make 2^64 spaces within its step limit, so ids don't wrap.
+    let id = ip.next_space_id;
+    ip.next_space_id = id.wrapping_add(1);
+    id
 }
 
 /// Evaluate a tint transform (a procedure or a Type 2 function dictionary) on `comps`.
@@ -1034,7 +1039,7 @@ pub fn to_device(ip: &mut Interp, space: &Space, comps: &[f64], depth: usize) ->
             let v = eval_tint(ip, &tint.clone(), comps, alt.comps())?;
             to_device(ip, &alt.clone(), &v, depth + 1)?
         }
-        Space::Indexed { base, hival, lookup } => {
+        Space::Indexed { base, hival, lookup, .. } => {
             let i = (comps.first().copied().unwrap_or(0.0).round().max(0.0) as usize).min(*hival);
             let n = base.comps();
             let v: Vec<f64> = (0..n).map(|k| f64::from(lookup.get(i * n + k).copied().unwrap_or(0)) / 255.0).collect();
@@ -1292,20 +1297,29 @@ pub fn currentcolorspace(ip: &mut Interp) -> R {
     ip.push(Obj::Array(PArr::new(vec![Obj::lit(n)]), false))
 }
 
+/// The colour an uncoloured pattern comes after, `c1 … cn pattern`, taken from the operands: as
+/// many values as the space under the pattern has, or up to four numbers when none is given.
+/// None for a pattern with its own colours.
+fn pattern_color(ip: &mut Interp, pattern: &PDict) -> R<Vec<f64>> {
+    let mut color = Vec::new();
+    if pattern.get_name(b"PaintType").and_then(|o| o.num()) == Some(2.0) {
+        let most = ip.gs.pattern_base.as_deref().map_or(4, Space::comps);
+        while color.len() < most && ip.top(0).is_ok_and(|o| o.num().is_some()) {
+            color.push(ip.pop_num()?);
+        }
+        color.reverse();
+    }
+    Ok(color)
+}
+
 pub fn setcolor(ip: &mut Interp) -> R {
     if let Space::Pattern = ip.gs.space {
-        // An uncoloured pattern comes after its colour: `c1 … cn pattern setcolor`.
-        if let Obj::Dict(d) = ip.pop()?
-            && !ip.gs.color_locked
-        {
-            let uncolored = d.get_name(b"PaintType").and_then(|o| o.num()) == Some(2.0);
-            let mut under = Vec::new();
-            while uncolored && ip.top(0).is_ok_and(|o| o.num().is_some()) && under.len() < 4 {
-                under.push(ip.pop_num()?);
+        if let Obj::Dict(d) = ip.pop()? {
+            let under = pattern_color(ip, &d)?;
+            if !ip.gs.color_locked {
+                ip.gs.color = under;
+                ip.gs.pattern = Some(d);
             }
-            under.reverse();
-            ip.gs.color = under;
-            ip.gs.pattern = Some(d);
         }
         return Ok(());
     }
@@ -1328,14 +1342,20 @@ pub fn currentcolor(ip: &mut Interp) -> R {
 pub fn setpattern(ip: &mut Interp) -> R {
     let d: PDict = ip.pop_dict()?;
     if ip.gs.color_locked {
-        return Ok(());
+        // The colour stays, but its operands are used up.
+        return pattern_color(ip, &d).map(|_| ());
     }
-    // Under an uncoloured pattern, the current colour stays its colour.
-    let under = ip.gs.color.clone();
-    set_space(ip, Space::Pattern);
-    if d.get_name(b"PaintType").and_then(|o| o.num()) == Some(2.0) {
-        ip.gs.color = under;
+    // In another colour space, that space goes under the pattern.
+    let current = ip.gs.color.clone();
+    if !matches!(ip.gs.space, Space::Pattern) {
+        let base = Box::new(ip.gs.space.clone());
+        set_space(ip, Space::Pattern);
+        ip.gs.pattern_base = Some(base);
     }
+    let given = pattern_color(ip, &d)?;
+    // An uncoloured pattern without its colour keeps the current one.
+    let whole = ip.gs.pattern_base.as_deref().map_or(!given.is_empty(), |base| given.len() == base.comps());
+    ip.gs.color = if whole { given } else { current };
     ip.gs.pattern = Some(d);
     Ok(())
 }

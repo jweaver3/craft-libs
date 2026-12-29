@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-ps: colours of uncoloured patterns
+- `setpattern` reads the colour given before an uncoloured pattern (`PaintType` 2), and puts the current colour space under it. The colour was ignored, so pattern fills of gnuplot came out black.
+- `setcolor` with an uncoloured pattern takes as many values as the space under the pattern has. It took up to four numbers, so one left by the program could shift the colour.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
