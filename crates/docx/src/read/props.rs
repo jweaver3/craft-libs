@@ -660,7 +660,7 @@ impl PropCtx {
                 "w:bidiVisual" => t.bidi_visual = on_off(k),
                 "w:tblCellMar" => t.cell_margins = Some(margins(k)),
                 "w:tblLook" => t.look = look(k),
-                "w:tblpPr" => t.float = Some(table_float(k)),
+                "w:tblpPr" => t.float = table_float(k),
                 "w:tblOverlap" => {
                     if let Some(f) = t.float.as_mut() {
                         f.overlap = k.attr("w:val") != Some("never");
@@ -953,27 +953,34 @@ pub fn note_pr(e: &El, fmt: bool) -> NoteProps {
     }
 }
 
-/// `w:tblpPr`: a floating table's anchors, offsets or alignments and distances from text.
-fn table_float(e: &El) -> TableFloat {
+/// `w:tblpPr`: a floating table's anchors, offsets or alignments and distances from text. `None`
+/// for one Word ignores, which leaves the table in the text: placed nowhere but where the text
+/// column starts, and not by the text (MS-OI29500 on ISO/IEC 29500-1 §17.4.57).
+fn table_float(e: &El) -> Option<TableFloat> {
     use craft_wordmodel::para::{Anchor, FloatAlign};
     let pt = |n: &str| e.attr(n).and_then(|v| measure(v, 20.0)).map(|v| v.clamp(-31_680.0, 31_680.0)).unwrap_or(0.0);
     let dist = |n: &str| pt(n).clamp(0.0, 1584.0);
-    let rel = |n: &str, text: Anchor| match e.attr(n) {
+    // Without an anchor Word measures across from the text and down from the margin (MS-OI29500;
+    // the standard says from the page).
+    let rel = |n: &str, text: Anchor, missing: Anchor| match e.attr(n) {
         Some("page") => Anchor::Page,
         Some("margin") => Anchor::Margin,
-        _ => text,
+        Some(_) => text,
+        None => missing,
     };
     let align = |n: &str| e.attr(n).and_then(FloatAlign::from_ooxml);
-    TableFloat {
-        h_rel: rel("w:horzAnchor", Anchor::Column),
-        v_rel: rel("w:vertAnchor", Anchor::Paragraph),
+    let float = TableFloat {
+        h_rel: rel("w:horzAnchor", Anchor::Column, Anchor::Column),
+        v_rel: rel("w:vertAnchor", Anchor::Paragraph, Anchor::Margin),
         x: pt("w:tblpX"),
         y: pt("w:tblpY"),
         h_align: align("w:tblpXSpec"),
         v_align: align("w:tblpYSpec"),
         dist: [dist("w:leftFromText"), dist("w:topFromText"), dist("w:rightFromText"), dist("w:bottomFromText")],
         overlap: true,
-    }
+    };
+    let unplaced = float.x == 0.0 && float.y == 0.0 && float.h_align.is_none() && float.v_align.is_none();
+    (!unplaced || float.h_rel != Anchor::Column || float.v_rel == Anchor::Paragraph).then_some(float)
 }
 
 /// `w:eastAsianLayout` (ISO/IEC 29500-1 §17.3.2.10). Attributes the schema doesn't allow (an id
