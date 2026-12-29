@@ -2,7 +2,7 @@
 //! `draw:custom-shape` with its `draw:enhanced-geometry` type): opened as WordCraft shapes with
 //! their size, placement, fill, line and text, and written back as the same elements.
 
-use crate::text::tests::{NS_T, content_of, package};
+use crate::text::tests::{NS_T, content_of, export_model, package};
 use crate::text::{export, import};
 use craft_wordmodel::para::{InlineObject, OBJ, ShapeKind, Wrap};
 use craft_wordmodel::props::Rgb;
@@ -160,6 +160,32 @@ fn every_wordcraft_shape_kind_is_written_and_read_back() {
     assert_eq!(shapes(&back), kinds.map(|k| (k, (50.0, 40.0), fill(k), Some((Rgb(4, 5, 6), 1.5)), false, false, String::new())).to_vec());
 }
 
+/// LibreOffice wraps text only in custom shapes, and only when their style says so.
+#[test]
+fn a_shapes_text_is_written_so_that_it_wraps() {
+    let size = r#"text:anchor-type="paragraph" svg:width="1in" svg:height="1in""#;
+    let written = |inner: &str| {
+        let shapes = [
+            format!(r#"<draw:ellipse {size}>{inner}</draw:ellipse>"#),
+            format!(r#"<draw:rect {size}>{inner}</draw:rect>"#),
+            format!(r#"<draw:polygon {size} svg:viewBox="0 0 10 10" draw:points="0,0 10,0 5,10">{inner}</draw:polygon>"#),
+        ]
+        .concat();
+        let content = format!(
+            r#"<office:document-content {NS_T} {NS_D}><office:body><office:text><text:p>{shapes}</text:p></office:text></office:body></office:document-content>"#
+        );
+        let bytes = export_model(&import(&package(&content, None)).unwrap()).unwrap();
+        let c = content_of(&bytes);
+        let kinds: Vec<_> = self::shapes(&import(&bytes).unwrap()).into_iter().map(|s| (s.0, s.6)).collect();
+        (c.matches("<draw:custom-shape ").count(), c.contains(r#"fo:wrap-option="wrap""#), kinds)
+    };
+    let (custom, wraps, kinds) = written("<text:p>Some text</text:p>");
+    assert!(custom == 3 && wraps);
+    let text = || "Some text".to_string();
+    assert_eq!(kinds, [(ShapeKind::Ellipse, text()), (ShapeKind::Rectangle, text()), (ShapeKind::Freeform, text())]);
+    assert_eq!(written("").0, 0, "without text they stay what they are");
+}
+
 #[test]
 fn hostile_shapes_do_not_panic() {
     let deep = r#"<draw:custom-shape svg:width="1in" svg:height="1in"><text:p>"#.repeat(100);
@@ -200,6 +226,37 @@ fn a_shape_with_only_an_empty_paragraph_has_no_text() {
     let d = open();
     let stories: Vec<bool> = d.body.iter().filter_map(|b| b.as_para()).flat_map(|p| p.objects.iter()).map(|o| o.text_box().is_some()).collect();
     assert_eq!(stories, [false, false, true, false, false, false]);
+}
+
+/// A shape `element` (with its geometry `attrs`) of one text, saved from the model: its content.xml
+/// and the paths it reads back with.
+fn freeform_with_text(element: &str, attrs: &str) -> (String, Vec<craft_wordmodel::freeform::FreePath>) {
+    let content = format!(
+        r#"<office:document-content {NS_T} {NS_D}><office:body><office:text><text:p><draw:{element} text:anchor-type="paragraph" svg:width="1200pt" svg:height="1200pt" {attrs}><text:p>Some text</text:p></draw:{element}></text:p></office:text></office:body></office:document-content>"#
+    );
+    let bytes = export_model(&import(&package(&content, None)).unwrap()).unwrap();
+    let back = import(&bytes).unwrap();
+    let Some(InlineObject::Shape { freeform: Some(f), .. }) = back.body[0].as_para().and_then(|p| p.objects.first()) else { panic!("a freeform") };
+    (content_of(&bytes), f.paths.clone())
+}
+
+#[test]
+fn a_long_path_with_text_reads_back_whole() {
+    let most = craft_wordmodel::freeform::MAX_POINTS;
+    let point = |i: usize| (i as f32 / most as f32 * std::f32::consts::TAU).sin_cos();
+    let points: Vec<String> = (0..most).map(point).map(|(s, c)| format!("{:.0},{:.0}", 60000.0 * (1.0 + s), 60000.0 * (1.0 + c))).collect();
+    let (_, paths) = freeform_with_text("polygon", &format!(r#"svg:viewBox="0 0 120000 120000" draw:points="{}""#, points.join(" ")));
+    assert_eq!(paths.iter().map(|p| (p.pts.len(), p.closed)).collect::<Vec<_>>(), [(most, true)]);
+}
+
+/// Each path ended on its own (`N`) is filled on its own, and the hole with it.
+#[test]
+fn a_hole_stays_one_in_a_shape_with_text() {
+    let ring = r#"svg:viewBox="0 0 100 100" svg:d="M0 0 L100 0 L100 100 L0 100 Z M20 20 L80 20 L80 80 L20 80 Z""#;
+    let (content, paths) = freeform_with_text("path", ring);
+    let path = content.split("draw:enhanced-path=\"").nth(1).unwrap().split('"').next().unwrap();
+    assert!(path.matches('N').count() == 1 && path.ends_with('N'), "{path}");
+    assert_eq!(paths.len(), 2);
 }
 
 /// A frame shape (a letterhead's page border, from DOCX `frame`), which ODT has no shape for,

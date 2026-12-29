@@ -174,6 +174,8 @@ pub(in crate::text) fn shape_look_attrs(look: &model::BoxLook, defs: &mut crate:
         }
         _ => " draw:stroke=\"none\"".to_string(),
     };
+    // Its text is as wide as it is (LibreOffice otherwise lets each paragraph run on).
+    a.push_str(" fo:wrap-option=\"wrap\"");
     a.push_str(&fill_attrs(look.fill.as_ref(), false, defs, prefix));
     // Its size is its own unless it resizes to fit its text (LibreOffice otherwise grows and
     // shrinks a shape with text to it).
@@ -463,10 +465,11 @@ impl Writer {
         let kept = look.geometry.as_deref().filter(|_| {
             (kind == craft_wordmodel::para::ShapeKind::Freeform && path.is_some()) || kind == craft_wordmodel::para::ShapeKind::Rectangle
         });
-        let (element, geometry) = match crate::text::shapes::element_of(kind) {
+        let (element, geometry) = match crate::text::shapes::element_of(kind, !blocks.is_empty()) {
             _ if kept.is_some() => ("draw:custom-shape", None),
             // A freeform without paths has nothing to draw but its frame.
             ("draw:path", _) if path.is_none() => ("draw:rect", None),
+            (_, Some("non-primitive")) if path.is_none() => ("draw:custom-shape", Some("rectangle")),
             // Paths filled and unfilled: a custom shape, whose path says which is which
             // (LibreOffice fills no part of a path with an open part).
             ("draw:path", _) if path.is_some_and(crate::text::path::is_mixed) => ("draw:custom-shape", Some("non-primitive")),

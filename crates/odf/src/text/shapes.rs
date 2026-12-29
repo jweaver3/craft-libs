@@ -107,9 +107,14 @@ pub(super) fn glue_of_site(kind: ShapeKind, site: u32) -> Option<u32> {
 }
 
 /// How shape `kind` is written: its element, and a custom shape's `draw:type`.
-pub(super) fn element_of(kind: ShapeKind) -> (&'static str, Option<&'static str>) {
+///
+/// One with text (`has_text`) is always a custom shape: LibreOffice wraps the text of no other.
+pub(super) fn element_of(kind: ShapeKind, has_text: bool) -> (&'static str, Option<&'static str>) {
     let custom = |t| ("draw:custom-shape", Some(t));
     match kind {
+        ShapeKind::Ellipse if has_text => custom("ellipse"),
+        ShapeKind::Freeform | ShapeKind::Frame if has_text => custom("non-primitive"),
+        ShapeKind::Rectangle | ShapeKind::TextBox if has_text => custom("rectangle"),
         ShapeKind::Ellipse => ("draw:ellipse", None),
         ShapeKind::Line => ("draw:line", None),
         ShapeKind::StraightConnector | ShapeKind::ElbowConnector | ShapeKind::CurvedConnector => ("draw:connector", None),
