@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-svg: shapes in a group without paint are imported when they have their own
+
+- `paths::import` no longer leaves out everything in a `<g stroke="none" fill="none">`, which Sketch puts around each drawing it exports. A shape in it that sets a stroke or a fill is read.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
