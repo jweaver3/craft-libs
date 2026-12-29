@@ -1910,6 +1910,38 @@ fn fields_and_hyperlinks() {
     assert_eq!(result, "3");
 }
 
+/// Word stores a phonetic guide in a `.doc` as an EQ field without a result.
+#[test]
+fn a_phonetic_guide_field_keeps_its_base_text_and_reading() {
+    use craft_wordmodel::para::{InlineObject, RubyAlign};
+    let text = "A\u{13} EQ \\* jc3 \\* \"Font:MS Mincho\" \\* hps12 \\o\\al(\\s\\up 11(かんじ),漢字)\u{14}\u{15}.\r";
+    let doc = read(&struct_doc(&structured_spec(text, text.chars().count() as u32))).expect("opens");
+    let p = doc.body.first().and_then(|b| b.as_para()).expect("para");
+    assert_eq!(p.text, "A\u{FFFC}.");
+    let Some(InlineObject::Ruby { base, ruby, align, size, raise, .. }) = p.objects.first() else { panic!("no guide: {:?}", p.objects) };
+    assert_eq!((base.as_str(), ruby.as_str(), *align), ("漢字", "かんじ", RubyAlign::Left));
+    assert_eq!((*size, *raise), (6.0, 11.0));
+}
+
+/// The base text's formatting, not that of a switch after it, with the field's own tracked change.
+#[test]
+fn a_phonetic_guide_is_in_its_base_texts_formatting() {
+    let text = "A\u{13} EQ \\* hps12 \\o(\\s\\up 11(r),b) \\* MERGEFORMAT\u{14}\u{15}.\r";
+    let base = text.chars().position(|c| c == 'b').unwrap() as u32;
+    let mut spec = structured_spec(text, text.chars().count() as u32);
+    spec.chpx_runs = vec![
+        (0, Vec::new()),
+        (1, grpprl(&[(0x0800, &[0x01])])), // the field's begin character is deleted
+        (2, Vec::new()),
+        (base, grpprl(&[(0x0835, &[0x01])])), // bold
+        (base + 1, Vec::new()),
+    ];
+    let doc = read(&struct_doc(&spec)).expect("opens");
+    let props = doc.body.first().and_then(|b| b.as_para()).expect("para").props_of_char(1);
+    assert_eq!(props.bold, Some(true));
+    assert!(props.del.is_some());
+}
+
 #[test]
 fn hyperlink_target_sublocation_and_quotes() {
     assert_eq!(super::hyperlink_target(r#"HYPERLINK "http://example.com" \l "heading""#), Some("http://example.com#heading".into()));
@@ -3259,6 +3291,8 @@ fn a_long_hyperlink_over_a_long_result_is_one_linked_run() {
         instr: format!("HYPERLINK \"http://{target}\""),
         sep: Some(result),
         anchor: craft_wordmodel::props::CharProps::default(),
+        shown: None,
+        tail: None,
     };
     let work = super::Work::new(u64::MAX);
     super::finish_field(&mut super::ParaBuild::default(), f, &work);
@@ -3278,6 +3312,8 @@ fn hyperlink_target_copies_are_charged_to_the_work_budget() {
         instr: format!("HYPERLINK \"{}\"", "u".repeat(100)),
         sep: Some(result),
         anchor: craft_wordmodel::props::CharProps::default(),
+        shown: None,
+        tail: None,
     };
     let mut pb = super::ParaBuild::default();
     let budget = super::Work::new(10_000);
@@ -3417,7 +3453,14 @@ fn field_results_keep_their_text_and_runs() {
     {
         result.push(c, p);
     }
-    let f = super::FieldBuild { depth: 1, instr: "HYPERLINK \"http://x\"".into(), sep: Some(result), anchor: CharProps::default() };
+    let f = super::FieldBuild {
+        depth: 1,
+        instr: "HYPERLINK \"http://x\"".into(),
+        sep: Some(result),
+        anchor: CharProps::default(),
+        shown: None,
+        tail: None,
+    };
     let mut pb = super::ParaBuild::default();
     super::finish_field(&mut pb, f, &super::Work::new(u64::MAX));
     assert_eq!(pb.text, "a\u{e9}\u{20ac}bc");
