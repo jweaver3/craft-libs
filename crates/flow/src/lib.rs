@@ -247,6 +247,66 @@ mod tests {
         assert_eq!(p.inlines, vec![Inline::Text("a ".into(), i), Inline::Text("b".into(), b)]);
     }
 
+    /// Word's horizontal line is a shape, so HTML, Markdown and the other formats without shapes
+    /// lost it. A deleted one still goes, and a format with shapes still gets the shape.
+    #[test]
+    fn a_word_horizontal_line_is_a_rule_where_there_are_no_shapes() {
+        use craft_wordmodel::connector::{HorizontalRule, ShapeExtra};
+        use craft_wordmodel::para::{Float, ShapeKind};
+        let line = craft_wordmodel::para::InlineObject::Shape {
+            kind: ShapeKind::Rectangle,
+            w: 0.0,
+            h: 1.5,
+            fill: None,
+            stroke: None,
+            stroke_width: 0.0,
+            float: Float::default(),
+            story: None,
+            freeform: None,
+            effects: Default::default(),
+            extra: ShapeExtra { hr: Some(HorizontalRule { pct: 100.0, align: Align::Center, standard: true }), ..Default::default() },
+        };
+        let kind = |text: &str, props: CharProps, opts: FlowOpts| {
+            let mut p = Paragraph::with_text(text, Default::default());
+            p.insert_object(0, line.clone(), &props).unwrap();
+            let mut doc = Document::new();
+            doc.body = vec![para_block(p)];
+            let FBlock::Para(p) = from_doc_with(&doc, opts).blocks.remove(0) else { panic!("a paragraph") };
+            p.kind
+        };
+        assert_eq!(kind("", CharProps::default(), FlowOpts::default()), Kind::Rule);
+        assert_eq!(kind("text", CharProps::default(), FlowOpts::default()), Kind::Normal);
+        assert_eq!(kind("", CharProps { del: Some(0), ..Default::default() }, FlowOpts::default()), Kind::Normal);
+        assert_eq!(kind("", CharProps { hidden: Some(true), ..Default::default() }, FlowOpts::default()), Kind::Normal);
+        assert_eq!(kind("", CharProps::default(), FlowOpts { boxes: true, ..Default::default() }), Kind::Normal);
+
+        // Hidden by the run's character style, unless the run itself shows it.
+        let styled = |hidden: Option<bool>| {
+            let mut p = Paragraph::default();
+            p.insert_object(0, line.clone(), &CharProps { style: Some("Veiled".into()), hidden, ..Default::default() }).unwrap();
+            let mut doc = Document::new();
+            std::sync::Arc::make_mut(&mut doc.styles).upsert(craft_wordmodel::styles::Style {
+                id: "Veiled".into(),
+                kind: craft_wordmodel::styles::StyleKind::Character,
+                chr: CharProps { hidden: Some(true), ..Default::default() },
+                ..Default::default()
+            });
+            flow_paras(&doc, &p)[0].kind
+        };
+        assert_eq!(styled(None), Kind::Normal);
+        assert_eq!(styled(Some(false)), Kind::Rule);
+
+        // A page break in the paragraph: only the piece with the line, and nothing else, is a rule.
+        let pieces = |text: &str, at: usize| {
+            let mut p = Paragraph::with_text(text, Default::default());
+            p.insert_object(at, line.clone(), &CharProps::default()).unwrap();
+            flow_paras(&Document::new(), &p).iter().map(|p| p.kind).collect::<Vec<_>>()
+        };
+        let page = craft_wordmodel::para::PAGE_BREAK;
+        assert_eq!(pieces(&format!("text{page}"), 4), [Kind::Normal, Kind::Normal]);
+        assert_eq!(pieces(&format!("{page}text"), 0), [Kind::Rule, Kind::Normal]);
+    }
+
     /// Paragraphs of `text` in order, each with its props set by `set`.
     fn doc_of(paras: &[(&str, &dyn Fn(&mut craft_wordmodel::ParaProps))]) -> craft_wordmodel::Document {
         let mut doc = craft_wordmodel::Document::new();
