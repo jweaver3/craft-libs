@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-doc-binary: how the spaces of two paragraphs join
+
+- Whether the space after a paragraph adds to the space before the next one, or the larger of the two counts, is read from .doc files and saved in them. Files from Word 97 and older, which can't state it, add the spaces up.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

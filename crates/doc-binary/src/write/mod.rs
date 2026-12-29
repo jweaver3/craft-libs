@@ -32,16 +32,20 @@ use crate::fib::pair;
 use grpprl::{CharCtx, Grpprl};
 use story::{Lookup, PARA, Text};
 
-/// Where the text starts in the WordDocument stream: right after the FIB (900 bytes).
+/// Where the text starts in the WordDocument stream: right after the FIB (1,024 bytes).
 const TEXT_FC: u32 = 0x400;
 /// Bytes in the FIB this writer produces: FibBase, csw + FibRgW97, cslw + FibRgLw97,
-/// cbRgFcLcb + FibRgFcLcb97 (0x5D pairs), cswNew.
-const FIB_LEN: usize = 0x9A + 0x5D * 8 + 2;
+/// cbRgFcLcb + FibRgFcLcb2000, cswNew + FibRgCswNew.
+const FIB_LEN: usize = CSW_NEW_AT + 6;
+/// Pairs in a FibRgFcLcb2000: the 0x5D of Word 97, and those Word 2000 added, which stay empty.
+const FC_LCB_PAIRS: usize = 0x6C;
+/// Where the FIB's cswNew is.
+const CSW_NEW_AT: usize = 0x9A + FC_LCB_PAIRS * 8;
 /// Most characters written: the WordDocument stream's FCs are 32-bit and each character takes
 /// two bytes; stay far inside.
 const MAX_CP: usize = 256 << 20;
-/// Size of a Dop97.
-const DOP97_LEN: usize = 500;
+/// Size of a Dop2000: a Dop97 (500 bytes) and what Word 2000 added.
+const DOP2000_LEN: usize = 544;
 
 /// Write `doc` as a Word 97-2003 document.
 pub fn write(doc: &Document) -> Result<Vec<u8>, DocbinError> {
@@ -345,7 +349,7 @@ fn pad_to(v: &mut Vec<u8>, align: usize) {
     }
 }
 
-/// The FIB for nFib 0x00C1 ([MS-DOC] §2.5): `ccp` is text, footnotes, headers, endnotes.
+/// The FIB of a Word 2000 file ([MS-DOC] §2.5), whose document properties are a Dop2000: `ccp` is text, footnotes, headers, endnotes.
 fn fib(cb_mac: u32, ccp: [u32; 4], pairs: &HashMap<usize, (u32, u32)>, has_pic: bool) -> Vec<u8> {
     let mut v = vec![0u8; FIB_LEN];
     let put16 = |v: &mut Vec<u8>, at: usize, x: u16| {
@@ -354,10 +358,10 @@ fn fib(cb_mac: u32, ccp: [u32; 4], pairs: &HashMap<usize, (u32, u32)>, has_pic: 
         }
     };
     put16(&mut v, 0x00, 0xA5EC); // wIdent
-    put16(&mut v, 0x02, 0x00C1); // nFib
+    put16(&mut v, 0x02, 0x00C1); // nFib: the version is nFibNew's
     put16(&mut v, 0x06, 0x0409); // lid
-    // fHasPic, fWhichTblStm (1Table), fExtChar.
-    put16(&mut v, 0x0A, 0x0200 | 0x1000 | if has_pic { 0x0008 } else { 0 });
+    // fHasPic, cQuickSaves (0xF from Word 2000 on), fWhichTblStm (1Table), fExtChar.
+    put16(&mut v, 0x0A, 0x00F0 | 0x0200 | 0x1000 | if has_pic { 0x0008 } else { 0 });
     put16(&mut v, 0x0C, 0x00BF); // nFibBack
     put16(&mut v, 0x20, 0x000E); // csw
     put16(&mut v, 0x22 + 13 * 2, 0x0409); // FibRgW97.lidFE
@@ -372,23 +376,25 @@ fn fib(cb_mac: u32, ccp: [u32; 4], pairs: &HashMap<usize, (u32, u32)>, has_pic: 
     put32(&mut v, 0x40 + 4 * 4, ccp[1]);
     put32(&mut v, 0x40 + 5 * 4, ccp[2]);
     put32(&mut v, 0x40 + 8 * 4, ccp[3]);
-    put16(&mut v, 0x98, 0x005D); // cbRgFcLcb
+    put16(&mut v, 0x98, FC_LCB_PAIRS as u16); // cbRgFcLcb
     for (&i, &(fc, lcb)) in pairs {
-        if i < 0x5D {
+        if i < FC_LCB_PAIRS {
             put32(&mut v, 0x9A + i * 8, fc);
             put32(&mut v, 0x9A + i * 8 + 4, lcb);
         }
     }
-    // cswNew = 0: the last two bytes stay zero.
+    put16(&mut v, CSW_NEW_AT, 2); // cswNew
+    put16(&mut v, CSW_NEW_AT + 2, 0x00D9); // nFibNew; cQuickSavesNew stays zero
     v
 }
 
-/// A Dop97 ([MS-DOC] §2.7.4): footnotes at the bottom of the page, endnotes at the end of the
+/// A Dop2000 ([MS-DOC] §2.7.5): footnotes at the bottom of the page, endnotes at the end of the
 /// document, both numbered from 1; the default tab stop, hyphenation zone and the settings the
-/// document carries; 100 % zoom.
+/// document carries; 100 % zoom. Its compatibility options state how the spaces of two paragraphs
+/// join: a Dop97 has none, and is taken to add them up.
 fn dop(doc: &Document) -> Vec<u8> {
     let s = &doc.settings;
-    let mut v = vec![0u8; DOP97_LEN];
+    let mut v = vec![0u8; DOP2000_LEN];
     // fFacingPages (different odd and even headers), fpc = 1 (bottom of page).
     v[0] = u8::from(s.even_odd_headers) | (1 << 5);
     v[2..4].copy_from_slice(&(1u16 << 2).to_le_bytes()); // rncFtn 0, nFtn 1
@@ -416,6 +422,9 @@ fn dop(doc: &Document) -> Vec<u8> {
     v[52..54].copy_from_slice(&(1u16 << 2).to_le_bytes()); // rncEdn 0, nEdn 1
     v[54..56].copy_from_slice(&3u16.to_le_bytes()); // epc: end of document
     v[82..84].copy_from_slice(&((100u16 << 3) | (1 << 12)).to_le_bytes()); // pctWwdSaved, zkSaved
+    if s.sum_paragraph_spacing {
+        v[crate::DOP_COPTS_HTML] |= crate::DONT_USE_HTML_SPACING;
+    }
     v
 }
 
