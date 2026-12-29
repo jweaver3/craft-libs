@@ -216,6 +216,8 @@ pub(super) struct Writer {
     pub(super) indexes: usize,
     /// An index's entries are being written: their links are in LibreOffice's Index Link style.
     in_index: bool,
+    /// The text being written is directly in a table cell.
+    in_cell: bool,
     /// The named dashes, gradients and arrowheads its graphic styles use.
     pub(super) draw_defs: super::strokes::DrawDefs,
     /// The custom paragraph styles paragraphs were written in (document style ids).

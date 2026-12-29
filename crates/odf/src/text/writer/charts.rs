@@ -6,7 +6,7 @@
 use craft_wordmodel::Rgb;
 use craft_wordmodel::chart::{ChartSpec, ChartType, LegendPos};
 
-use super::drawing::{Place, placement};
+use super::drawing::Place;
 use super::{Writer, pt, x};
 use craft_flow as model;
 
@@ -198,7 +198,7 @@ impl Writer {
             }
         };
         // Always placed by a style (see `image_frame`).
-        let (anchor, props, xy) = placement(place, c.w, c.h);
+        let (anchor, props, xy) = self.placed(place, c.w, c.h);
         let (anchor, style) = (anchor, format!(" draw:style-name=\"{}\"{xy}", self.graphic_style(props)));
         let z = place.z_index(self.stacking);
         out.push_str(&format!(
