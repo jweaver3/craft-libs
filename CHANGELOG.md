@@ -4,6 +4,13 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-odf: an ODT opened with damaged XML is saved as a sound file
+
+- A `content.xml`, `styles.xml`, `meta.xml` or `settings.xml` that isn't well-formed (a stray `&`,
+  a missing or stray end tag, a part cut short) is mended as it is read. Its damaged markup was
+  kept and written back, so the saved file didn't open in LibreOffice. Well-formed parts are kept
+  byte for byte as before.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

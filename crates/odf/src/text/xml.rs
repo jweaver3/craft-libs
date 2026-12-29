@@ -72,6 +72,173 @@ pub(super) fn events_at(xml: &[u8], mut f: impl FnMut(Ev, (usize, usize))) {
     }
 }
 
+/// `xml` as it is when it is one well-formed document, else written again from what [`events`]
+/// reads of it. Markup kept from a part is saved back as its bytes, so damage the reader reads
+/// past (an `&` that starts no reference, an end tag missing or out of place, a part cut short)
+/// would otherwise leave a saved file no other program opens. The new markup leaves out comments,
+/// processing instructions and names and characters XML doesn't allow.
+pub(super) fn mended(xml: &[u8]) -> std::borrow::Cow<'_, [u8]> {
+    if well_formed(xml) { std::borrow::Cow::Borrowed(xml) } else { std::borrow::Cow::Owned(rewritten(xml).into_bytes()) }
+}
+
+/// Whether `xml` reads as one XML document. A strict read lets through a character XML doesn't
+/// allow (XML 1.0 (Fifth Edition) §2.2) and a `<` in an attribute value (§2.3), a comment with `--` in it
+/// (§2.5) and an XML declaration past the start (§2.8), so those are looked for here.
+fn well_formed(xml: &[u8]) -> bool {
+    let mut events = craft_xml::Options::default().with_limits(LIMITS).strict().events(xml);
+    let allowed = |s: &str| s.chars().all(craft_xml::is_xml_char);
+    let mut root = false;
+    let mut read = 0;
+    loop {
+        let event = events.next();
+        // The reader passes over a declaration without an event.
+        let end = if matches!(event, Ok(None)) { xml.len() } else { events.span().start };
+        if xml.get(read.max(1)..end).is_some_and(|passed| passed.windows(5).any(|w| w == b"<?xml")) {
+            return false;
+        }
+        read = events.span().end;
+        let sound = match event {
+            Ok(Some(craft_xml::Event::Start { name, attrs })) => {
+                root = true;
+                let tag = xml.get(events.span()).unwrap_or_default();
+                craft_xml::is_name(&name) && !tag.iter().skip(1).any(|b| *b == b'<') && attrs.iter().all(|(k, v)| craft_xml::is_name(k) && allowed(v))
+            }
+            Ok(Some(craft_xml::Event::Text(t) | craft_xml::Event::CData(t))) => allowed(&t),
+            Ok(Some(craft_xml::Event::Comment(t))) => allowed(&t) && !t.contains("--") && !t.ends_with('-'),
+            Ok(Some(_)) => true,
+            Ok(None) => return root,
+            Err(_) => false,
+        };
+        if !sound {
+            return false;
+        }
+    }
+}
+
+/// What a lenient read makes of `xml`, as a well-formed document. An end tag closes the nearest
+/// open element of its name, with those left open inside it; one that names no open element is
+/// left out. One of a part's own container with another still open in it (`office:text`) ends
+/// only what is open in that one, so what follows is still read.
+fn rewritten(xml: &[u8]) -> String {
+    let mut events = craft_xml::Options::default().with_limits(LIMITS).events(xml);
+    let mut out = String::from(craft_xml::DECL);
+    let mut open = Open::default();
+    // Whether the next end event is the one an empty element comes with.
+    let mut empty = false;
+    let mut root = false;
+    while let Ok(Some(ev)) = events.next() {
+        let tag = xml.get(events.span()).unwrap_or_default();
+        match ev {
+            // One root element: what follows it is no part of the document.
+            craft_xml::Event::Start { .. } if root && open.names.is_empty() => break,
+            craft_xml::Event::Start { name, attrs } => {
+                empty = tag.ends_with(b"/>");
+                if !craft_xml::is_name(&name) {
+                    continue;
+                }
+                root = true;
+                out.push('<');
+                out.push_str(&name);
+                open.declare(&attrs);
+                let mut seen = std::collections::HashSet::new();
+                for (k, v) in attrs.iter().filter(|(k, _)| craft_xml::is_name(k)) {
+                    if seen.insert(open.expanded(k)) {
+                        out.extend([" ", k, "=\"", &craft_xml::esc_attr(v), "\""]);
+                    }
+                }
+                out.push_str(if empty { "/>" } else { ">" });
+                if empty {
+                    open.undeclare();
+                } else {
+                    open.push(name);
+                }
+            }
+            craft_xml::Event::End { .. } if std::mem::take(&mut empty) => {}
+            craft_xml::Event::End { .. } => {
+                let name = String::from_utf8_lossy(tag).trim_start_matches("</").trim_end_matches('>').trim_end().to_string();
+                let containers = open.names.iter().take(CONTAINERS).take_while(|n| n.starts_with("office:")).count();
+                if open.count.get(&name) == Some(&1) && open.names.iter().take(containers.saturating_sub(1)).any(|n| *n == name) {
+                    while open.names.len() > containers {
+                        open.close(&mut out);
+                    }
+                } else if open.count.get(&name).is_some_and(|n| *n > 0) {
+                    while open.close(&mut out).is_some_and(|closed| closed != name) {}
+                }
+            }
+            craft_xml::Event::Text(t) | craft_xml::Event::CData(t) if !open.names.is_empty() => craft_xml::push_esc(&mut out, &t),
+            _ => {}
+        }
+    }
+    while open.close(&mut out).is_some() {}
+    out
+}
+
+/// Most `office:` elements that hold one another around a part's contents: the root,
+/// `office:body` and `office:text`.
+const CONTAINERS: usize = 3;
+
+/// The elements [`rewritten`] has open, and how many of each name: an end tag that names none of
+/// them is known without a search.
+#[derive(Default)]
+struct Open {
+    names: Vec<String>,
+    count: std::collections::HashMap<String, usize>,
+    /// The prefixes each open element declares, and those of the start tag being read.
+    declared: Vec<Vec<String>>,
+    /// The namespaces each prefix is bound to, the innermost last, as their places in `uris`.
+    bound: std::collections::HashMap<String, Vec<usize>>,
+    uris: std::collections::HashMap<String, usize>,
+}
+
+impl Open {
+    /// Binds the prefixes a start tag's attributes declare.
+    fn declare(&mut self, attrs: &Attrs) {
+        let mut own = std::collections::BTreeSet::new();
+        for (k, uri) in attrs {
+            if let Some(prefix) = k.strip_prefix("xmlns:").filter(|_| craft_xml::is_name(k))
+                && own.insert(prefix.to_string())
+            {
+                let next = self.uris.len();
+                let id = *self.uris.entry(uri.clone()).or_insert(next);
+                self.bound.entry(prefix.to_string()).or_default().push(id);
+            }
+        }
+        self.declared.push(own.into_iter().collect());
+    }
+
+    /// Ends the scope of the last [`Self::declare`].
+    fn undeclare(&mut self) {
+        for prefix in self.declared.pop().unwrap_or_default() {
+            if let Some(ids) = self.bound.get_mut(&prefix) {
+                ids.pop();
+            }
+        }
+    }
+
+    /// Attribute name `k` as its namespace and local name: two prefixes of one namespace name the
+    /// same attribute. One with no prefix, or an undeclared one, is only itself.
+    fn expanded<'a>(&self, k: &'a str) -> (Option<usize>, &'a str) {
+        let named = k.split_once(':').and_then(|(prefix, local)| Some((Some(*self.bound.get(prefix)?.last()?), local)));
+        named.unwrap_or((None, k))
+    }
+
+    fn push(&mut self, name: String) {
+        *self.count.entry(name.clone()).or_default() += 1;
+        self.names.push(name);
+    }
+
+    /// Writes the innermost open element's end tag. Its name, or `None` when none is open.
+    fn close(&mut self, out: &mut String) -> Option<String> {
+        let name = self.names.pop()?;
+        self.undeclare();
+        if let Some(n) = self.count.get_mut(&name) {
+            *n -= 1;
+        }
+        out.extend(["</", &name, ">"]);
+        Some(name)
+    }
+}
+
 /// Most events, and bytes, [`holds_words`] looks at: an element still open past them counts as
 /// holding words (an empty one LibreOffice writes is a handful of events).
 pub(super) const LOOK_EVENTS: usize = 64;

@@ -1000,3 +1000,92 @@ fn rewriting_shared_style_names_scales_linearly_in_name_lookups() {
     assert!(small > 0);
     assert!(large <= 8 * small, "name lookups grew faster than the input: {small} -> {large}");
 }
+
+/// A damaged part is read past its damage, and the file saved from it is sound: another program
+/// opens it, and it says what the document showed.
+#[test]
+fn a_damaged_part_is_not_saved_back_damaged() {
+    let texts = |d: &craft_wordmodel::Document| d.body.iter().filter_map(|b| b.as_para()).map(|p| p.text.clone()).collect::<Vec<_>>();
+    let end = "</office:text></office:body></office:document-content>";
+    for (damage, xml, expected) in [
+        ("an ampersand that starts no reference", format!("<text:p>R&D</text:p><text:p>next</text:p>{end}"), ["R&D", "next"]),
+        (
+            "one in an attribute",
+            format!(r#"<text:p>a <text:a xlink:href="http://x.test/?a=1&b=2">b</text:a></text:p><text:p>next</text:p>{end}"#),
+            ["a b", "next"],
+        ),
+        ("a missing end tag", format!("<text:p>a <text:span>b</text:p><text:p>next</text:p>{end}"), ["a b", "next"]),
+        ("an end tag of nothing open", format!("<text:p>a</text:span> b</text:p><text:p>next</text:p>{end}"), ["a b", "next"]),
+        ("a control character", format!("<text:p>a \u{1}b</text:p><text:p>next</text:p>{end}"), ["a b", "next"]),
+        ("the root's end tag too soon", format!("<text:p>a b</office:document-content><text:p>next</text:p>{end}"), ["a b", "next"]),
+        (
+            "one attribute by two prefixes",
+            format!(r#"<text:p xmlns:a="urn:x" xmlns:b="urn:x" a:k="1" b:k="2">a b</text:p><text:p>next</text:p>{end}"#),
+            ["a b", "next"],
+        ),
+        ("a part cut short", "<text:p>a b</text:p><text:p>next<text:sp".to_string(), ["a b", "next"]),
+    ] {
+        let content = format!(r#"<office:document-content {NS_T} xmlns:xlink="http://www.w3.org/1999/xlink"><office:body><office:text>{xml}"#);
+        let styles = format!(
+            r#"<office:document-styles {NS_T}><office:styles><style:style style:name="Kept" style:display-name="R&D" style:family="paragraph"/>"#
+        );
+        let d = import(&package(&content, Some(&styles))).unwrap();
+        assert_eq!(texts(&d), expected, "{damage}");
+        let saved = export(&d).unwrap();
+        for part in [content_of(&saved), styles_of(&saved)] {
+            craft_xml::Options::default().strict().parse(part.as_bytes()).unwrap_or_else(|e| panic!("{damage}: {e}: {part}"));
+            assert!(part.chars().all(craft_xml::is_xml_char), "{damage}: {part}");
+        }
+        assert_eq!(texts(&import(&saved).unwrap()), expected, "{damage}");
+    }
+}
+
+/// The mark is no damage: places in the markup are counted from after it.
+#[test]
+fn a_part_with_a_byte_order_mark_is_read_whole() {
+    let para = "<text:p>R&amp;D</text:p>";
+    for (damage, end) in [("none", "</text:p>"), ("a missing end tag", "")] {
+        let content = format!(
+            "\u{FEFF}<office:document-content {NS_T}><office:body><office:text>{para}<text:p>next{end}</office:text></office:body></office:document-content>"
+        );
+        let d = import(&package(&content, None)).unwrap();
+        let texts: Vec<_> = d.body.iter().filter_map(|b| b.as_para()).map(|p| p.text.as_str()).collect();
+        assert_eq!(texts, ["R&D", "next"], "{damage}");
+        let saved = content_of(&export(&d).unwrap());
+        assert!(saved.contains(para), "{damage}: {saved}");
+        craft_xml::Options::default().strict().parse(saved.as_bytes()).unwrap_or_else(|e| panic!("{damage}: {e}: {saved}"));
+    }
+}
+
+/// The `settings.xml` of a document with `settings` for it, opened and saved.
+fn saved_settings(settings: &[u8]) -> String {
+    let content =
+        format!("<office:document-content {NS_T}><office:body><office:text><text:p>a</text:p></office:text></office:body></office:document-content>");
+    let mut z = zip::ZipWriter::new_append(std::io::Cursor::new(package(&content, None))).unwrap();
+    z.start_file("settings.xml", zip::write::SimpleFileOptions::default()).unwrap();
+    std::io::Write::write_all(&mut z, settings).unwrap();
+    let saved = export(&import(&z.finish().unwrap().into_inner()).unwrap()).unwrap();
+    crate::text::tests::entry(&saved, "settings.xml")
+}
+
+const SETTINGS: &str = r#"<office:document-settings xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:config="urn:oasis:names:tc:opendocument:xmlns:config:1.0" xmlns:ooo="http://openoffice.org/2004/office"><office:settings><config:config-item-set config:name="ooo:configuration-settings"><config:config-item config:name="Kept" config:type="string">é</config:config-item></config:config-item-set></office:settings></office:document-settings>"#;
+
+/// Settings in UTF-16 are saved back in UTF-8, and say so.
+#[test]
+fn settings_in_utf_16_are_saved_with_their_new_encoding() {
+    let settings = format!(r#"<?xml version="1.0" encoding="UTF-16"?>{SETTINGS}"#);
+    let utf_16: Vec<u8> = std::iter::once(0xFEFF).chain(settings.encode_utf16()).flat_map(u16::to_le_bytes).collect();
+    let saved = saved_settings(&utf_16);
+    assert!(saved.contains(">é</config:config-item>"), "{saved}");
+    assert!(!saved.to_ascii_uppercase().contains("UTF-16"), "{saved}");
+}
+
+/// A comment and a declaration that are no XML, which a strict read lets through.
+#[test]
+fn settings_with_a_bad_comment_or_declaration_are_saved_sound() {
+    for damage in ["<!-- a -- b -->", "<!-- a --->", r#"<?xml version="1.0"?>"#] {
+        let saved = saved_settings(format!("{SETTINGS}{damage}").as_bytes());
+        assert!(saved.contains(">é</config:config-item>"), "{saved}");
+        assert!(!saved.contains(damage), "{saved}");
+    }
+}
