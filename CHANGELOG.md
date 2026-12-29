@@ -4,6 +4,11 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-image-codecs: TIFF files with reversed bit order open
+
+- TIFF files whose bits are stored lowest first (`FillOrder` 2), as fax and scanning software writes them, decode as the
+  picture they hold. Uncompressed and PackBits files showed noise; Group 4, LZW and Deflate files did not open.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
