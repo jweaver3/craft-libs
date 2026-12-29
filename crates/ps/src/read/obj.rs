@@ -131,10 +131,20 @@ pub enum Key {
     Ident(usize),
 }
 
+/// A font name the file doesn't embed, and once text is shown in it, its id in `Interp::substitutes` (`None` inside when
+/// there was no room to track it).
+#[derive(Debug)]
+pub struct StandIn {
+    pub name: Name,
+    pub id: std::cell::OnceCell<Option<std::num::NonZeroUsize>>,
+}
+
 #[derive(Debug, Default)]
 pub struct DictInner {
     pub map: HashMap<Key, (Obj, Obj)>,
     pub cap: usize,
+    /// The missing font this stand-in font (or its `CharStrings`) is for, invisible to PostScript programs.
+    pub stand_in: Option<Rc<StandIn>>,
 }
 
 #[derive(Clone, Debug)]
@@ -142,7 +152,15 @@ pub struct PDict(pub Rc<RefCell<DictInner>>);
 
 impl PDict {
     pub fn new(cap: usize) -> Self {
-        PDict(Rc::new(RefCell::new(DictInner { map: HashMap::new(), cap })))
+        PDict(Rc::new(RefCell::new(DictInner { map: HashMap::new(), cap, stand_in: None })))
+    }
+
+    pub fn stand_in(&self) -> Option<Rc<StandIn>> {
+        self.0.borrow().stand_in.clone()
+    }
+
+    pub fn set_stand_in(&self, stand_in: Rc<StandIn>) {
+        self.0.borrow_mut().stand_in = Some(stand_in);
     }
 
     pub fn get(&self, k: &Key) -> Option<Obj> {

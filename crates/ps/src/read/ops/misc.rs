@@ -687,10 +687,15 @@ fn user_path(ip: &mut Interp, o: Obj) -> R {
 pub fn uappend(ip: &mut Interp) -> R {
     let o = ip.pop()?;
     let saved = std::mem::take(&mut ip.gs.path);
+    let saved_missing = std::mem::take(&mut ip.gs.path_missing_fonts);
     user_path(ip, o)?;
     let mut p = saved;
     p.append(&mut ip.gs.path);
     ip.gs.path = p;
+    let added = std::mem::replace(&mut ip.gs.path_missing_fonts, saved_missing);
+    for missing in added.oldest_first() {
+        ip.gs.path_missing_fonts.add(missing);
+    }
     Ok(())
 }
 
