@@ -43,7 +43,7 @@ pub(super) fn odf_num_format(f: craft_wordmodel::section::NumFormat) -> &'static
         F::LowerLetter => "a",
         F::UpperLetter => "A",
         F::None => "",
-        _ => "1",
+        f => super::sequences::name(f).unwrap_or("1"),
     }
 }
 

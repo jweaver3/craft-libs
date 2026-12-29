@@ -4,6 +4,9 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-odf: list, page and note numbers in other scripts are kept
+- An ODT whose list numbers are Chinese, Japanese, Korean, Russian, Arabic, circled or spelled out opened with 1, 2, 3, and saving such a list to ODT wrote 1, 2, 3. These number formats are now read and written, also for page, footnote and endnote numbers.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
