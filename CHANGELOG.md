@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-odf, craft-flow: a list's number keeps its look in ODT files
+
+- The bold, colour, size and other formatting of a list's or a heading's number is read from ODT files that LibreOffice wrote (`loext:marker-style-name`), and written to ODT for it. The numbers came out plain.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

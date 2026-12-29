@@ -769,6 +769,19 @@ impl Writer {
         true
     }
 
+    /// The look of the number or bullet of `paras` written as one, its last mark's formatting
+    /// (Word's rule): ODF has no attribute for it, LibreOffice its own. A paragraph without text
+    /// says it in its style, when it is written alone.
+    fn marker_attr(&mut self, paras: &[Para]) -> String {
+        let alone = |p: &Para| paras.len() == 1 && p.textless();
+        let Some(mark) = paras.last().filter(|p| !alone(p)).and_then(|p| p.mark.as_deref()) else { return String::new() };
+        // A hidden mark hides no number.
+        let look = craft_wordmodel::props::CharProps { hidden: None, ..mark.clone() };
+        let background = look.highlight.and_then(|h| h.rgb()).or(look.shading);
+        let name = self.text_style(&Fmt { background, ..props::props_fmt(&look) });
+        name.map(|n| format!(" loext:marker-style-name=\"{n}\"")).unwrap_or_default()
+    }
+
     fn para_in(&mut self, p: &Para, chain: Option<&Vec<Para>>, out: &mut String) {
         if chain.is_none() && (self.master.is_none() || self.kept_pages) && self.kept_para(p, out) {
             // Its own page start, if any, is in its markup.
@@ -781,15 +794,16 @@ impl Writer {
         self.part = 0;
         let style = self.para_style_at(p, start.as_ref());
         self.cur_style = style.clone();
+        let marker = self.marker_attr(paras);
         let tag = match p.kind {
             Kind::Heading(n) => {
                 // Its own outline level when it sets one apart from its style's.
                 let level = p.extra.as_ref().and_then(|x| x.outline_level).map_or(n.into(), |l| u32::from(l) + 1);
-                out.push_str(&format!("<text:h text:style-name=\"{style}\" text:outline-level=\"{}\">", level.clamp(1, 10)));
+                out.push_str(&format!("<text:h text:style-name=\"{style}\" text:outline-level=\"{}\"{marker}>", level.clamp(1, 10)));
                 "</text:h>"
             }
             _ => {
-                out.push_str(&format!("<text:p text:style-name=\"{style}\">"));
+                out.push_str(&format!("<text:p text:style-name=\"{style}\"{marker}>"));
                 "</text:p>"
             }
         };

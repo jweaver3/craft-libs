@@ -729,10 +729,11 @@ pub struct Para {
     /// Paragraph formatting beyond the fields above, for formats that keep it (ODT): its own
     /// tab stops. Only flows asked for it ([`FlowOpts::paras`]) hold it.
     pub extra: Option<Box<craft_wordmodel::props::ParaProps>>,
-    /// The paragraph mark's direct formatting (its size sets an empty paragraph's height), for
-    /// formats that keep it (ODT): only flows asked for paragraph formatting
-    /// ([`FlowOpts::paras`]) hold it, and only for paragraphs without text ([`Para::textless`]),
-    /// whose drawings' runs take it too. A reader whose source gives it sets it too (HTML's
+    /// The paragraph mark's direct formatting (its size sets an empty paragraph's height, and a
+    /// list's number or bullet looks as it says), for formats that keep it (ODT): only flows asked
+    /// for paragraph formatting ([`FlowOpts::paras`]) hold it, and only for paragraphs with a
+    /// number or bullet and those without text ([`Para::textless`]), whose drawings' runs take it
+    /// too. A reader whose source gives it sets it too (HTML's
     /// `<p>&nbsp;</p>`).
     pub mark: Option<Box<craft_wordmodel::props::CharProps>>,
     /// The paragraph's markup in the file it came from, while it still is what was read
