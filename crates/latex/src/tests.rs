@@ -700,3 +700,36 @@ fn a_starred_line_break_shows_no_star() {
     assert_eq!(t.rows.len(), 2, "{t:?}");
     assert_eq!(t.rows[1].iter().map(|c| c.text().trim().to_string()).collect::<Vec<_>>(), ["c", "d"]);
 }
+
+/// A `%` inside an address is part of it. It was read as a comment, which took the closing brace
+/// with it, so the address ran on to the end of the document and no text was left after it.
+#[test]
+fn a_percent_sign_in_an_address_starts_no_comment() {
+    let runs = |src: &str| -> Vec<Vec<(String, Option<String>)>> {
+        let run = |i: &Inline| if let Inline::Text(t, f) = i { Some((t.clone(), f.link.as_deref().map(str::to_string))) } else { None };
+        paras(src).iter().map(|p| p.inlines.iter().filter_map(run).collect()).collect()
+    };
+    let address = "https://e.com/Caf%C3%A9?q=$1";
+    let link = |text: &str| (text.to_string(), Some(address.to_string()));
+    let plain = |text: &str| (text.to_string(), None);
+    assert_eq!(runs(&format!("\\url{{{address}}} one % note\ntwo\n\nthree")), [vec![link(address), plain(" one two")], vec![plain("three")]]);
+    assert_eq!(runs(&format!("\\href {{{address}}}{{the page% note\n}} after")), [[link("the page"), plain(" after")]]);
+    assert_eq!(runs(&format!("\\nolinkurl{{{address}}} after")), [[plain(&format!("{address} after"))]]);
+    // The escaped form reads the same, and so does one inside another command's argument.
+    let escaped = address.replace('%', "\\%").replace('$', "\\$");
+    assert_eq!(runs(&format!("\\url{{{escaped}}}")), [[link(address)]]);
+    // Past the paragraph of an address that nothing closes, a `%` is a comment again.
+    for end in ["\n\n", "\\relax\n\n", "\\\n\n", "\\ \n\n"] {
+        let shown = texts(&format!("\\url{{https://e.com/{end}three % note\n")).concat();
+        assert!(shown.contains("three") && !shown.contains("note"), "{end:?}: {shown}");
+    }
+    // The argument may be on the next line, after a comment too, but not in the next paragraph.
+    for gap in ["\n", "% note\n", " % one\n  % two\n"] {
+        assert_eq!(runs(&format!("\\url{gap}{{{address}}} after")), [[link(address), plain(" after")]], "{gap:?}");
+    }
+    for gap in ["\n\n", "% one\n\n"] {
+        assert!(!texts(&format!("\\url{gap}{{three % note\n}}")).concat().contains("note"), "{gap:?}");
+    }
+    // A command inside an address does not end it early.
+    assert!(texts("\\url{https://e.com/\\url{b}x%y} after").concat().ends_with("x%y after"));
+}

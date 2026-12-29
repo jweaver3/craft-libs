@@ -24,6 +24,9 @@ pub(super) enum Tok {
 
 const VERBATIM_ENVS: &[&str] = &["verbatim", "verbatim*", "Verbatim", "lstlisting", "minted", "alltt", "comment"];
 
+/// Commands whose first argument is an address, where `%` and `$` are ordinary characters.
+const URL_COMMANDS: &[&str] = &["url", "nolinkurl", "href"];
+
 const MATH_ENVS: &[&str] = &[
     "equation",
     "equation*",
@@ -59,6 +62,8 @@ struct Lexer<'a> {
     s: &'a str,
     i: usize,
     out: Vec<Tok>,
+    /// Inside the address of a [`URL_COMMANDS`] command: how many `{` of it are open.
+    address: Option<usize>,
 }
 
 impl Lexer<'_> {
@@ -119,6 +124,11 @@ impl Lexer<'_> {
             }
         }
     }
+    /// End the paragraph, and with it an address left open.
+    fn end_paragraph(&mut self) {
+        self.address = None;
+        self.out.push(Tok::Par);
+    }
     /// After a comment or a control word has taken its line end: when the next line is blank,
     /// skip the blank lines and end the paragraph, as TeX does.
     fn blank_line_after_line_end(&mut self) {
@@ -126,7 +136,7 @@ impl Lexer<'_> {
             while matches!(self.peek(), Some(' ' | '\t' | '\n')) {
                 self.bump();
             }
-            self.out.push(Tok::Par);
+            self.end_paragraph();
         }
     }
     /// After `\begin` / `\end`: the `{name}`, if well formed.
@@ -167,7 +177,7 @@ impl Lexer<'_> {
                         if matches!(self.peek(), Some('\n' | '\r')) {
                             self.out.push(Tok::Cmd(" ".to_string()));
                             if self.blanks() >= 2 {
-                                self.out.push(Tok::Par);
+                                self.end_paragraph();
                             }
                             continue;
                         }
@@ -178,7 +188,7 @@ impl Lexer<'_> {
                             ' ' | '\t' => {
                                 self.out.push(Tok::Cmd(" ".to_string()));
                                 if self.blanks() >= 2 {
-                                    self.out.push(Tok::Par);
+                                    self.end_paragraph();
                                 }
                             }
                             '(' => {
@@ -236,6 +246,7 @@ impl Lexer<'_> {
                             _ => {}
                         },
                         _ => {
+                            let takes_address = URL_COMMANDS.contains(&name.as_str());
                             self.out.push(Tok::Cmd(name));
                             // A control word swallows the spaces (and one line end) after it.
                             let mut newline = false;
@@ -250,8 +261,22 @@ impl Lexer<'_> {
                             if newline {
                                 self.blank_line_after_line_end();
                             }
+                            if takes_address && self.address.is_none() {
+                                // Comments may come before the argument, the end of a paragraph not.
+                                while self.peek() == Some('%') && self.out.last() != Some(&Tok::Par) {
+                                    self.comment();
+                                    self.blank_line_after_line_end();
+                                }
+                                if self.peek() == Some('{') && self.out.last() != Some(&Tok::Par) {
+                                    self.address = Some(0);
+                                }
+                            }
                         }
                     }
+                }
+                '%' | '$' if self.address.is_some() => {
+                    self.bump();
+                    self.text(if c == '%' { "%" } else { "$" });
                 }
                 '%' => {
                     self.comment();
@@ -259,10 +284,12 @@ impl Lexer<'_> {
                 }
                 '{' => {
                     self.bump();
+                    self.address = self.address.map(|open| open + 1);
                     self.out.push(Tok::Open);
                 }
                 '}' => {
                     self.bump();
+                    self.address = self.address.map(|open| open.saturating_sub(1)).filter(|open| *open > 0);
                     self.out.push(Tok::Close);
                 }
                 '&' => {
@@ -287,7 +314,7 @@ impl Lexer<'_> {
                 '\n' | '\r' | ' ' | '\t' => {
                     // Whitespace: a blank line ends the paragraph, anything else is one space.
                     if self.blanks() >= 2 {
-                        self.out.push(Tok::Par);
+                        self.end_paragraph();
                     } else {
                         self.text(" ");
                     }
@@ -314,7 +341,7 @@ pub(super) fn tokenize(src: &str) -> Vec<Tok> {
     } else {
         src
     };
-    Lexer { s: src, i: 0, out: Vec::new() }.run()
+    Lexer { s: src, i: 0, out: Vec::new(), address: None }.run()
 }
 
 /// TeX's text ligatures: dashes and quotes.
