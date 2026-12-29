@@ -28,6 +28,8 @@ enum Tok {
     Ch(char),
 }
 
+pub(crate) mod names;
+
 /// Commands whose `{…}` argument is text, where spaces are part of the content.
 const TEXT_COMMANDS: &[&str] = &["text", "textrm", "mbox", "hbox", "textnormal", "textbf", "textit", "emph", "textsf"];
 
@@ -689,6 +691,8 @@ impl Lp {
             ":" | ">" | "medspace" => vec![run("\u{205F}")],
             ";" | "thickspace" => vec![run("\u{2005}")],
             "!" | "negthinspace" => Vec::new(),
+            "enspace" | "enskip" => vec![run("\u{2002}")],
+            "not" if let Some(relation) = self.negated() => vec![run(&relation.to_string())],
             " " => vec![run(" ")],
             "nobreakspace" => vec![run("\u{A0}")],
             "qquad" => vec![run("\u{2003}\u{2003}")],
@@ -735,6 +739,18 @@ impl Lp {
                 }
             },
         }
+    }
+
+    /// The relation after `\not`, negated and read. `None`, with nothing read, for anything else.
+    fn negated(&mut self) -> Option<char> {
+        let relation = match self.peek()? {
+            Tok::Ch(c) => *c,
+            Tok::Cmd(name) => symbol(name)?,
+            _ => return None,
+        };
+        let not = names::negated(relation)?;
+        self.i += 1;
+        Some(not)
     }
 
     /// A function name applied to the next atom (with its scripts).
@@ -1099,6 +1115,11 @@ fn chars(text: &str, s: &mut String) {
             // LaTeX's nonbreaking space has no delimiter that trim() can remove.
             '\u{A0}' => s.push('~'),
             c if c.is_ascii() => s.push(c),
+            c if let Some(tex) = names::spelling(c) => s.push_str(tex),
+            c if let Some(relation) = names::not_of(c) => {
+                s.push_str("\\not");
+                chars(relation.encode_utf8(&mut [0; 4]), s);
+            }
             c => match name_of(c) {
                 Some(n) if !matches!(n, "sqrt" | "matrix" | "of" | "above" | "below" | "box" | "rect") => {
                     s.push('\\');
@@ -1223,9 +1244,7 @@ fn run_node(run: &MRun, output: &mut String) {
             (Some(MSty::BoldItalic), _) => ("\\boldsymbol{", "}"),
             (Some(MSty::Plain), _) if run.text.chars().any(char::is_alphabetic) => {
                 if FUNCTION_NAMES.contains(&run.text.as_str()) {
-                    output.push('\\');
-                    output.push_str(&run.text);
-                    output.push(' ');
+                    output.push_str(&names::function(&run.text));
                     return;
                 }
                 ("\\mathrm{", "}")
@@ -1374,6 +1393,7 @@ fn accent_node(character: char, expression: &[MNode], output: &mut String, depth
         '\u{305}' | '\u{AF}' => "bar",
         '\u{20D6}' => "overleftarrow",
         '\u{20E1}' => "overleftrightarrow",
+        '\u{30A}' => "mathring",
         _ => "vec",
     };
     output.push('\\');

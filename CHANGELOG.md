@@ -4,6 +4,12 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-math: equations are written with commands LaTeX has
+
+- `math_latex::to_latex` writes characters whose name in the linear format isn't a LaTeX command as LaTeX does: `\,` (it wrote `\thinsp`), `{}^{\circ }` (`\degree`), `\mathrm{A}` for a capital alpha (`\Alpha`), `\not\equiv` (`\nequiv`), `\operatorname{sech}` (`\sech`) and about 40 more. The ring accent is `\mathring`, not `\vec`.
+- `latex_text::linear_to_latex` uses the same spellings, and writes the minus sign `−` as `-`.
+- The LaTeX reader reads `\not` before a relation, and `\enspace`.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
