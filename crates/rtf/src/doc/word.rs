@@ -36,7 +36,8 @@ impl Reader {
         match w {
             "brdrs" | "brdrth" | "brdrsh" | "brdrdb" | "brdrdot" | "brdrdash" | "brdrdashsm" | "brdrdashd" | "brdrdashdd" | "brdrhair"
             | "brdrtriple" | "brdrthtnsg" | "brdrtnthsg" | "brdrtnthtnsg" | "brdrthtnmg" | "brdrtnthmg" | "brdrtnthtnmg" | "brdrthtnlg"
-            | "brdrtnthlg" | "brdrtnthtnlg" | "brdrwavy" | "brdrwavydb" | "brdrnone" | "brdrnil" | "brdrtbl" => {
+            | "brdrtnthlg" | "brdrtnthtnlg" | "brdrdashdotstr" | "brdroutset" | "brdrinset" | "brdremboss" | "brdrengrave" | "brdrframe"
+            | "brdrwavy" | "brdrwavydb" | "brdrnone" | "brdrnil" | "brdrtbl" => {
                 let style = match w {
                     "brdrnone" | "brdrnil" | "brdrtbl" => BorderStyle::None,
                     "brdrth" => BorderStyle::Thick,
@@ -52,7 +53,7 @@ impl Reader {
                     "brdrtnthtnlg" => BorderStyle::ThinThickThinLargeGap,
                     "brdrdot" => BorderStyle::Dotted,
                     "brdrdash" | "brdrdashsm" => BorderStyle::Dashed,
-                    "brdrdashd" | "brdrdashdd" => BorderStyle::DotDash,
+                    "brdrdashd" | "brdrdashdd" | "brdrdashdotstr" => BorderStyle::DotDash,
                     "brdrtriple" => BorderStyle::Triple,
                     "brdrwavy" => BorderStyle::Wave,
                     _ => BorderStyle::Single,
@@ -66,6 +67,13 @@ impl Reader {
                 let width = (pv as f32 / 20.0).clamp(0.25, 6.0);
                 if let Some(Some(b)) = self.active_border_slot() {
                     b.width = width;
+                }
+            }
+            // A cell's text keeps the cell's margins, not a distance from its border.
+            "brsp" if self.cell_side.is_none() => {
+                let space = (pv as f32 / 20.0).clamp(0.0, 31.0);
+                if let Some(Some(b)) = self.active_border_slot() {
+                    b.space = space;
                 }
             }
             "brdrcf" => {
