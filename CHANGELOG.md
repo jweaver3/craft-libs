@@ -4,6 +4,12 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-odf: a text box without a fill stays transparent in LibreOffice
+
+- The style written for a text box without a fill has a fully transparent background
+  (`style:background-transparency`). LibreOffice drew the box white, hiding what is behind it.
+  Boxes kept as read from an ODT file keep the style they had.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

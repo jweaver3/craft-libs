@@ -244,6 +244,20 @@ fn a_box_look_round_trips() {
     assert_eq!(boxes(&back), boxes(&d));
 }
 
+/// LibreOffice draws a frame that states only `draw:fill="none"` white: its background has to be
+/// fully transparent too (`style:background-transparency`).
+#[test]
+fn a_box_without_a_fill_is_written_transparent() {
+    let bytes = crate::text::tests::export_model(&open_styled()).unwrap();
+    let content = crate::text::tests::content_of(&bytes);
+    let styles: Vec<&str> = content.split("<style:graphic-properties").skip(1).filter_map(|s| s.split('>').next()).collect();
+    let clear = |s: &str| s.contains("style:background-transparency=\"100%\"");
+    let with = |fill: &str| styles.iter().copied().filter(|s| s.contains(fill)).collect::<Vec<_>>();
+    let (unfilled, filled) = (with("draw:fill=\"none\""), with("draw:fill=\"solid\""));
+    assert!(!unfilled.is_empty() && unfilled.iter().all(|s| clear(s)), "{styles:?}");
+    assert!(!filled.is_empty() && !filled.iter().any(|s| clear(s)), "{styles:?}");
+}
+
 #[test]
 fn a_box_without_a_style_has_no_line_or_fill() {
     let content = format!(
