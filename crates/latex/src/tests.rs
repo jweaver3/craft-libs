@@ -688,6 +688,23 @@ fn a_script_on_a_script_exports_as_a_tex_group() {
 }
 
 #[test]
+fn a_document_keeps_its_matrices_and_aligned_rows() {
+    let src = r"\begin{document}Let $A=\begin{pmatrix}1&2\\3&4\end{pmatrix}$.
+\begin{align}a&=b\\c&=d\end{align}
+\begin{equation}|x|=\begin{cases}x&x\geq 0\\-x&x<0\end{cases}\end{equation}\end{document}";
+    let equations = |src: &str| {
+        let linear = |i: Inline| if let Inline::Equation { linear, .. } = i { Some(linear) } else { None };
+        paras(src).into_iter().flat_map(|p| p.inlines).filter_map(linear).collect::<Vec<_>>()
+    };
+    let read = equations(src);
+    assert_eq!(read, ["A=(■(1&2@3&4))", "█(a&=b@c&=d)", "|x|=├{█(x&x≥ 0@-x&x<0)┤"]);
+    let saved = export(&import(src.as_bytes()));
+    // The preamble has no font for the linear format's signs, which would stop pdflatex.
+    assert!(!saved.contains(['■', '█', '├', '┤']), "{saved}");
+    assert_eq!(equations(&saved), read, "{saved}");
+}
+
+#[test]
 fn a_starred_line_break_shows_no_star() {
     // `\\*` (a line break with no page break after it) left its `*` in the text.
     for src in ["a\\\\*b", "a\\\\*[3pt]b", "a\\\\b"] {

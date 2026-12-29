@@ -2,6 +2,8 @@
 //! documents, whose math should read back as it was written. [`crate::math_latex`] converts the
 //! same two syntaxes through the equation tree.
 
+mod arrays;
+
 /// Nesting limit for groups and arguments (hostile input).
 const MAX_NEST: usize = 32;
 
@@ -251,14 +253,20 @@ pub fn linear_to_latex(linear: &str) -> String {
 fn linear_to_latex_at(linear: &str, depth: usize) -> String {
     let chars: Vec<char> = linear.chars().collect();
     linear_reads(chars.len());
-    let parens = closers(&chars, '(', ')');
-    let brackets = closers(&chars, '〖', '〗');
+    let sub = |s: &str| if depth < MAX_NEST { linear_to_latex_at(s, depth + 1) } else { escape_math_text(s) };
+    // (Only an equation with an array or a bracket of one side is read for them.)
+    let arrays = if arrays::any(&chars) { arrays::pairs(&chars) } else { Vec::new() };
+    let (parens, brackets) = if arrays.is_empty() {
+        (closers(&chars, '(', ')'), closers(&chars, '〖', '〗'))
+    } else {
+        (arrays::only(&chars, &arrays, '('), arrays::only(&chars, &arrays, '〖'))
+    };
+    let array_at = |i: usize| if arrays.is_empty() { None } else { arrays::write(&chars, &arrays, i, &sub) };
     let mut o = String::new();
     // Where the output ended after the last plain letter written below: while it still ends
     // there, its trailing letters are plain text, not a control word, and needn't be scanned.
     let mut plain_end = usize::MAX;
     let mut i = 0;
-    let sub = |s: &str| if depth < MAX_NEST { linear_to_latex_at(s, depth + 1) } else { escape_math_text(s) };
     while let Some(&c) = chars.get(i) {
         // (a)/(b) → \frac{a}{b}
         // (The `/` is looked for before the group is copied out: copying every group of a deeply
@@ -273,6 +281,11 @@ fn linear_to_latex_at(linear: &str, depth: usize) -> String {
             i = end;
             continue;
         }
+        if let Some((tex, end)) = array_at(i) {
+            o.push_str(&tex);
+            i = end;
+            continue;
+        }
         match c {
             '^' | '_' => {
                 // Never `^^`: TeX reads `^^5c` as a backslash, which would start a command.
@@ -280,9 +293,10 @@ fn linear_to_latex_at(linear: &str, depth: usize) -> String {
                     o.push_str("{}");
                 }
                 o.push(c);
-                match balanced(&chars, &parens, i + 1) {
-                    Some((inner, end)) => {
-                        o.push_str(&format!("{{{}}}", sub(&inner)));
+                let script = balanced(&chars, &parens, i + 1).map(|(inner, end)| (sub(&inner), end));
+                match script.or_else(|| array_at(i + 1)) {
+                    Some((tex, end)) => {
+                        o.push_str(&format!("{{{tex}}}"));
                         i = end;
                     }
                     None => i += 1,
@@ -396,8 +410,7 @@ fn escape_math_text(s: &str) -> String {
 /// LaTeX math as a linear-format equation.
 pub fn latex_to_linear(src: &str) -> String {
     let toks = math_tokens(src);
-    let mut pos = 0;
-    let s = math_seq(&toks, &mut pos, 0, false);
+    let s = arrays::equation(&toks).unwrap_or_else(|| math_seq(&toks, &mut 0, 0, false));
     s.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
@@ -558,6 +571,8 @@ fn math_seq(t: &[MTok], pos: &mut usize, depth: usize, in_opt: bool) -> String {
                             None => o.push_str(&format!("√({a})")),
                         }
                     }
+                    "left" if let Some(array) = arrays::fenced(t, pos, depth) => o.push_str(&array),
+                    "begin" if let Some(array) = arrays::environment(t, pos, depth) => o.push_str(&array),
                     "left" | "right" | "middle" | "big" | "Big" | "bigg" | "Bigg" | "bigl" | "Bigl" | "biggl" | "Biggl" | "bigr" | "Bigr"
                     | "biggr" | "Biggr" | "bigm" | "Bigm" | "biggm" | "Biggm" => {
                         // Keep the delimiter, drop the sizing; `\left.` is no delimiter.
@@ -588,7 +603,7 @@ fn math_seq(t: &[MTok], pos: &mut usize, depth: usize, in_opt: bool) -> String {
                     }
                     "bmod" => o.push_str(" mod "),
                     "begin" | "end" => {
-                        // Inner environments (`matrix`, `cases`, `aligned`…): keep the content.
+                        // Any other inner environment: keep the content.
                         let _ = math_arg(t, pos, depth);
                         if name == "begin" {
                             let _ = math_opt(t, pos, depth);

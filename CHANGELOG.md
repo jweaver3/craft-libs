@@ -4,6 +4,11 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-math, craft-latex: matrices, cases and aligned rows survive an open and save
+
+- `latex_to_linear` reads `matrix`, `pmatrix`, `bmatrix`, `Bmatrix`, `vmatrix`, `Vmatrix`, `smallmatrix`, `array`, `cases`, `dcases`, `rcases`, `aligned`, `alignedat`, `gathered` and `split`, and the rows of a display `align`, `gather` or `eqnarray`, as the linear format's arrays (`■(1&2@3&4)`, `█(a&=b@c&=d)`, `├{█(…)┤`). It ran their cells together: `1 2 3 4`.
+- `linear_to_latex` writes these arrays, and the brackets `├…┤` gives by hand, as LaTeX environments and `\left…\right`, not as characters pdfLaTeX stops at.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
