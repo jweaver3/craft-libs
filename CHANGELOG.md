@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-odf: a table inside a cell keeps its width when an ODT is opened
+
+- An aligned table that states its width was given that width as a percentage of the page's text width. In a table cell, a text box or a page with columns, a percentage is of the narrower room there, so the table came out much too narrow in Word files and after saving. It now keeps its stated width.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

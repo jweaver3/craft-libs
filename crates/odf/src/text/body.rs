@@ -1668,10 +1668,15 @@ impl Body<'_> {
     /// one when aligned (a table filling the margins, LibreOffice's default, takes the text width).
     fn start_table(&mut self, a: &Attrs) {
         let (align, width, rel) = get(a, "table:style-name").map(|s| self.styles.table_look(s)).unwrap_or_default();
+        let contained = !self.tables.is_empty() || self.containers.len() > 1 || self.sec.columns.count > 1;
+        // In a cell, a frame or a page's column the room isn't known here: an aligned table keeps
+        // the width it states, not its part of a page's text width.
+        let own_width = width.filter(|_| contained && align.is_some() && rel.is_none());
         // Filling the margins (§20.300 `margins`, the default), its columns are fitted to the
         // text width whatever widths they state, as LibreOffice fits them.
         let width_pct = match align {
             None => Some(rel.unwrap_or(100.0)),
+            Some(_) if own_width.is_some() => None,
             Some(_) => rel.or_else(|| width.map(|w| (w / self.sec.text_width().max(1.0) * 100.0).min(100.0))),
         };
         // LibreOffice's tables keep their columns' widths, whatever their content (and however
@@ -1680,7 +1685,6 @@ impl Body<'_> {
         // What the shares divide: an aligned table's stated width, however wide, as LibreOffice
         // keeps it; else its part of the text width.
         let room = width.filter(|_| align.is_some() && rel.is_none()).or_else(|| width_pct.map(|p| self.sec.text_width() * p / 100.0));
-        let contained = !self.tables.is_empty() || self.containers.len() > 1 || self.sec.columns.count > 1;
         let rtl = self.styles.table_rtl(get(a, "table:style-name"));
         // ODF's `table:align` is the page's side (§20.300); the model's is the table's own (left
         // is where a right-to-left table starts, at the right).
@@ -1688,6 +1692,7 @@ impl Body<'_> {
         let extra =
             model::TableExtra { align, width: None, width_pct, heights: Vec::new(), keep_rows: Vec::new(), fixed: true, space, header_rows: 0, rtl };
         let background = get(a, "table:style-name").and_then(|s| self.styles.table_background(s));
+        let extra = model::TableExtra { width: own_width, ..extra };
         self.tables.push(TableB {
             rows: Vec::new(),
             row: Vec::new(),
