@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-odf: an index in columns keeps its entries in ODT
+- An index Word sets in columns, in a section of its own, is written with its entries in it. The
+  entries were loose text after an empty index, so updating it in LibreOffice listed them twice.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
