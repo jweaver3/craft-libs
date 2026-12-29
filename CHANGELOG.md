@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-image-codecs: open TIFF files with old-style JPEG compression
+
+- TIFFs with Compression 6 open when their strips or tiles are whole JPEG streams, or when a single strip lies inside the stream `JPEGInterchangeFormat` points at. Document scanners write both. Files that keep the JPEG tables in separate fields are still refused, with a reason that says so.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
