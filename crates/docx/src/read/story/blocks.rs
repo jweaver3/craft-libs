@@ -171,7 +171,12 @@ impl Reader<'_> {
                 .cloned()
                 .or_else(|| e.attr("w:name").map(str::trim).filter(|n| !n.is_empty() && n.len() <= 256).map(str::to_string))
                 .map(|name| InlineObject::BookmarkEnd { name }),
-            "w:commentRangeStart" => self.comment_id(&id).map(|id| InlineObject::CommentStart { id }),
+            "w:commentRangeStart" => {
+                let cid = self.comment_id(&id)?;
+                // One that has its place at a reference before its range keeps it: with a second
+                // start it would be two comments.
+                self.comments_started.insert(cid).then_some(InlineObject::CommentStart { id: cid })
+            }
             "w:permStart" => {
                 // Bounded: a hostile file can't grow the map without end.
                 if self.perms.len() >= 100_000 {
@@ -196,8 +201,7 @@ impl Reader<'_> {
             "w:permEnd" => self.perms.get(&id).map(|id| InlineObject::PermEnd { id: *id }),
             "w:commentRangeEnd" => {
                 let cid = self.comment_id(&id)?;
-                self.comments_ended.insert(cid);
-                Some(InlineObject::CommentEnd { id: cid })
+                self.comments_ended.insert(cid).then_some(InlineObject::CommentEnd { id: cid })
             }
             _ => None,
         }
