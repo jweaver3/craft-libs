@@ -44,6 +44,7 @@ use craft_wordmodel::{Align, Block, Blocks, Document, InlineObject, Paragraph, R
 use craft_flow::{self as model, Cell, FBlock, FTable, Flow, Fmt, Inline, Kind, ListInfo, Meta, Para, RevMark, make_img};
 
 use crate::date;
+mod drawing;
 mod export;
 mod field;
 mod parse;
