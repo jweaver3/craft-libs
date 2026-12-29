@@ -9,6 +9,15 @@ fn multibyte_encoding(code_page: u16) -> Option<&'static encoding_rs::Encoding> 
     encoding_rs::Encoding::for_label(label.as_bytes())
 }
 
+/// What `before` and `after` twips cut off of a side `goal` points long, as shares of it. Nothing
+/// when the side isn't known or nothing would be left; a negative cut (room added) is none.
+fn cuts(goal: Option<f32>, before: i32, after: i32) -> (f32, f32) {
+    let Some(goal) = goal.filter(|g| *g > 0.0) else { return (0.0, 0.0) };
+    let share = |v: i32| v.max(0) as f32 / 20.0 / goal;
+    let (a, b) = (share(before), share(after));
+    if a + b < 0.99 { (a, b) } else { (0.0, 0.0) }
+}
+
 impl Reader {
     pub(super) fn commit_font(&mut self) {
         let name = std::mem::take(&mut self.font_name).trim().to_string();
@@ -165,30 +174,50 @@ impl Reader {
         }
         let sx = if self.pict_sx > 0.0 { self.pict_sx / 100.0 } else { 1.0 };
         let sy = if self.pict_sy > 0.0 { self.pict_sy / 100.0 } else { 1.0 };
-        let w = self.pict_w.map(|v| v * sx);
-        let h = self.pict_h.map(|v| v * sy);
         // The control word only says "a metafile": the bytes decide what it is (#4259).
-        let img = if matches!(self.pict_kind, 3 | 4) && craft_metafile::is_metafile(&data) {
+        let metafile = matches!(self.pict_kind, 3 | 4) && craft_metafile::is_metafile(&data);
+        // `\picw`/`\pich` are in the units of the `\wmetafileN` mapping mode; 0.01 mm for the
+        // isotropic and anisotropic modes and for EMF.
+        let unit = match (self.pict_kind, self.pict_mm) {
+            (3, 1) => 0.75,         // MM_TEXT: pixels
+            (3, 2) => 72.0 / 254.0, // MM_LOMETRIC: 0.1 mm
+            (3, 4) => 0.72,         // MM_LOENGLISH: 0.01 in
+            (3, 5) => 0.072,        // MM_HIENGLISH: 0.001 in
+            (3, 6) => 0.05,         // MM_TWIPS
+            _ => 72.0 / 2540.0,     // MM_HIMETRIC, MM_ISOTROPIC, MM_ANISOTROPIC
+        };
+        let pt = |v: i32| (v > 0).then(|| v.min(1_000_000) as f32 * unit);
+        let natural = pt(self.pict_nat.0).zip(pt(self.pict_nat.1));
+        let mut goal = (self.pict_w, self.pict_h);
+        // The crop is measured on the whole picture: a goal size not given is its natural one, in
+        // proportion to the other.
+        if self.pict_crop != [0; 4] && (goal.0.is_none() || goal.1.is_none()) {
+            let pixels = || model::image_px(&data).map(|(a, b)| (a as f32 * 0.75, b as f32 * 0.75));
+            // An unknown one is a square inch, as for a picture without a crop.
+            let natural = if metafile { natural } else { pixels() };
+            let (a, b) = natural.filter(|(a, b)| *a > 0.0 && *b > 0.0).unwrap_or((72.0, 72.0));
+            goal = match goal {
+                (Some(w), None) => (Some(w), Some(w * b / a)),
+                (None, Some(h)) => (Some(h * a / b), Some(h)),
+                _ => (Some(a), Some(b)),
+            };
+        }
+        // The goal size is the whole picture's; what shows is less when some of it is cut off.
+        let [left, top, right, bottom] = self.pict_crop;
+        let ((cut_l, cut_r), (cut_t, cut_b)) = (cuts(goal.0, left, right), cuts(goal.1, top, bottom));
+        let w = goal.0.map(|v| v * sx * (1.0 - cut_l - cut_r));
+        let h = goal.1.map(|v| v * sy * (1.0 - cut_t - cut_b));
+        let img = if metafile {
             // An EMF starts with its header record, type 1.
             let ext = if data.get(..4) == Some(&[1, 0, 0, 0]) { "emf" } else { "wmf" };
-            // `\picw`/`\pich` are in the units of the `\wmetafileN` mapping mode; 0.01 mm for the
-            // isotropic and anisotropic modes and for EMF.
-            let unit = match (self.pict_kind, self.pict_mm) {
-                (3, 1) => 0.75,         // MM_TEXT: pixels
-                (3, 2) => 72.0 / 254.0, // MM_LOMETRIC: 0.1 mm
-                (3, 4) => 0.72,         // MM_LOENGLISH: 0.01 in
-                (3, 5) => 0.072,        // MM_HIENGLISH: 0.001 in
-                (3, 6) => 0.05,         // MM_TWIPS
-                _ => 72.0 / 2540.0,     // MM_HIMETRIC, MM_ISOTROPIC, MM_ANISOTROPIC
-            };
-            let pt = |v: i32| (v > 0).then(|| v.min(1_000_000) as f32 * unit);
             // `\picscalex`/`\picscaley` scale the natural size too, when no goal size is given.
-            let natural = pt(self.pict_nat.0).zip(pt(self.pict_nat.1)).map(|(a, b)| (a * sx, b * sy));
+            let natural = natural.map(|(a, b)| (a * sx, b * sy));
             Some(model::sized_img(Arc::new(data), ext, natural, w, h, ""))
         } else {
             make_img(data, w, h, "")
         };
-        if let Some(img) = img {
+        if let Some(mut img) = img {
+            img.crop = [cut_l, cut_t, cut_r, cut_b];
             self.para.inlines.push(Inline::Image(img));
             self.para_has = true;
         }

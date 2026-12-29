@@ -1,4 +1,4 @@
-use super::state::{CellDef, Dest, FmtRevSt, HeaderFooter, HfPages, ListLevel, MAX_OLD_WORDS, RevSt, St};
+use super::state::{CellDef, Dest, FmtRevSt, HeaderFooter, HfPages, ListLevel, MAX_OLD_WORDS, MAX_SCALE, RevSt, St};
 use super::styles::{StyleDef, is_char_format_word, is_format_word};
 use super::{Align, Fmt, Reader, VAlign, model};
 
@@ -120,6 +120,7 @@ impl Reader {
                     self.pict_sy = 0.0;
                     self.pict_nat = (0, 0);
                     self.pict_mm = 0;
+                    self.pict_crop = [0; 4];
                 }
                 Dest::FldInst if self.st.field.is_none() => self.start_field(),
                 // Old character formatting holds the properties that changed (Word) or, after a
@@ -653,8 +654,12 @@ impl Reader {
             "pich" => self.pict_nat.1 = value,
             "picwgoal" => self.pict_w = Some(value.clamp(1, 31_680) as f32 / 20.0),
             "pichgoal" => self.pict_h = Some(value.clamp(1, 31_680) as f32 / 20.0),
-            "picscalex" => self.pict_sx = value.clamp(1, 1000) as f32,
-            "picscaley" => self.pict_sy = value.clamp(1, 1000) as f32,
+            "piccropl" => self.pict_crop[0] = value,
+            "piccropt" => self.pict_crop[1] = value,
+            "piccropr" => self.pict_crop[2] = value,
+            "piccropb" => self.pict_crop[3] = value,
+            "picscalex" => self.pict_sx = value.clamp(1, MAX_SCALE) as f32,
+            "picscaley" => self.pict_sy = value.clamp(1, MAX_SCALE) as f32,
             _ => {}
         }
     }

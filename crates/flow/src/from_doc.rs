@@ -590,7 +590,7 @@ fn drawing_inline(doc: &Document, o: &InlineObject, opts: FlowOpts, depth: usize
                 alt: alt.to_string(),
                 float: kept_float(float),
                 object: ole.as_deref().filter(|_| opts.boxes).and_then(|e| super::odf_object::load(doc, e)),
-                crop: if opts.paras { *crop } else { [0.0; 4] },
+                crop: if opts.paras || opts.crops { *crop } else { [0.0; 4] },
             }))
         }
         InlineObject::Group { w, h, float, ch_w, ch_h, children, .. } if depth <= MAX_GROUP_DEPTH => {
@@ -698,7 +698,12 @@ fn shown_text(o: &InlineObject) -> &str {
 }
 
 pub fn flow_paras(doc: &Document, p: &Paragraph) -> Vec<Para> {
-    flow_paras_in(doc, p, FlowOpts::default(), &mut DrawingLinks::default())
+    flow_paras_with(doc, p, FlowOpts::default())
+}
+
+/// [`flow_paras`] keeping what `opts` asks for.
+pub fn flow_paras_with(doc: &Document, p: &Paragraph, opts: FlowOpts) -> Vec<Para> {
+    flow_paras_in(doc, p, opts, &mut DrawingLinks::default())
 }
 
 /// [`flow_paras`]; `tracked` keeps tracked changes: deleted text stays, and text carries its
@@ -848,7 +853,7 @@ fn flow_paras_in(doc: &Document, p: &Paragraph, opts: FlowOpts, links: &mut Draw
                             alt: alt.to_string(),
                             float: kept_float(float).filter(|_| opts.paras),
                             object: ole.as_deref().filter(|_| opts.boxes).and_then(|e| super::odf_object::load(doc, e)),
-                            crop: if opts.paras { *crop } else { [0.0; 4] },
+                            crop: if opts.paras || opts.crops { *crop } else { [0.0; 4] },
                         })),
                         None if !alt.is_empty() => buf.push_str(alt),
                         None => {}
