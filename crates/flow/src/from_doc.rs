@@ -498,7 +498,7 @@ fn rich_inlines(doc: &Document, o: &InlineObject, f: &Fmt, opts: FlowOpts, links
         }
         // A text box's content, without notes, comments or boxes of its own.
         // A drawing shape, text box or group (pictures have their own place below).
-        InlineObject::Shape { .. } | InlineObject::Group { .. } if opts.boxes => {
+        InlineObject::Shape { .. } | InlineObject::Group { .. } if opts.boxes || opts.shapes => {
             let mut inline = drawing_inline(doc, o, opts, 0, (1.0, 1.0), links)?;
             if let Inline::Shape { link, .. } | Inline::Group { link, .. } = &mut inline {
                 *link = links.keep(f.link.as_deref());
@@ -554,7 +554,7 @@ fn drawing_inline(doc: &Document, o: &InlineObject, opts: FlowOpts, depth: usize
                 ShapeKind::Frame => ShapeKind::Freeform,
                 k => *k,
             };
-            let inner = FlowOpts { notes: false, comments: false, boxes: false, ..opts };
+            let inner = FlowOpts { notes: false, comments: false, boxes: false, shapes: false, ..opts };
             let part = story.and_then(|id| doc.parts.get(&id));
             let blocks = part.map(|p| flow_blocks(doc, &p.blocks, 0, inner, links)).unwrap_or_default();
             let look = BoxLook {
