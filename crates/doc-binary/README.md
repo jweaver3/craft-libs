@@ -29,6 +29,8 @@ and deletions, and the document properties. Floating pictures are written in lin
 become paragraphs of their cell, and shapes, charts, text boxes and comments are left out, each
 kind logged once per save. It never writes a password-protected file.
 
+The text in shapes and text boxes becomes paragraphs after the one they are in.
+
 ## Limits
 
 Streams (1 GiB each, refused by `craft-cfb` before anything is allocated), characters, paragraphs,
