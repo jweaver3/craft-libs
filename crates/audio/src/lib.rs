@@ -10,9 +10,9 @@
 //! - [`decode`], [`probe`], [`Decoder`] (streaming, seekable), [`tracks`], [`detect_container`]
 //!   (feature `decode`): WAV and AIFF are read natively; AAC, ALAC, Opus, AC-3/E-AC-3,
 //!   MP1/MP2/MP3 and PCM in MP4/MOV, Matroska/WebM, Ogg or raw streams, and Vorbis in Ogg, go
-//!   through craft-media's demuxers and [`TrackDecoder`]; everything else (FLAC, Vorbis in
-//!   Matroska, CAF, ADPCM, A-law, µ-law) through `symphonia`, which is to be replaced by native
-//!   decoders. Feature `decode-native` is the same without symphonia.
+//!   through craft-media's demuxers and [`TrackDecoder`]; everything else (FLAC, CAF, ADPCM, A-law,
+//!   µ-law, and the reading of Vorbis in Matroska, which [`TrackDecoder`] decodes) through
+//!   `symphonia`, which is to be replaced by native decoders. Feature `decode-native` is the same without symphonia.
 //! - [`vorbis::decoder`] (feature `vorbis-decode`): the pure-Rust Vorbis I decoder, packets and Ogg files.
 //! - [`encode_ogg_vorbis`] and [`vorbis::encoder`] (feature `vorbis-encode`): Ogg Vorbis files
 //!   and Vorbis packets from a pure-Rust encoder, 1 to 8 channels, quality -1 to 10, with tags.

@@ -1,4 +1,4 @@
-//! `Decoder::seek` in Vorbis in Matroska and WebM: the audio after a seek is the audio a decode from
+//! Vorbis in Matroska and WebM, and `Decoder::seek` in it: the audio after a seek is the audio a decode from
 //! the start has at the frame the seek returns, bit for bit. Matroska's timestamps are whole
 //! milliseconds, as every block is at 32 kHz; at 44.1 and 48 kHz they are rounded. Streams come
 //! from this crate's encoder (long blocks only) and from libvorbis through ffmpeg (short blocks at
@@ -7,17 +7,22 @@
 use craft_audio::craft_media::matroska::{self, MkvWriter, MuxOptions, TrackKind, TrackSpec};
 use craft_audio::craft_media::xiph_lace;
 use craft_audio::vorbis::encoder::{Encoder, EncoderConfig};
-use craft_audio::{AudioBuffer, DecodeOptions, Decoder, decode};
+use craft_audio::{AudioBuffer, DecodeOptions, Decoder, OggVorbisOptions, decode, encode_ogg_vorbis};
 use std::io::Cursor;
 use std::process::Command;
 
 /// Frames compared after each seek: several blocks, so audio from another place cannot match.
 const COMPARED: usize = 4096;
 
-/// A tone in each channel with a little noise.
+/// [`tones`] in stereo.
 fn tones_and_noise(rate: u32, frames: usize) -> AudioBuffer {
+    tones(rate, 2, frames)
+}
+
+/// A tone in each channel with a little noise.
+fn tones(rate: u32, channels: usize, frames: usize) -> AudioBuffer {
     let mut seed = 0x2545_f491u32;
-    let channels = (0..2)
+    let channels = (0..channels)
         .map(|c| {
             (0..frames)
                 .map(|i| {
@@ -116,6 +121,50 @@ fn a_seek_in_matroska_vorbis_is_followed_by_the_audio_at_its_frame() {
         assert_seeks_land(&format!("ours at {rate} Hz, blocks of 8192"), &matroska_vorbis(&audio, 0, 1, 8192), targets);
         // Several packets to a timestamp, so that it does not say which packet it is.
         assert_seeks_land(&format!("ours at {rate} Hz, timestamps of 100 ms"), &matroska_vorbis(&audio, 0, 100, 2048), targets);
+    }
+}
+
+/// `matroska` decodes to the audio `ogg` does, which holds the same packets, with the same speakers.
+fn assert_decodes_as_in_ogg(name: &str, matroska: &[u8], ogg: &[u8]) {
+    let ((info, got), (ogg_info, want)) = (decode(matroska, None).unwrap(), decode(ogg, None).unwrap());
+    assert_eq!(got.channels.len(), want.channels.len(), "{name}");
+    // Ogg says where the encoder's padding starts, and Matroska here does not.
+    assert!(got.frames() >= want.frames(), "{name}: {} frames of {}", got.frames(), want.frames());
+    for (c, (got, want)) in got.channels.iter().zip(&want.channels).enumerate() {
+        assert!(got[..want.len()] == want[..], "{name}: channel {c} differs");
+    }
+    assert_eq!(info.layout, ogg_info.layout, "{name}");
+}
+
+#[test]
+fn surround_vorbis_in_matroska_decodes_as_it_does_in_ogg() {
+    for channels in 3..=8 {
+        let audio = tones(48_000, channels, 24_000);
+        let file = matroska_vorbis(&audio, 0, 1, 2048);
+        assert_decodes_as_in_ogg(&format!("{channels} channels"), &file, &encode_ogg_vorbis(&audio, &OggVorbisOptions::new(3.0)).unwrap());
+        assert_seeks_land(&format!("{channels} channels"), &file, |n| vec![0, 700, 6000, n - 1]);
+    }
+}
+
+/// libvorbis codes the classes of a channel's partitions several to a codeword, and the last codeword of a channel can
+/// hold more than it has partitions. Symphonia writes the rest over the next channel's.
+#[test]
+fn surround_from_libvorbis_in_webm_decodes_as_it_does_in_ogg() {
+    let Some(ff) = super::testkit::ffmpeg_or_skip("vorbis surround") else { return };
+    let dir = super::testkit::fixtures_dir("vorbis-surround");
+    let make = |out: &str, input: &[&str]| {
+        super::testkit::fixtures::generate(&dir.join(out), |tmp| {
+            let format = if out.ends_with("webm") { "webm" } else { "ogg" };
+            Command::new(&ff).args(["-v", "error", "-y"]).args(input).args(["-f", format]).arg(tmp).output().is_ok_and(|o| o.status.success())
+        })
+        .or_else(|| craft_media_testkit::skip("vorbis surround: this ffmpeg cannot write libvorbis"))
+    };
+    for channels in 3..=8 {
+        let tones: Vec<String> = (0..channels).map(|c| format!("0.4*sin(2*PI*{}*t)", 150 + 110 * c)).collect();
+        let source = format!("aevalsrc={}:s=44100:d=1", tones.join("|"));
+        let Some(webm) = make(&format!("{channels}.webm"), &["-f", "lavfi", "-i", &source, "-c:a", "libvorbis", "-q:a", "1"]) else { return };
+        let Some(ogg) = make(&format!("{channels}.ogg"), &["-i", webm.to_str().unwrap(), "-c", "copy"]) else { return };
+        assert_decodes_as_in_ogg(&format!("{channels} channels"), &std::fs::read(webm).unwrap(), &std::fs::read(ogg).unwrap());
     }
 }
 
