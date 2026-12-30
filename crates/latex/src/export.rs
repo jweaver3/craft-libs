@@ -27,7 +27,12 @@ pub fn export(doc: &Document) -> String {
     let mut o = String::new();
     o.push_str("% Written by WordCraft (https://getartcraft.com/apps/wordcraft).\n");
     o.push_str("\\documentclass{article}\n");
-    o.push_str("\\usepackage[T1]{fontenc}\n");
+    // pdfLaTeX's fonts hold 256 characters, chosen by the encoding: the last one named is in use,
+    // and T2A has the Latin letters beside the Cyrillic ones. XeLaTeX and LuaLaTeX have Unicode
+    // fonts, which an encoding would replace with one of these that shows ASCII only.
+    let cyrillic = title.chars().chain(body.chars()).any(|c| matches!(c, '\u{400}'..='\u{45F}' | '\u{490}'..='\u{4F9}'));
+    let encoding = if cyrillic { "T1,T2A" } else { "T1" };
+    o.push_str(&format!("\\usepackage{{iftex}}\n\\ifPDFTeX\n\\usepackage[{encoding}]{{fontenc}}\n\\fi\n"));
     if w.uses.ulem {
         o.push_str("\\usepackage[normalem]{ulem}\n");
     }

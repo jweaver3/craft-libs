@@ -2,7 +2,7 @@
 //! LaTeX (`.tex`) import and export.
 //!
 //! **Export** writes a standalone LaTeX 2ε `article` that compiles with pdfLaTeX, XeLaTeX or
-//! LuaLaTeX using only packages every TeX distribution ships (`fontenc`, `ulem`, `xcolor`,
+//! LuaLaTeX using only packages every TeX distribution ships (`iftex`, `fontenc`, `ulem`, `xcolor`,
 //! `multirow`, `amsmath`, `hyperref`). Headings become unnumbered sectioning commands (Word headings
 //! carry no numbers), lists `itemize`/`enumerate`, tables `tabular` with the document's column
 //! widths, equations `$…$` / `\[…\]`, and character formatting the matching text commands. Pictures

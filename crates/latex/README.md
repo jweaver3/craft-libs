@@ -4,10 +4,11 @@ LaTeX documents, read and written, to and from the [craft-flow](../flow/README.m
 craft-wordmodel `Document`.
 
 - **Write** (`export`): a standalone LaTeX 2ε `article` that compiles with pdfLaTeX, XeLaTeX or
-  LuaLaTeX using only packages every distribution ships (`fontenc`, `ulem`, `xcolor`, `multirow`,
-  `amsmath`, `hyperref`): unnumbered sectioning commands, `itemize`/`enumerate`, `tabular` with the
-  column widths, equations `$…$` / `\[…\]`, character formatting, links and bookmarks. Pictures
-  become their alternative text. Nothing the document says is written as a TeX command.
+  LuaLaTeX using only packages every distribution ships (`iftex`, `fontenc`, `ulem`, `xcolor`,
+  `multirow`, `amsmath`, `hyperref`): unnumbered sectioning commands, `itemize`/`enumerate`,
+  `tabular` with the column widths, equations `$…$` / `\[…\]`, character formatting, links and
+  bookmarks. Pictures become their alternative text. Nothing the document says is written as a
+  TeX command.
 - **Read** (`import`, `parse` for the flow): the everyday subset documents are written in: the
   preamble's `\title`/`\author`, sectioning, paragraphs, lists, `quote`, `center`/`flush…`,
   verbatim-like environments, `tabular` with `\multicolumn`/`\multirow`, inline and display math
