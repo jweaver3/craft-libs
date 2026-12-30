@@ -170,6 +170,13 @@ pub fn geometry(shape_type: u16, props: &Props) -> Geom {
     if shape_type == TRAPEZOID {
         return trapezoid(props.get(prop::ADJUST_VALUE));
     }
+    // Office gives this type, which no shape of its own has ([MS-ODRAW] §2.4.24: "SHOULD NOT be
+    // used"), to a shape drawn along a path that older programs can't name.
+    if shape_type == OWN_PATH
+        && let Some((paths, true)) = custom_path(props)
+    {
+        return Geom::Custom { paths };
+    }
     if let Some(name) = preset_name(shape_type).filter(|n| craft_drawingml::preset::build(n, 100.0, 100.0, &[]).is_some()) {
         let mut adj = vec![];
         if shape_type == 2
@@ -179,7 +186,7 @@ pub fn geometry(shape_type: u16, props: &Props) -> Geom {
         }
         return Geom::Preset { name: name.into(), adj };
     }
-    custom_path(props).map(|paths| Geom::Custom { paths }).unwrap_or_default()
+    custom_path(props).map(|(paths, _)| Geom::Custom { paths }).unwrap_or_default()
 }
 
 /// A rounded rectangle's corner: a 21600 coordinate in OfficeArt, a 100000 fraction of the shorter
@@ -187,6 +194,9 @@ pub fn geometry(shape_type: u16, props: &Props) -> Geom {
 pub(crate) fn round_rect_adjust(v: i32) -> f64 {
     f64::from(v).clamp(0.0, 10800.0) / 21600.0 * 100_000.0
 }
+
+/// `msosptNotchedCircularArrow`.
+const OWN_PATH: u16 = 100;
 
 /// `msosptTrapezoid`. It has no preset: DrawingML's `trapezoid` is wide at the bottom, OfficeArt's
 /// at the top.
@@ -208,8 +218,9 @@ const MAX_SEGMENTS: usize = 1 << 16;
 /// vertices from a master shape, so it stays a bounded size.
 const MAX_POINTS: usize = 8192;
 
-/// A freeform's path in its geometry box.
-fn custom_path(props: &Props) -> Option<Vec<CustomPath>> {
+/// A freeform's path in its geometry box, and whether that is all of it: a path stops at a segment
+/// that can't be followed.
+fn custom_path(props: &Props) -> Option<(Vec<CustomPath>, bool)> {
     let (size, verts) = props.array(prop::VERTICES)?;
     let points: Vec<(f64, f64)> = match size {
         8 => verts
@@ -237,6 +248,7 @@ fn custom_path(props: &Props) -> Option<Vec<CustomPath>> {
     let bottom = f64::from(props.get(prop::GEO_BOTTOM).unwrap_or(21600) as i32);
     let (w, h) = ((right - left).abs().max(1.0), (bottom - top).abs().max(1.0));
     let mut pts = points.iter().map(|(x, y)| (x - left, y - top));
+    let mut whole = true;
     let mut d = String::new();
     let mut push = |cmd: &str, ps: &[(f64, f64)]| {
         d.push_str(cmd);
@@ -256,7 +268,10 @@ fn custom_path(props: &Props) -> Option<Vec<CustomPath>> {
                     // lineTo
                     0 => {
                         for _ in 0..count.max(1) {
-                            let Some(p) = pts.next() else { break };
+                            let Some(p) = pts.next() else {
+                                whole = false;
+                                break;
+                            };
                             push("L", &[p]);
                         }
                     }
@@ -265,13 +280,17 @@ fn custom_path(props: &Props) -> Option<Vec<CustomPath>> {
                         for _ in 0..count.max(1) {
                             let ps: Vec<_> = pts.by_ref().take(3).collect();
                             if ps.len() < 3 {
+                                whole = false;
                                 break;
                             }
                             push("C", &ps);
                         }
                     }
                     2 => {
-                        let Some(p) = pts.next() else { break };
+                        let Some(p) = pts.next() else {
+                            whole = false;
+                            break;
+                        };
                         push("M", &[p]);
                     }
                     3 => push("Z", &[]),
@@ -301,12 +320,18 @@ fn custom_path(props: &Props) -> Option<Vec<CustomPath>> {
                             // Angle ellipses and arcs end at a point computed from their angles or
                             // radial vectors, not at one of their vertices: the path stops rather
                             // than go on from the wrong place. So does any other escape.
-                            _ => break,
+                            _ => {
+                                whole = false;
+                                break;
+                            }
                         }
                     }
                     // Client escapes mean what the writing application says: the path stops
                     // unless one has no points.
-                    6 if v & 0xFF != 0 => break,
+                    6 if v & 0xFF != 0 => {
+                        whole = false;
+                        break;
+                    }
                     _ => {}
                 }
             }
@@ -340,7 +365,7 @@ fn custom_path(props: &Props) -> Option<Vec<CustomPath>> {
     if !d.starts_with('M') {
         return None;
     }
-    Some(vec![CustomPath { w, h, d, ..Default::default() }])
+    Some((vec![CustomPath { w, h, d, ..Default::default() }], whole))
 }
 
 #[cfg(test)]
@@ -393,6 +418,57 @@ mod tests {
         assert_eq!(outline(Some(3000)), "M 0 0 L 3000 21600 L 18600 21600 L 21600 0 Z");
         assert_eq!(outline(Some(20000)), "M 0 0 L 10800 21600 L 10800 21600 L 21600 0 Z");
         assert_eq!(outline(Some(u32::MAX)), "M 0 0 L 0 21600 L 21600 21600 L 21600 0 Z", "a negative adjust is 0");
+    }
+
+    /// Some files state an array's length without its header: the points and the segments are all read,
+    /// and what follows them is in its place.
+    #[test]
+    fn an_array_whose_length_leaves_out_its_header_is_read_whole() {
+        let verts: Vec<u8> = [0i16, 0, 100, 0, 100, 60, 60, 100, 0, 100].iter().flat_map(|v| v.to_le_bytes()).collect();
+        // moveTo, lineTo, curveTo, close, end
+        let segs: Vec<u8> = [0x4000u16, 0x0001, 0x2001, 0x6001, 0x8000].iter().flat_map(|v| v.to_le_bytes()).collect();
+        let name: Vec<u8> = "Leaf\0".encode_utf16().flat_map(u16::to_le_bytes).collect();
+        // 0xFFF0: elements of 4 bytes.
+        let v = [&5u16.to_le_bytes()[..], &5u16.to_le_bytes(), &0xFFF0u16.to_le_bytes(), &verts].concat();
+        let s = array(2, &segs);
+        let read = |left_out: usize| {
+            let t = props(
+                &[
+                    (prop::GEO_RIGHT, 100),
+                    (prop::GEO_BOTTOM, 100),
+                    (0x8000 | prop::VERTICES, (v.len() - left_out) as u32),
+                    (0x8000 | prop::SEGMENT_INFO, (s.len() - left_out) as u32),
+                    (0x8000 | prop::NAME, name.len() as u32),
+                ],
+                &[&v[..], &s, &name].concat(),
+            );
+            let mut p = Props::default();
+            p.add_table(&Rec::at(&t, 0).unwrap());
+            let Geom::Custom { paths } = geometry(0, &p) else { panic!("not custom") };
+            (paths[0].d.clone(), p.string(prop::NAME))
+        };
+        assert_eq!(read(6), ("M 0 0 L 100 0 C 100 60 60 100 0 100 Z".to_string(), Some("Leaf".to_string())));
+        assert_eq!(read(6), read(0));
+    }
+
+    /// A shape of type 100 is drawn along the path it holds, and one without a path as the type says.
+    #[test]
+    fn a_shape_of_type_100_has_its_own_path() {
+        let verts: Vec<u8> = [0i16, 100, 50, 0, 100, 100].iter().flat_map(|v| v.to_le_bytes()).collect();
+        let v = array(4, &verts);
+        let t = props(&[(prop::GEO_RIGHT, 100), (prop::GEO_BOTTOM, 100), (0x8000 | prop::VERTICES, v.len() as u32)], &v);
+        let mut p = Props::default();
+        p.add_table(&Rec::at(&t, 0).unwrap());
+        assert_eq!(geometry(100, &p), geometry(0, &p));
+        assert!(matches!(geometry(100, &Props::default()), Geom::Preset { .. }));
+        // A path with an arc in it, which isn't followed, is cut short there: the type's shape is closer.
+        let segs: Vec<u8> = [0x4000u16, 0xA302, 0x8000].iter().flat_map(|v| v.to_le_bytes()).collect();
+        let s = array(2, &segs);
+        let t = props(&[(0x8000 | prop::VERTICES, v.len() as u32), (0x8000 | prop::SEGMENT_INFO, s.len() as u32)], &[v, s].concat());
+        let mut p = Props::default();
+        p.add_table(&Rec::at(&t, 0).unwrap());
+        assert!(matches!(geometry(0, &p), Geom::Custom { .. }));
+        assert!(matches!(geometry(100, &p), Geom::Preset { .. }));
     }
 
     #[test]

@@ -73,6 +73,32 @@ pub const MAX_STRING: usize = 4096;
 /// data keeps its place) but not kept.
 pub const MAX_PROPS: usize = 1024;
 
+/// Bytes before the elements of an `IMsoArray` ([MS-ODRAW] §2.2.51).
+const ARRAY_HEADER: usize = 6;
+
+/// The element size and the number of elements an `IMsoArray` states.
+fn array_header(data: &[u8]) -> Option<(usize, usize)> {
+    let n = crate::record::u16_at(data, 0)?;
+    let size = crate::record::u16_at(data, 4)?;
+    // 0xFFF0 marks 4-byte elements stored as two 2-byte halves.
+    let size = if size == 0xFFF0 { 4 } else { usize::from(size) };
+    (size > 0).then_some((size, usize::from(n)))
+}
+
+/// The length in the property table of an array that starts `data`, where its entry says `stated`.
+/// Word and LibreOffice leave the array's header out of it: then it is the size of the elements.
+fn array_len(data: &[u8], stated: usize) -> usize {
+    match array_header(data) {
+        Some((size, n)) if n > 0 && size * n == stated => stated + ARRAY_HEADER,
+        _ => stated,
+    }
+}
+
+/// Whether a complex property is an `IMsoArray`: the arrays of a shape's geometry.
+fn is_array(id: u16) -> bool {
+    matches!(id, prop::VERTICES..=0x0157)
+}
+
 /// One property value: the 32-bit operand and, for complex properties, the extra bytes.
 #[derive(Clone, Copy, Debug)]
 pub struct PropVal<'a> {
@@ -97,7 +123,10 @@ impl<'a> Props<'a> {
             let is_complex = id & 0x8000 != 0;
             let pid = id & 0x3FFF;
             let complex = if is_complex {
-                let len = op as usize;
+                let mut len = op as usize;
+                if is_array(pid) {
+                    len = array_len(r.data.get(complex_at..).unwrap_or(&[]), len);
+                }
                 let data = r.data.get(complex_at..complex_at.saturating_add(len).min(r.data.len()));
                 complex_at = complex_at.saturating_add(len);
                 data
@@ -171,14 +200,8 @@ impl<'a> Props<'a> {
     /// An `IMsoArray` property: element size and the elements' bytes.
     pub fn array(&self, id: u16) -> Option<(usize, &'a [u8])> {
         let b = self.complex(id)?;
-        let n = usize::from(crate::record::u16_at(b, 0)?);
-        let size = crate::record::u16_at(b, 4)?;
-        // 0xFFF0 marks 4-byte elements stored as two 2-byte halves.
-        let size = if size == 0xFFF0 { 4 } else { usize::from(size) };
-        if size == 0 {
-            return None;
-        }
-        let body = b.get(6..)?;
+        let (size, n) = array_header(b)?;
+        let body = b.get(ARRAY_HEADER..)?;
         let len = n.saturating_mul(size).min(body.len() / size * size);
         Some((size, body.get(..len)?))
     }

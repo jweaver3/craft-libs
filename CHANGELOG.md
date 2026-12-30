@@ -4,6 +4,11 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-ppt-binary: freeform shapes keep all their points and curves
+
+- Freeforms in .ppt files that state the size of their point list without its header are read whole. They lost their last points, and their curves and holes were drawn wrong; some covered the whole slide.
+- A shape Office saved with a path of its own, but under the number of a circular arrow, is drawn along that path. The layers of a pyramid chart came in as arrows.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
