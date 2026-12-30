@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-proof: forbidden words stay wrong with a capital or an ending
+
+- A spelling the dictionary forbids with its capitals (`Koekhuis` in Dutch) is no longer accepted through its lower-case form, and a form of a forbidden stem (`solstålarna` in Swedish, from the forbidden `solstål`) no longer passes as a compound. Both as in Hunspell.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
