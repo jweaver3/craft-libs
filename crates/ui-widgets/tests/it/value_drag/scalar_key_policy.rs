@@ -2,9 +2,12 @@
 
 use crate::overlay::kit::{Opened, Opener, Seen};
 use craft_behavior::{EditEvent, MotionMode};
-use craft_ui::contract::{Bind, Entry, Overlay, Props as _, Role, Show as _, Trigger};
+use craft_ui::buttons::Button;
+use craft_ui::contract::{Bind, CommandSet, Commands as _, Entry, Overlay, Props as _, Role, Show as _, ShowContainer as _, Sizing, Trigger};
 use craft_ui::form::{SliderField, SliderFieldLayout};
+use craft_ui::layout_components::Stack;
 use craft_ui::pickers::Select;
+use craft_ui::runtime::commands::{CommandScope, CommandState};
 use craft_ui::runtime::env::{LengthUnits, UnitKind};
 use craft_ui::runtime::focus::{FocusTarget, Initial, KeyUse, host_canvas, request};
 use craft_ui::runtime::overlay::{OpenFilter, any_open};
@@ -273,6 +276,89 @@ fn scalar_policy_hovered_row_leaves_the_arrows_to_a_focused_list() {
     rig.fixture.key(Key::ArrowUp, Modifiers::NONE).settle();
     assert_eq!(rig.scene.borrow().values, before, "a focused list that acts on the moves keeps Up from a hovered row");
     assert_eq!(rig.fixture.focused_stop(), focused);
+}
+
+/// A command on Down, declared in a scope around one control.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, CommandSet)]
+#[command(prefix = "scalarTrial", scope = "trial.scalar")]
+#[non_exhaustive]
+enum ScopedDown {
+    #[command(label = "Step", default = "Down")]
+    Step,
+}
+
+const SCOPED_DOWN: CommandScope = <ScopedDown as CommandSet>::SCOPE;
+
+/// With the focus on a control inside a command scope, a hovered row leaves an arrow to the scope's enabled command
+/// bound to it. It keeps an arrow nothing there is bound to, a chord of a disabled command, and every arrow once the
+/// focus is outside the scope.
+#[trial]
+fn scalar_policy_hovered_row_leaves_an_arrow_to_an_enabled_command_scoped_around_the_focus() {
+    let down = |enabled: bool, inside: bool, key: Key| {
+        let state = Rc::new(RefCell::new((0.0, 0_u32)));
+        let held = Rc::clone(&state);
+        let mut fixture = Fixture::new(move |ui| {
+            let (value, ran) = &mut *held.borrow_mut();
+            Stack::new().command_scope(SCOPED_DOWN).sizing(Sizing::Content).show(ui, |ui, cx| {
+                cx.publish(ScopedDown::Step, CommandState::new().enabled(enabled));
+                while cx.take_command::<ScopedDown>().is_some() {
+                    *ran += 1;
+                }
+                Button::new("Inside").show(ui);
+            });
+            Button::new("Outside").show(ui);
+            SliderField::new("Exposure", Bind::bound(value), -4.0..=4.0).step(0.01).key_policy(policy()).show_at(ui, ROWS[1]);
+        });
+        fixture.motion(MotionMode::Off).settle();
+        let focus = fixture.by_label(if inside { "Inside" } else { "Outside" }).expect("the button shows");
+        fixture.access(AccessActionKind::Focus, &focus).settle();
+        fixture.frame(vec![pointer::moved(ROWS[1].min + Vec2::new(8.0, 8.0))]).settle();
+        fixture.key(key, Modifiers::NONE).settle();
+        let (value, ran) = *state.borrow();
+        (value != 0.0, ran)
+    };
+    assert_eq!(down(true, true, Key::ArrowDown), (false, 1), "the command runs and the hovered row keeps its value");
+    assert_eq!(down(true, true, Key::ArrowUp), (true, 0), "an arrow no command is bound to steps the row");
+    assert_eq!(down(false, true, Key::ArrowDown), (true, 0), "a disabled command leaves the arrow to the row");
+    assert_eq!(down(true, false, Key::ArrowDown), (true, 0), "a command around another control does not take the arrow");
+}
+
+/// A command on Down, declared in a scope around [`ScopedDown`]'s.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, CommandSet)]
+#[command(prefix = "scalarOuterTrial", scope = "trial.scalarOuter")]
+#[non_exhaustive]
+enum OuterDown {
+    #[command(label = "Outer Step", default = "Down")]
+    Step,
+}
+
+const OUTER_DOWN: CommandScope = <OuterDown as CommandSet>::SCOPE;
+
+/// A disabled command in the nearest scope does not hide an enabled one that an outer scope binds to the same arrow.
+#[trial]
+fn scalar_policy_hovered_row_leaves_an_arrow_to_an_outer_scope_past_a_disabled_command() {
+    let state = Rc::new(RefCell::new((0.0, 0_u32)));
+    let held = Rc::clone(&state);
+    let mut fixture = Fixture::new(move |ui| {
+        let (value, ran) = &mut *held.borrow_mut();
+        Stack::new().command_scope(OUTER_DOWN).sizing(Sizing::Content).show(ui, |ui, cx| {
+            cx.publish(OuterDown::Step, CommandState::new());
+            while cx.take_command::<OuterDown>().is_some() {
+                *ran += 1;
+            }
+            Stack::new().command_scope(SCOPED_DOWN).sizing(Sizing::Content).show(ui, |ui, cx| {
+                cx.publish(ScopedDown::Step, CommandState::new().enabled(false));
+                Button::new("Inside").show(ui);
+            });
+        });
+        SliderField::new("Exposure", Bind::bound(value), -4.0..=4.0).step(0.01).key_policy(policy()).show_at(ui, ROWS[1]);
+    });
+    fixture.motion(MotionMode::Off).settle();
+    let focus = fixture.by_label("Inside").expect("the button shows");
+    fixture.access(AccessActionKind::Focus, &focus).settle();
+    fixture.frame(vec![pointer::moved(ROWS[1].min + Vec2::new(8.0, 8.0))]).settle();
+    fixture.key(Key::ArrowDown, Modifiers::NONE).settle();
+    assert_eq!(*state.borrow(), (0.0, 1), "the outer command runs and the hovered row keeps its value");
 }
 
 #[trial]
