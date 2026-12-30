@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-proof: Turkish abbreviations with an ending, and names in capitals
+
+- `TBMM'nin`, `NASA'nın` and other abbreviations with an ending after the apostrophe are no longer marked when words in capitals are ignored (the default). When they are checked, a name in capitals is right if the name is: `İSTANBUL`, `TÜRKİYE'DE`.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

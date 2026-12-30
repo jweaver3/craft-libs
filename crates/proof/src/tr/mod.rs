@@ -83,22 +83,82 @@ fn check(d: &TrDict, word: &str, opts: &crate::Options) -> bool {
         return true;
     }
 
-    // Direct lookup or lowercase lookup
-    if d.contains(w) {
-        return true;
-    }
-    let lower = suggest::turkish_to_lower(w);
-    if d.contains(&lower) {
+    if known(d, w) {
         return true;
     }
 
-    // Handle apostrophe for proper nouns (e.g., `Ankara'da`, `WordCraft'ta`)
+    // An ending after an apostrophe: names (`Ankara'da`) and what the options skip, as the
+    // abbreviations written so (`TBMM'nin`, `NASA'nın`).
     if let Some((stem, _suffix)) = w.split_once(['\'', '’'])
-        && (d.contains(stem) || d.contains(&suggest::turkish_to_lower(stem)))
+        && (known(d, stem) || crate::accepted_by_options(stem, opts) || crate::in_user_dictionary(&suggest::turkish_to_lower(stem)))
     {
         return true;
     }
 
     // Compound words separated by hyphens (e.g., `afyon-karahisar`)
     w.contains('-') && w.split('-').all(|part| part.is_empty() || check(d, part, opts))
+}
+
+/// Is `w` a word as written, in lower case or, for one in capitals, as a name (`İSTANBUL` from
+/// `İstanbul`)?
+fn known(d: &TrDict, w: &str) -> bool {
+    if d.contains(w) {
+        return true;
+    }
+    let lower = suggest::turkish_to_lower(w);
+    d.contains(&lower) || (crate::spelling::in_capitals(w) && d.capitals_of_name(w, &grammar::turkish_capitalize(&lower)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn dict() -> TrDict {
+        TrDict::from_hunspell("SET UTF-8\n", "4\nkitap\nİstanbul\nIsparta\nTürkiye\n").unwrap()
+    }
+
+    #[test]
+    fn an_abbreviation_takes_an_ending_after_an_apostrophe() {
+        let d = dict();
+        for w in ["TBMM", "TBMM'nin", "NASA’nın", "TÜİK'in", "A'dan", "Türkiye'de"] {
+            assert!(is_correct_with(&d, w), "{w}");
+        }
+        assert!(!is_correct_with(&d, "Türkiyee'de") && !is_correct_with(&d, "tbmm'nin"));
+        // With capitals checked too, an unknown abbreviation is marked with and without an ending.
+        let capitals = crate::Options { ignore_uppercase: false, ..Default::default() };
+        assert!(!check(&d, "TBMM", &capitals) && !check(&d, "TBMM'nin", &capitals));
+    }
+
+    #[test]
+    fn a_name_in_capitals_is_the_name() {
+        let d = dict();
+        let capitals = crate::Options { ignore_uppercase: false, ..Default::default() };
+        for w in ["İSTANBUL", "ISPARTA", "TÜRKİYE'DE", "KİTAP"] {
+            assert!(check(&d, w, &capitals), "{w}");
+        }
+        // The dotted and the dotless i stay different letters, and a name keeps its capital.
+        for w in ["ISTANBUL", "İSPARTA", "istanbul", "TÜRKİYEE"] {
+            assert!(!check(&d, w, &capitals), "{w}");
+        }
+    }
+
+    #[test]
+    fn a_name_forbidden_in_capitals_or_kept_in_its_case_is_wrong_in_capitals() {
+        let capitals = crate::Options { ignore_uppercase: false, ..Default::default() };
+        let d = TrDict::from_hunspell("SET UTF-8\nKEEPCASE K\nFORBIDDENWORD F\n", "4\nİstanbul/K\nIsparta\nISPARTA/F\nTürkiye\n").unwrap();
+        for w in ["İstanbul", "Isparta", "TÜRKİYE"] {
+            assert!(check(&d, w, &capitals), "{w}");
+        }
+        for w in ["İSTANBUL", "ISPARTA", "İSTANBUL'DA"] {
+            assert!(!check(&d, w, &capitals), "{w}");
+        }
+    }
+
+    #[test]
+    fn a_user_word_takes_an_ending_after_an_apostrophe() {
+        let d = dict();
+        assert!(!is_correct_with(&d, "Işıkzz'ta"));
+        crate::add_word("ışıkzz");
+        assert!(is_correct_with(&d, "Işıkzz") && is_correct_with(&d, "Işıkzz'ta"));
+    }
 }
