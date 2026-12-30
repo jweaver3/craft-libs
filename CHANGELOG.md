@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-mime: uuencoded attachments are decoded
+
+- A part sent with `Content-Transfer-Encoding: x-uuencode` (also `uuencode`, `x-uue`, `uue`) gives the file, not its `begin 644 …` text. `transfer::uu_decode` decodes one by itself.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
