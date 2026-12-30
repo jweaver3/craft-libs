@@ -139,6 +139,45 @@ END:VTIMEZONE\n";
     assert!(zones.get("Example/Even").is_none());
 }
 
+/// Israel's clocks change on the Friday before the last Sunday of March, which has no fixed place in the month.
+#[test]
+fn a_rule_can_name_a_weekday_among_days_of_the_month() {
+    let zone = only(
+        "BEGIN:VTIMEZONE\nTZID:Asia/Jerusalem\n\
+BEGIN:DAYLIGHT\nTZOFFSETFROM:+0200\nTZOFFSETTO:+0300\nDTSTART:20130329T020000\nRRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=FR;BYMONTHDAY=23,24,25,26,27,28,29\nEND:DAYLIGHT\n\
+BEGIN:STANDARD\nTZOFFSETFROM:+0300\nTZOFFSETTO:+0200\nDTSTART:20131027T020000\nRRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU\nEND:STANDARD\n\
+END:VTIMEZONE\n",
+    );
+    for (year, day) in [(2024, 29), (2025, 28), (2026, 27), (2027, 26), (2030, 29)] {
+        assert_eq!(zone.offset_for_wall(at(year, 3, day, 1, 59)), 2 * H, "{year}");
+        assert_eq!(zone.offset_for_wall(at(year, 3, day, 3, 0)), 3 * H, "{year}");
+        assert_eq!(zone.offset_for_wall(at(year, 7, 1, 9, 0)), 3 * H, "{year}");
+        assert_eq!(zone.offset_for_wall(at(year, 12, 1, 9, 0)), 2 * H, "{year}");
+    }
+}
+
+/// Friday 29 March comes in 2013, 2019, 2024 and 2030.
+#[test]
+fn a_rule_that_skips_years_keeps_its_last_change() {
+    let zone = |days: &str, end: &str| {
+        only(&format!(
+            "BEGIN:VTIMEZONE\nTZID:Skips\n\
+BEGIN:DAYLIGHT\nTZOFFSETFROM:+0200\nTZOFFSETTO:+0300\nDTSTART:20130329T020000\nRRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=FR;BYMONTHDAY={days}{end}\nEND:DAYLIGHT\n\
+BEGIN:STANDARD\nTZOFFSETFROM:+0300\nTZOFFSETTO:+0200\nDTSTART:20131027T020000\nRDATE:20191027T020000\nEND:STANDARD\n\
+END:VTIMEZONE\n"
+        ))
+    };
+    let july = |zone: &VTimezone, year| zone.offset_for_wall(at(year, 7, 1, 9, 0)) / H;
+    // The third-last day of March is the 29th.
+    for (days, end) in [("29", ""), ("-3", ""), ("29", ";UNTIL=20281231T000000Z"), ("29", ";COUNT=3")] {
+        let zone = zone(days, end);
+        assert_eq!([2018, 2019, 2023, 2024, 2028].map(|year| july(&zone, year)), [2, 3, 2, 3, 3], "{days}{end}");
+        assert_eq!(zone.offset_at(1_846_000_000) / H, 3, "{days}{end}");
+    }
+    let twice = zone("29", ";COUNT=2");
+    assert_eq!([2019, 2024].map(|year| july(&twice, year)), [3, 2]);
+}
+
 #[test]
 fn nonsense_definitions_are_no_definitions() {
     for text in [
