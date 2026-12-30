@@ -5,6 +5,8 @@
 //! shapes. A shape whose type is known here is read from `\shpinst` and its `\shprslt` skipped;
 //! any other (pictures, lines, shapes in a group) keeps the copy, as before.
 
+pub(super) mod background;
+
 use craft_wordmodel::fill::Fill;
 use craft_wordmodel::para::{Anchor, Float, FloatAlign, ShapeKind, Wrap, WrapText};
 
@@ -22,6 +24,8 @@ const EMUS: f32 = 12_700.0;
 /// A `\shp` group being read.
 #[derive(Default)]
 pub(super) struct ShapeSt {
+    /// The shape of the page's `\background`.
+    background: bool,
     /// The depths of the `\shp` group, of its `\shpinst` and of the `\shptxt` being read.
     shp_depth: usize,
     inst_depth: Option<usize>,
@@ -116,6 +120,9 @@ fn points(v: i64, per: f32) -> f32 {
 impl Reader {
     /// A shape word, read here when it is one: true then.
     pub(super) fn shape_word(&mut self, w: &str, p: Option<i32>, first_in_group: bool) -> bool {
+        if self.background_word(w) {
+            return true;
+        }
         match self.st.dest {
             Dest::ShpInst => {
                 self.shape_inst_word(w, p, first_in_group);

@@ -1021,7 +1021,7 @@ pub fn export_with_generator(doc: &Document, generator: &str) -> String {
         sections: Vec::new(),
         sect_i: 0,
     };
-    let mut body = String::new();
+    let mut body = super::shape::background::words(doc);
     // Every section starts with its own `\sectd`; `\sect` breaks only where there are several.
     let secs: Vec<craft_wordmodel::SectionProps> = doc.sections().into_iter().map(|(_, s)| s.clone()).collect();
     if let Some(first) = secs.first() {

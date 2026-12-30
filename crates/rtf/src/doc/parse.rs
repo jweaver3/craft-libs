@@ -23,6 +23,7 @@ struct Parsed {
     /// The last section's properties (the others are on the paragraphs that end them).
     last_section: craft_wordmodel::SectionProps,
     default_font: Option<String>,
+    page_color: Option<super::Rgb>,
     /// Each section's headers and footers, in order, the last section's last.
     headers_footers: Vec<Vec<(HeaderFooter, Vec<FBlock>)>>,
     notes: Vec<NoteData>,
@@ -260,7 +261,9 @@ fn finalize(mut r: Reader) -> Parsed {
         blocks.push(FBlock::Para(Para::default()));
     }
     let default_font = r.fonts.get(&r.deff).filter(|n| !model::is_mono(n)).map(|n| n.to_string());
-    Parsed { flow: Flow { blocks, meta: r.meta }, page: r.page, last_section, default_font, headers_footers, notes: r.notes, comments: r.comments }
+    let page_color = r.page_color;
+    let flow = Flow { blocks, meta: r.meta };
+    Parsed { flow, page: r.page, last_section, default_font, page_color, headers_footers, notes: r.notes, comments: r.comments }
 }
 
 /// Most grid columns a table gets (the document model's own cap).
@@ -397,8 +400,9 @@ fn nearest_edge(grid: &[i32], x: i32) -> usize {
 /// Parse RTF bytes into a document.
 pub fn import(bytes: &[u8]) -> Result<Document, String> {
     model::begin_import();
-    let Parsed { flow, last_section, default_font, headers_footers, notes, comments, .. } = parse_full(bytes, true)?;
+    let Parsed { flow, last_section, default_font, page_color, headers_footers, notes, comments, .. } = parse_full(bytes, true)?;
     let mut doc = model::to_doc_in(&flow, last_section);
+    doc.settings.page_color = page_color;
     // Each section's own headers and footers; those it leaves out stay linked to the previous.
     let mut sets = Vec::with_capacity(headers_footers.len());
     for parts in &headers_footers {
