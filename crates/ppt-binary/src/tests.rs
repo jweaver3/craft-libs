@@ -1058,6 +1058,49 @@ fn a_picture_held_in_the_fill_property_is_read() {
     assert!(media.data.starts_with(b"\x89PNG"));
 }
 
+/// A pattern fill shows its two colours in the pattern its 8×8 bitmap or, for a bitmap that isn't
+/// known, its name says.
+#[test]
+fn a_pattern_fill_is_read_from_its_bitmap_or_its_name() {
+    // Rows of one byte and three of padding, bottom row first.
+    let blip = |light_first: bool, rows: [u8; 8]| {
+        let mut dib = le32(&[40, 8, 8]);
+        dib.extend_from_slice(&[1, 0, 1, 0]);
+        dib.extend_from_slice(&[0; 24]);
+        let (light, dark) = ([255, 255, 255, 0], [0; 4]);
+        dib.extend_from_slice(&if light_first { [light, dark] } else { [dark, light] }.concat());
+        dib.extend(rows.iter().flat_map(|&r| [r, 0, 0, 0]));
+        atom(0xF01F, 0x7A8, &[&[0u8; 17][..], &dib].concat())
+    };
+    let fill = |blip: Vec<u8>, name: &str| {
+        let name = utf16(&format!("{name}\0"));
+        let mut entries = vec![];
+        for (id, op) in [
+            (prop::FILL_TYPE, 1u32),
+            (prop::FILL_COLOR, 0x0000_00FF),
+            (prop::FILL_BACK_COLOR, 0x00FF_0000),
+            (0xC000 | prop::FILL_BLIP, blip.len() as u32),
+            (0x8000 | prop::FILL_BLIP_NAME, name.len() as u32),
+        ] {
+            entries.extend_from_slice(&id.to_le_bytes());
+            entries.extend_from_slice(&op.to_le_bytes());
+        }
+        entries.extend_from_slice(&blip);
+        entries.extend_from_slice(&name);
+        let shape = container(rt::SP_CONTAINER, 0, &[fsp(1, 2049, 0xA00), atom(rt::FOPT, 5, &entries), anchor(0, 0, 100, 100)]);
+        let slide = container(rt::SLIDE, 0, &[slide_atom(1, MASTER_ID, 0x7), drawing(None, &[shape])]);
+        open_streams(streams_of(0xE391_C05F, 1, slide, None)).slides[0].shapes[0].fill.clone().unwrap()
+    };
+    let rgb = |r, g, b| craft_pptx::ColorRef::rgb(Rgba::rgb(r, g, b));
+    let red_on_blue = |preset: &str| Fill::Pattern(craft_pptx::style::PatternFill { preset: preset.into(), fg: rgb(255, 0, 0), bg: rgb(0, 0, 255) });
+    let quarter = [0xDD, 0x77, 0xDD, 0x77, 0xDD, 0x77, 0xDD, 0x77];
+    assert_eq!(fill(blip(true, quarter), "Viertel"), red_on_blue("pct25"));
+    assert_eq!(fill(blip(false, quarter.map(|r: u8| !r)), ""), red_on_blue("pct25"), "the colour table the other way round");
+    let unknown = [1, 2, 3, 4, 5, 6, 7, 8];
+    assert_eq!(fill(blip(true, unknown), "Solid diamond"), red_on_blue("solidDmnd"));
+    assert_eq!(fill(blip(true, unknown), "Mine"), Fill::solid(rgb(255, 0, 0)));
+}
+
 /// The headers and footers the document sets for its slides (storytold/deckcraft#1137 review: the date, footer and
 /// slide number were missing) become the slide's footer placeholders, placed and styled as the
 /// master's are on every layout.

@@ -35,6 +35,7 @@ pub mod prop {
     pub const FILL_BACK_COLOR: u16 = 0x0183;
     pub const FILL_BACK_OPACITY: u16 = 0x0184;
     pub const FILL_BLIP: u16 = 0x0186;
+    pub const FILL_BLIP_NAME: u16 = 0x0187;
     pub const FILL_ANGLE: u16 = 0x018B;
     pub const FILL_FOCUS: u16 = 0x018C;
     pub const FILL_BOOLS: u16 = 0x01BF;

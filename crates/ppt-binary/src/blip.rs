@@ -28,22 +28,27 @@ pub struct Picture {
 /// entry at most once, and all of them together within [`MAX_TOTAL`] bytes.
 pub struct Store<'a> {
     entries: Vec<Option<Rec<'a>>>,
+    /// The entries a shape has asked for.
+    taken: Vec<bool>,
     budget: usize,
 }
 
 impl<'a> Store<'a> {
     pub fn new(dgg: Option<Rec<'a>>, pictures_stream: &'a [u8]) -> Self {
-        let entries = match dgg.and_then(|d| d.child(rt::BSTORE)) {
+        let entries: Vec<_> = match dgg.and_then(|d| d.child(rt::BSTORE)) {
             Some(bstore) => bstore.children().map(|r| if r.kind == rt::FBSE { fbse(&r, pictures_stream) } else { None }).collect(),
             None => vec![],
         };
-        Store { entries, budget: MAX_TOTAL }
+        Store { taken: vec![false; entries.len()], entries, budget: MAX_TOTAL }
     }
 
-    /// The picture at `index` (0-based; shapes use 1-based ids), taken out of the store. `None`
-    /// for an entry that is empty, can't be read, was taken already, or would pass the budget.
+    /// The picture at `index` (0-based; shapes use 1-based ids), given out once. `None` for
+    /// an entry that is empty, can't be read, was taken already, or would pass the budget.
     pub fn take(&mut self, index: usize) -> Option<Picture> {
-        let blip = self.entries.get_mut(index)?.take()?;
+        let blip = (*self.entries.get(index)?)?;
+        if std::mem::replace(self.taken.get_mut(index)?, true) {
+            return None;
+        }
         self.decode_charged(&blip)
     }
 
@@ -52,6 +57,19 @@ impl<'a> Store<'a> {
     pub fn decode_inline(&mut self, bytes: &[u8]) -> Option<Picture> {
         let blip = Rec::at(bytes, 0).filter(|r| (0xF018..=0xF117).contains(&r.kind))?;
         self.decode_charged(&blip)
+    }
+
+    /// The device-independent bitmap at `index` (0-based), as the file holds it, whether or not
+    /// [`Self::take`] gave its picture out: the small bitmap of a pattern fill, which many shapes may
+    /// share.
+    pub fn dib(&self, index: usize) -> Option<&'a [u8]> {
+        self.entries.get(index)?.as_ref().and_then(dib)
+    }
+
+    /// The device-independent bitmap of a blip held in a shape's own property, as
+    /// [`Self::decode_inline`] has it.
+    pub fn inline_dib(bytes: &'a [u8]) -> Option<&'a [u8]> {
+        dib(&Rec::at(bytes, 0)?)
     }
 
     /// Decode `blip` and take its size from the budget. A compressed metafile is also charged
@@ -90,6 +108,14 @@ fn inflate_bounds(b: &Rec, limit: usize) -> Option<(usize, usize)> {
     let input = b.data.get(uids + 34..)?.len();
     let output = limit.checked_sub(input)?;
     Some((input, size.min(MAX_INFLATED).min(output)))
+}
+
+/// The bytes of a DIB blip, after its one or two UIDs and tag.
+fn dib<'a>(b: &Rec<'a>) -> Option<&'a [u8]> {
+    if b.kind != 0xF01F {
+        return None;
+    }
+    b.data.get(if matches!(b.instance, 0x7A9 | 0x6E5) { 33 } else { 17 }..)
 }
 
 fn fbse<'a>(r: &Rec<'a>, pictures: &'a [u8]) -> Option<Rec<'a>> {
@@ -269,6 +295,23 @@ mod tests {
         store.budget = 1000;
         assert_eq!(store.decode_inline(&blip).map(|p| p.data.len()), Some(100));
         assert_eq!(store.budget, 1000 - 100 - z.len());
+    }
+
+    /// Shapes that share a pattern each find its bitmap, also with the second UID in front.
+    #[test]
+    fn a_bitmap_stays_in_the_store_when_it_is_only_looked_at() {
+        let blips = [atom(0xF01F, 0x7A8, &[&[0u8; 17][..], b"dib"].concat()), atom(0xF01F, 0x7A9, &[&[0u8; 33][..], b"dib"].concat())];
+        for blip in blips {
+            let mut fbse = vec![0u8; 36];
+            fbse[20..24].copy_from_slice(&(blip.len() as u32).to_le_bytes());
+            let dgg = container(rt::DGG_CONTAINER, 0, &[container(rt::BSTORE, 1, &[atom(rt::FBSE, 6, &fbse)])]);
+            let mut store = Store::new(Rec::at(&dgg, 0), &blip);
+            assert_eq!((store.dib(0), store.dib(0)), (Some(&b"dib"[..]), Some(&b"dib"[..])));
+            assert_eq!(store.dib(1), None);
+            // A shape filled with the bitmap itself takes it, and a pattern after that still finds it.
+            store.take(0);
+            assert_eq!(store.dib(0), Some(&b"dib"[..]));
+        }
     }
 
     #[test]
