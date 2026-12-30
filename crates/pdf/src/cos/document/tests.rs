@@ -2576,6 +2576,62 @@ fn the_chain_row_limit_counts_rows_an_xref_stream_index_repeats() {
     assert!(detail.contains("more than 7 entries"), "{detail}");
 }
 
+/// Each section decodes 16 rows, and twice as much in its first filter, but its `/Index` lists one,
+/// so the rows listed never reach the limit. The chain's decoded bytes are limited as well, in both
+/// readers.
+#[test]
+fn a_chain_whose_streams_decode_more_than_they_list_is_refused() {
+    let mut bytes = b"%PDF-1.7\n".to_vec();
+    let mut offsets = Vec::new();
+    for body in ["<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [] /Count 0 >>"] {
+        offsets.push(bytes.len());
+        bytes.extend_from_slice(format!("{} 0 obj\n{body}\nendobj\n", offsets.len()).as_bytes());
+    }
+    let hex = |data: &[u8]| data.iter().map(|b| format!("{b:02x}")).collect::<String>();
+    let mut prev = String::new();
+    for (num, listed) in [(3, 1), (4, 2), (5, 3)] {
+        offsets.push(bytes.len());
+        let mut rows = vec![1u8];
+        rows.extend_from_slice(&u32::try_from(offsets[listed - 1]).unwrap().to_be_bytes());
+        rows.push(0);
+        rows.resize(16 * 6, 0);
+        let rows = hex(hex(&rows).as_bytes());
+        bytes.extend_from_slice(
+            format!(
+                "{num} 0 obj\n<< /Type /XRef /Size 6 /Root 1 0 R /W [1 4 1] /Index [{listed} 1]{prev} /Filter [/ASCIIHexDecode /ASCIIHexDecode] /Length {} >>\nstream\n{rows}\nendstream\nendobj\n",
+                rows.len()
+            )
+            .as_bytes(),
+        );
+        prev = format!(" /Prev {}", offsets[num - 1]);
+    }
+    bytes.extend_from_slice(format!("startxref\n{}\n%%EOF\n", offsets[4]).as_bytes());
+    let doc = Document::open(Arc::new(bytes)).unwrap();
+    assert!(doc.repair_log().is_empty(), "{:?}", doc.repair_log());
+
+    let materialized = |rows| doc.read_xref_chain_materialized_with_limit(&mut Vec::new(), rows);
+    let compact = |rows| doc.read_compact_xref_chain(&mut Vec::new(), reader::ChainDecode::new(rows));
+    // The three decode 864 bytes, just what a limit of 18 rows allows.
+    assert_eq!(materialized(18).unwrap().0.len(), 3);
+    assert!(matches!(compact(18), Ok(Some(_))));
+    assert!(matches!(materialized(17), Err(CosError::Syntax { .. } | CosError::Filter(_))));
+    assert!(!matches!(compact(17), Ok(Some(_))));
+}
+
+/// A stream stopped at its limit in its second filter also decoded all of the first one's output.
+#[test]
+fn a_chain_pays_for_every_filter_of_a_stream_that_passes_its_limit() {
+    // 100 bytes of hex digits' data: runs of 128 zeros, more than 100 bytes in all.
+    let raw = "8100".repeat(50);
+    let mut dict = Dict::new();
+    dict.set(b"Filter".to_vec(), Object::Array(vec![Object::Name(b"ASCIIHexDecode".to_vec()), Object::Name(b"RunLengthDecode".to_vec())]));
+    let stream = crate::cos::object::Stream { dict, raw: raw.into_bytes().into() };
+    // Room for 192 bytes, and the two filters make 200.
+    let mut decode = reader::ChainDecode::new(4);
+    assert!(decode.stream(&stream, 100).is_err());
+    assert!(decode.spent());
+}
+
 #[test]
 fn a_stream_whose_length_is_itself_and_never_ends_loads_quickly() {
     // From the nightly fuzz job: `6 0 obj << /Length 6 0 R >> stream` with no `endstream`
