@@ -229,7 +229,7 @@ impl Writer {
     /// LaTeX for a run of inlines.
     fn inlines(&mut self, inlines: &[Inline]) -> String {
         let mut o = String::new();
-        for i in inlines {
+        for i in craft_flow::symbols_as_text(inlines).iter() {
             match i {
                 Inline::Text(t, f) => {
                     let s = self.span(t, f);

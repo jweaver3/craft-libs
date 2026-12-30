@@ -4,6 +4,11 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-flow, craft-markdown, craft-latex: symbol font text shows its characters in Markdown and LaTeX
+
+- Text set in Symbol, Wingdings or Webdings is written to Markdown and LaTeX as the characters it shows, such as ✓ and □. These formats keep no font, so the font's own codes were left with no meaning.
+- `craft_flow::symbols_as_text` does this for a run of inlines, for other formats without fonts.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

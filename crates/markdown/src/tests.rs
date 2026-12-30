@@ -840,6 +840,21 @@ fn a_paragraph_of_delimiters_parses_in_linear_time() {
     assert!(s.iter().any(|i| matches!(i, Inline::Text(t, f) if t == "b*" && f.link.as_deref() == Some("http://y.org"))), "{s:?}");
 }
 
+/// A check mark from Wingdings is stored as a code of that font. Markdown keeps no font, so the code
+/// showed as nothing readable, and a plain `J` as that letter in place of the smiling face.
+#[test]
+fn symbol_font_text_is_written_as_the_characters_it_shows() {
+    let fmt = |font: &str| Fmt { font: Some(font.into()), ..Default::default() };
+    let field = Inline::Field { instr: "SYMBOL 74 \\f Wingdings".into(), result: "J".into(), fmt: fmt("Wingdings"), locked: false };
+    let md = inlines_md(&[
+        Inline::Text("\u{F0FC}".into(), fmt("Wingdings")),
+        Inline::Text(" J ".into(), fmt("Arial")),
+        field,
+        Inline::Text("\u{F061}".into(), fmt("Symbol")),
+    ]);
+    assert_eq!(md, "✓ J ☺α");
+}
+
 #[test]
 fn exported_link_destinations_read_back_unchanged() {
     // Removing `<` and `>` from a destination after the safety check could make a relative
