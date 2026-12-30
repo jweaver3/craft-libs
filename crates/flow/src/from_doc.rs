@@ -1290,9 +1290,7 @@ fn push_box_text(doc: &Document, p: &Paragraph, depth: usize, opts: FlowOpts, li
             if hidden || o.frame().is_some_and(|(_, _, f)| f.hidden) {
                 continue;
             }
-            let mut stories = Vec::new();
-            box_stories(o, 0, &mut stories);
-            for part in stories.iter().filter_map(|id| doc.parts.get(id)) {
+            for part in o.text_boxes().iter().filter_map(|id| doc.parts.get(id)) {
                 let mut blocks = flow_blocks(doc, &part.blocks, depth, inner, links);
                 if blocks.iter().all(|b| matches!(b, FBlock::Para(p) if p.is_empty())) {
                     continue;
@@ -1307,15 +1305,6 @@ fn push_box_text(doc: &Document, p: &Paragraph, depth: usize, opts: FlowOpts, li
                 out.append(&mut blocks);
             }
         }
-    }
-}
-
-/// The stories of shape `o`, or of the shapes in group `o` (`depth` groups deep), in order.
-fn box_stories(o: &InlineObject, depth: usize, out: &mut Vec<u32>) {
-    match o {
-        InlineObject::Shape { story, .. } => out.extend(*story),
-        InlineObject::Group { children, .. } if depth <= MAX_GROUP_DEPTH => children.iter().for_each(|c| box_stories(&c.obj, depth + 1, out)),
-        _ => {}
     }
 }
 
