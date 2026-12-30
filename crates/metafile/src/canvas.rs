@@ -370,6 +370,8 @@ pub(crate) struct Canvas {
     pub pattern_px: f64,
     pos: P,
     in_path: bool,
+    /// The open path ends in a figure drawn apart from the current point.
+    path_left_pos: bool,
     path: Vec<Op>,
     full: bool,
     /// Current clip in device units. None is the default (the whole surface); Some([]) draws nothing.
@@ -419,6 +421,7 @@ impl Canvas {
             pattern_px: 1.0,
             pos: (0.0, 0.0),
             in_path: false,
+            path_left_pos: false,
             path: Vec::new(),
             full: false,
             clip: None,
@@ -842,6 +845,10 @@ impl Canvas {
         if self.arc_clockwise { (e, s) } else { (s, e) }
     }
 
+    pub fn arcs_run_clockwise(&self) -> bool {
+        self.arc_clockwise
+    }
+
     /// OFFSETWINDOWORG and OFFSETVIEWPORTORG (WMF): the window or viewport origin moved by `d`.
     pub fn offset_org(&mut self, window: bool, d: P) {
         let o = if window { &mut self.map.wo } else { &mut self.map.vo };
@@ -1082,6 +1089,7 @@ impl Canvas {
             *op = self.map_op(*op);
         }
         if self.in_path {
+            self.path_left_pos = true;
             return self.push_path_ops(dev);
         }
         if self.mix_skips(fill) || dev.len() < 2 {
@@ -1095,6 +1103,7 @@ impl Canvas {
     pub fn move_to(&mut self, p: P) {
         if self.in_path {
             self.push_path_ops([Op::M(self.map.device(p))]);
+            self.path_left_pos = false;
         }
         self.pos = p;
         self.fig_start = p;
@@ -1107,13 +1116,18 @@ impl Canvas {
 
     /// Lines from the current point through `pts` (POLYLINETO), or a polyline from the current point.
     pub fn line_chain(&mut self, pts: &[P], fill: bool, stroke: bool) {
-        // Inside an open bracket the path already ends at the current point, so no MoveTo is needed.
-        let mut ops = if self.in_path && !self.path.is_empty() { Vec::new() } else { self.start_figure() };
-        ops.extend(pts.iter().map(|p| Op::L(*p)));
-        if let Some(last) = pts.last() {
-            self.pos = *last;
+        self.run_on(pts.iter().map(|p| Op::L(*p)).collect(), fill, stroke);
+    }
+
+    /// Lines and curves from the current point, which moves to their end.
+    pub fn run_on(&mut self, run: Vec<Op>, fill: bool, stroke: bool) {
+        let mut ops = self.figure_so_far();
+        if let Some(Op::M(end) | Op::L(end) | Op::C(_, _, end)) = run.last() {
+            self.pos = *end;
         }
+        ops.extend(run);
         self.shape(ops, fill, stroke);
+        self.path_left_pos = false;
     }
 
     /// POLYBEZIER: cubic segments that start a new figure at `from`. The current point is unchanged.
@@ -1124,15 +1138,15 @@ impl Canvas {
     }
 
     /// POLYBEZIERTO: cubic segments from the current point through groups of three control or end
-    /// points; the current point moves to the last point. Inside an open bracket the path already
-    /// ends at the current point, so no MoveTo is needed.
+    /// points; the current point moves to the last point.
     pub fn bezier_to(&mut self, pts: &[P]) {
-        let mut ops = if self.in_path && !self.path.is_empty() { Vec::new() } else { self.start_figure() };
+        let mut ops = self.figure_so_far();
         ops.extend(cubics(pts));
         if let Some(last) = pts.last() {
             self.pos = *last;
         }
         self.shape(ops, false, true);
+        self.path_left_pos = false;
     }
 
     pub fn poly(&mut self, pts: &[P], close: bool, fill: bool, stroke: bool) {
@@ -1152,6 +1166,12 @@ impl Canvas {
 
     pub fn end_path(&mut self) {
         self.in_path = false;
+    }
+
+    /// The start of a run from the current point: nothing when the open path already ends there, else
+    /// a new figure.
+    fn figure_so_far(&mut self) -> Vec<Op> {
+        if self.in_path && !self.path.is_empty() && !self.path_left_pos { Vec::new() } else { self.start_figure() }
     }
 
     /// A figure that starts at the current position, which CLOSEFIGURE comes back to.

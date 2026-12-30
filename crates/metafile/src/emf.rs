@@ -170,6 +170,16 @@ fn record(cv: &mut Canvas, typ: u32, r: Bytes) {
             let (s, e) = cv.arc_ends(s, e);
             cv.shape(geom::arc_shape(l, t, rr, b, s, e, kind), kind != ArcKind::Arc, true);
         }),
+        55 => arc32(r).map(|(bounds, s, e)| cv.run_on(geom::arc_to(bounds, s, e, cv.arcs_run_clockwise()), false, true)),
+        // ANGLEARC: centre, radius, start angle and sweep.
+        41 => (|| {
+            let (centre, radius) = (xy32(r, 8)?, f64::from(r.u32(16)?));
+            let (start, sweep) = (f64::from(r.f32(20)?), f64::from(r.f32(24)?));
+            if start.is_finite() && sweep.is_finite() {
+                cv.run_on(geom::angle_arc(centre, radius, start, sweep), false, true);
+            }
+            Some(())
+        })(),
         4 | 87 => counted(r, typ == 4).map(|pts| cv.poly(&pts, false, false, true)),
         3 | 86 => counted(r, typ == 3).map(|pts| cv.poly(&pts, true, true, true)),
         6 | 89 => counted(r, typ == 6).map(|pts| cv.line_chain(&pts, false, true)),
