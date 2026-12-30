@@ -30,8 +30,8 @@
 //! the types of those (see `meta`).
 //!
 //! Import reads the same structures (and the common variations: sequences inside sequences,
-//! selectors, operation groups around clips, legacy data definitions, essence groups, and Premiere
-//! Pro's one video slot holding a nested scope with a segment per video track) into the model:
+//! selectors, operation groups around clips, legacy data definitions, essence groups, and the one
+//! video slot of Premiere Pro and Media Composer, a nested scope with a segment per video track) into the model:
 //! compositions (one that others use is a nested composition), sources (with their path, or their
 //! embedded audio as PCM) and markers.
 //!

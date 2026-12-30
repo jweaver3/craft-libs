@@ -4,6 +4,12 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-aaf: every video track of a Media Composer timeline is imported
+
+- AAF files from Avid Media Composer keep all their video tracks. Only the top one was imported when a track had an
+  empty stretch, so a timeline with little on V2 lost V1.
+- A title or another effect over the tracks below keeps its own picture instead of becoming a gap.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

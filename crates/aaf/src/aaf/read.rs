@@ -108,6 +108,8 @@ struct R<'a> {
     picture_rated: HashSet<usize>,
     /// Nested compositions (their index in `doc.nested`) whose sample rate was assumed.
     assumed_rate: HashSet<usize>,
+    /// Reading a track of a picture slot that holds several, where a scope reference shows the tracks below.
+    layer: bool,
 }
 
 struct NestClip<'a> {
@@ -183,6 +185,7 @@ pub(super) fn document(
         open: Vec::new(),
         picture_rated: HashSet::new(),
         assumed_rate: HashSet::new(),
+        layer: false,
     };
     // Top-level compositions: those no other composition uses, among the ones tagged top-level
     // when any are. (Premiere Pro tags a nested sequence's composition top-level too; it is still
@@ -306,10 +309,10 @@ impl R<'_> {
                     if let Some(rate) = whole.filter(|r| ckind == CKind::Sound && sample_rate == 0 && *r >= MIN_AUDIO_RATE) {
                         sample_rate = rate;
                     }
-                    // Premiere Pro writes every video track into one slot: a nested scope with a
-                    // segment per track, the lowest track first. (A scope whose last segment
-                    // refers to the others is an effect over layers: one track, as before.)
-                    let layers: Vec<&Obj> = if ckind == CKind::Picture && seg.class == cls::NESTED_SCOPE && !refers_to_scope(seg, 0) {
+                    // Premiere Pro and Media Composer write every video track into one slot: a nested
+                    // scope with a segment per track, the lowest track first. Media Composer puts a
+                    // reference to the track below wherever a track is empty.
+                    let layers: Vec<&Obj> = if ckind == CKind::Picture && seg.class == cls::NESTED_SCOPE {
                         seg.objs(pid::NESTED_SLOTS).iter().collect()
                     } else {
                         Vec::new()
@@ -317,7 +320,9 @@ impl R<'_> {
                     let layered = !layers.is_empty();
                     let whole = units_to_ticks(len_of(seg), er.0, er.1);
                     for layer in if layered { layers } else { vec![seg] } {
+                        let around = std::mem::replace(&mut self.layer, layered);
                         let mut items = self.segment(layer, er, ckind, 0);
+                        self.layer = around;
                         if layered {
                             fit(&mut items, whole);
                         }
@@ -417,7 +422,8 @@ impl R<'_> {
             x if x == cls::OPERATION_GROUP => {
                 let op = c.weak_key(pid::OPERATION).and_then(|k| <Auid>::try_from(k).ok());
                 let inputs = c.objs(pid::INPUT_SEGMENTS);
-                let Some(input) = inputs.first() else {
+                // An effect over the tracks below, such as a title, has the reference to them as its first input.
+                let Some(input) = inputs.iter().find(|i| !shows_scope_only(i, 0)).or(inputs.first()) else {
                     self.report.info("an effect without input was imported as a gap");
                     return vec![CItem::Filler(len)];
                 };
@@ -461,7 +467,7 @@ impl R<'_> {
                 }
                 match c.strong(pid::SELECTED) {
                     Some(s) => {
-                        let mut items = self.segment(s, rate, kind, depth);
+                        let mut items = self.inner_segment(s, rate, kind, depth);
                         fit(&mut items, len);
                         items
                     }
@@ -474,18 +480,27 @@ impl R<'_> {
                 }
                 match c.objs(pid::NESTED_SLOTS).last() {
                     Some(s) => {
-                        let mut items = self.segment(s, rate, kind, depth);
+                        let mut items = self.inner_segment(s, rate, kind, depth);
                         fit(&mut items, len);
                         items
                     }
                     None => vec![CItem::Filler(len)],
                 }
             }
+            x if x == cls::SCOPE_REFERENCE && self.layer => vec![CItem::Filler(len)],
             _ => {
                 self.report.info("an unsupported component was imported as a gap");
                 vec![CItem::Filler(len)]
             }
         }
+    }
+
+    /// The items of a segment in a selector or an inner scope, where a scope reference stands for something left out.
+    fn inner_segment(&mut self, seg: &Obj, rate: (i64, i64), kind: CKind, depth: usize) -> Vec<CItem> {
+        let layer = std::mem::take(&mut self.layer);
+        let items = self.segment(seg, rate, kind, depth);
+        self.layer = layer;
+        items
     }
 
     fn gain(&mut self, og: &Obj, len: Tick, _rate: (i64, i64)) -> Option<Gain> {
@@ -852,19 +867,11 @@ fn fit(items: &mut Vec<CItem>, len: Tick) {
     }
 }
 
-/// Whether anything inside `o` is a scope reference (a nested scope used as an effect's layers).
-fn refers_to_scope(o: &Obj, depth: usize) -> bool {
-    if o.class == cls::SCOPE_REFERENCE {
-        return true;
-    }
-    if depth > 32 {
-        return false;
-    }
-    o.props.iter().any(|(_, v)| match v {
-        Value::Strong(c) => refers_to_scope(c, depth + 1),
-        Value::StrongVec(v) | Value::StrongSet(v, _) => v.iter().any(|c| refers_to_scope(c, depth + 1)),
-        _ => false,
-    })
+/// Whether `seg` is only a reference to another segment of its scope: media of its own is elsewhere.
+fn shows_scope_only(seg: &Obj, depth: usize) -> bool {
+    let parts = seg.objs(pid::COMPONENTS);
+    seg.class == cls::SCOPE_REFERENCE
+        || seg.class == cls::SEQUENCE && depth < 32 && !parts.is_empty() && parts.iter().all(|part| shows_scope_only(part, depth + 1))
 }
 
 fn first_clip(seg: &Obj) -> Option<&Obj> {
