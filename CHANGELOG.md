@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-latex: a paragraph that ends in spaces no longer breaks the exported file
+
+- Two or more spaces at the end of a heading or of a paragraph in a table cell are left out on export. A lone backslash stayed of them, which took the heading's closing brace, or made `\par` a new table row with the word "par".
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
