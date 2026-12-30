@@ -16,8 +16,8 @@ use crate::{Options, ProofLang};
 
 pub use suggest::suggest_in;
 
-/// Words after whose elision a user-dictionary entry is accepted. Ordinary words and their
-/// elisions are always decided by the dictionary (`l'arbre`, but not `l'arbres`).
+/// Words after whose elision a user-dictionary entry or an abbreviation is accepted. Ordinary
+/// words and their elisions are always decided by the dictionary (`l'arbre`, but not `l'arbres`).
 const ELISIONS: &[&str] = &["l", "d", "j", "m", "t", "s", "n", "c", "qu", "jusqu", "lorsqu", "puisqu", "quoiqu", "presqu", "quelqu"];
 
 /// Check French spelling in the installed France/generic pack, with the default options.
@@ -49,15 +49,29 @@ pub(crate) fn check(d: &AffixDict, word: &str, opts: &Options) -> bool {
     if known(d, &w) {
         return true;
     }
-    if let Some((head, tail)) = w.split_once('\'')
-        && ELISIONS.contains(&head.to_lowercase().as_str())
-        && !tail.is_empty()
-        && !tail.contains('\'')
-        && crate::in_user_dictionary(&tail.to_lowercase())
-    {
+    if elided(d, original, &w, opts) {
         return true;
     }
-    original.contains('-') && original.split('-').all(|p| !p.is_empty() && (p.chars().count() <= 1 || known(d, p) || known(d, &p.replace('’', "'"))))
+    let part = |p: &str| {
+        let straight = p.replace('’', "'");
+        p.chars().count() <= 1
+            || known(d, p)
+            || known(d, &straight)
+            || elided(d, original, &straight, opts)
+            || crate::spelling::skipped_part(d, original, p, opts)
+    };
+    original.contains('-') && original.split('-').all(|p| !p.is_empty() && part(p))
+}
+
+/// Is `w` an elision of what the dictionary can't know: a word of the user dictionary, or an
+/// abbreviation the options skip (`l'INSEE`)? `w` is `whole` or a hyphenated part of it.
+fn elided(d: &AffixDict, whole: &str, w: &str, opts: &Options) -> bool {
+    w.split_once('\'').is_some_and(|(head, tail)| {
+        ELISIONS.contains(&head.to_lowercase().as_str())
+            && !tail.is_empty()
+            && !tail.contains('\'')
+            && (crate::in_user_dictionary(&tail.to_lowercase()) || crate::spelling::skipped_part(d, whole, tail, opts))
+    })
 }
 
 fn known(d: &AffixDict, word: &str) -> bool {
