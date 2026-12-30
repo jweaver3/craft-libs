@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-ppt-binary: a shape without a colour of its own is white, not the colour of new shapes
+
+- A text box in a `.ppt` file that states no fill colour is white, as PowerPoint shows it, instead of the colour the file keeps for newly drawn shapes (blue in most files). Lines are black and shadows grey in the same way.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
