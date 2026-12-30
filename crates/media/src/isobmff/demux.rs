@@ -322,7 +322,8 @@ impl Track {
 /// Text metadata from `udta` (QuickTime `©xxx` atoms and iTunes-style `meta/ilst`, incl. `keys`).
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub struct Metadata {
-    /// (key, value) pairs in file order. Keys are `©xxx` atom names or `keys` item names.
+    /// (key, value) pairs in file order. Keys are `©xxx` atom names or `keys` item names, and
+    /// `----:<mean>:<name>` for iTunes' freeform items (`----:com.apple.iTunes:iTunSMPB`).
     pub entries: Vec<(String, String)>,
 }
 
