@@ -26,6 +26,7 @@ struct ReadmeExamples;
 use craft_flow::{self as model, Cell, FBlock, FTable, Flow, Fmt, Inline, Kind, ListInfo, Para};
 use craft_wordmodel::{Align, Document, Rgb};
 
+mod chars;
 mod export;
 mod lex;
 mod limits;
