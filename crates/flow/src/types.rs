@@ -1150,6 +1150,32 @@ pub fn equations_as_text(inlines: &[Inline]) -> std::borrow::Cow<'_, [Inline]> {
     std::borrow::Cow::Owned(p.inlines)
 }
 
+/// `inlines` with text set in a symbol font (Symbol, Wingdings…) as the characters it shows
+/// ([`craft_wordmodel::symbol_fonts`]), for formats that keep no font: the font's own codes mean
+/// nothing without it.
+pub fn symbols_as_text(inlines: &[Inline]) -> std::borrow::Cow<'_, [Inline]> {
+    use craft_wordmodel::symbol_fonts::{is_symbol_font, map_text};
+    let font = |i: &Inline| match i {
+        Inline::Text(_, fmt) | Inline::Ruby { fmt, .. } | Inline::Field { fmt, .. } | Inline::Control { fmt, .. } => {
+            fmt.font.clone().filter(|f| is_symbol_font(f))
+        }
+        _ => None,
+    };
+    if !inlines.iter().any(|i| font(i).is_some()) {
+        return std::borrow::Cow::Borrowed(inlines);
+    }
+    let shown = |i: &Inline| {
+        let mut i = i.clone();
+        if let Some(font) = font(&i)
+            && let Inline::Text(t, _) | Inline::Ruby { base: t, .. } | Inline::Field { result: t, .. } | Inline::Control { text: t, .. } = &mut i
+        {
+            *t = map_text(&font, t);
+        }
+        i
+    };
+    std::borrow::Cow::Owned(inlines.iter().map(shown).collect())
+}
+
 /// `inlines` with ruby as its base text, for formats that have no ruby markup: the base text (and
 /// everything around it) keeps its formatting, and the reading is left out.
 pub fn ruby_as_text(inlines: &[Inline]) -> std::borrow::Cow<'_, [Inline]> {

@@ -504,6 +504,16 @@ fn a_paragraph_that_ends_in_spaces_stays_apart_on_the_way_back() {
 }
 
 #[test]
+fn symbol_font_text_is_written_as_the_characters_it_shows() {
+    // Word stores a character from Wingdings as a code of that font, and the file keeps no font.
+    let text = |t: &str, font: &str| Inline::Text(t.into(), Fmt { font: Some(font.into()), ..Default::default() });
+    let mut p = Para { inlines: vec![text("\u{F0FC}", "Wingdings"), text(" J ", "Arial"), text("J", "Wingdings")], ..Default::default() };
+    p.inlines.push(text("\u{F061}", "Symbol"));
+    let tex = export(&model::to_doc(&Flow { blocks: vec![FBlock::Para(p)], ..Default::default() }));
+    assert!(tex.contains("✓ J ☺α"), "{tex}");
+}
+
+#[test]
 fn exported_tables_size_their_columns() {
     let mut t = FTable { rows: Vec::new(), widths: vec![100.0, 200.0], borderless: false, extra: None, kept: None, wrap: None };
     let cell = |s: &str| Cell {

@@ -88,7 +88,8 @@ fn inlines_md_table(inlines: &[Inline]) -> String {
 fn inlines_md_impl(inlines: &[Inline], in_table: bool) -> String {
     // Split into (text, fmt) pieces with whitespace moved outside emphasis.
     let mut pieces: Vec<(String, Fmt, Option<String>)> = Vec::new();
-    let eq = craft_flow::equations_as_text(inlines);
+    let shown = craft_flow::symbols_as_text(inlines);
+    let eq = craft_flow::equations_as_text(&shown);
     // Markdown keeps no ruby: its base text goes through the text path below.
     let inlines = craft_flow::ruby_as_text(&eq);
     for i in inlines.iter() {
