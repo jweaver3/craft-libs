@@ -191,6 +191,7 @@ struct Globals {
 /// - Unknown chunks and meta events are skipped. Any malformed structure (bad header, truncated
 ///   chunk, VLQ longer than 4 bytes, data byte without running status, ...) returns an error.
 ///   [`read_smf_lenient`] reads such files as far as they make sense instead.
+/// - The blocks of its own that Cakewalk puts after the last track, which are no chunks, are skipped.
 pub fn read_smf(bytes: &[u8]) -> Result<Smf, MidiError> {
     read(bytes, None).map(|(smf, _)| smf)
 }
@@ -255,6 +256,10 @@ fn warn(warnings: &mut Option<&mut Vec<String>>, what: String) {
     }
 }
 
+/// The start of the blocks Cakewalk ends its files with: `$$`, a big-endian block number, a
+/// little-endian length and the data. Read as a chunk, one can claim far more bytes than the file has.
+const CAKEWALK_BLOCK: &[u8] = b"$$\0";
+
 /// Strict (`warnings` is `None`): any damage is an error. Lenient: damage is a warning.
 fn read(bytes: &[u8], mut warnings: Option<&mut Vec<String>>) -> Result<(Smf, Extra), MidiError> {
     let lenient = warnings.is_some();
@@ -277,7 +282,7 @@ fn read(bytes: &[u8], mut warnings: Option<&mut Vec<String>>) -> Result<(Smf, Ex
     };
     let mut hc = Cursor { data: header, pos: 0, base: 8 };
     let mut format = hc.u16()?;
-    let _ntrks = hc.u16()?;
+    let declared = usize::from(hc.u16()?);
     let division = hc.u16()?;
     if format > 2 {
         if !lenient {
@@ -295,8 +300,14 @@ fn read(bytes: &[u8], mut warnings: Option<&mut Vec<String>>) -> Result<(Smf, Ex
     let (mut end, mut seen, mut lyrics) = (0i64, 0usize, 0usize);
     let mut over_limit = false;
 
+    // Found once: a search from each block would take time by the square of the file's size.
+    let last_track = bytes.windows(4).rposition(|w| w == b"MTrk");
     while !cur.is_empty() {
         let chunk_at = cur.at();
+        let is_block = bytes.get(cur.pos..).is_some_and(|rest| rest.starts_with(CAKEWALK_BLOCK));
+        if is_block && seen >= declared && last_track.is_none_or(|at| at < cur.pos) {
+            break;
+        }
         let head = cur.bytes(4).and_then(|id| Ok((id, cur.u32()?)));
         let (id, len) = match head {
             Ok(head) => head,
