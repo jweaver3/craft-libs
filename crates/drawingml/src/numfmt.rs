@@ -496,6 +496,29 @@ fn fixed(toks: &[Tok], first: usize, last: usize, v: f64, sep: char, dec: char) 
     (out, zero)
 }
 
+/// An integer's `digits` in the placeholders of `int_part`, from the last one back, with the text
+/// between the placeholders in its place; the first one takes all digits that are left.
+fn around_text(int_part: &[Tok], digits: &str, sep: Option<char>) -> String {
+    let mut digits = digits.chars().rev();
+    let mut out: Vec<char> = vec![];
+    let mut placed = 0usize;
+    for (i, tok) in int_part.iter().enumerate().rev() {
+        match tok {
+            Tok::Digit(_) => {
+                for d in digits.by_ref().take(if i == 0 { usize::MAX } else { 1 }) {
+                    if d != PAD && placed > 0 && placed.is_multiple_of(3) {
+                        out.extend(sep);
+                    }
+                    out.push(d);
+                    placed += 1;
+                }
+            }
+            _ => out.extend(lits(std::slice::from_ref(tok)).chars().rev()),
+        }
+    }
+    out.iter().rev().collect()
+}
+
 /// The layout of a fixed-point format; `round` gives the integer and fraction digits of the number
 /// for the format's number of decimals.
 fn fixed_with(toks: &[Tok], first: usize, last: usize, sep: char, dec: char, round: impl FnOnce(usize) -> (String, String)) -> String {
@@ -505,18 +528,19 @@ fn fixed_with(toks: &[Tok], first: usize, last: usize, sep: char, dec: char, rou
         Some(d) => (number.get(..d).unwrap_or(&[]), number.get(d + 1..).unwrap_or(&[])),
         None => (number, &[][..]),
     };
-    // Grouping: a comma (or the locale's space, written literally) between integer digits.
-    let grouping = int_part.iter().any(|t| *t == Tok::Comma || matches!(t, Tok::Lit(s) if s.trim().is_empty()));
+    // Grouping: a comma (or the locale's space, written literally) between integer digits. Beside
+    // other text, as in `(000) 000-0000`, a space is text too.
+    let text_inside = int_part.iter().any(|t| !lits(std::slice::from_ref(t)).trim().is_empty());
+    let grouping = int_part.iter().any(|t| *t == Tok::Comma || matches!(t, Tok::Lit(s) if !text_inside && s.trim().is_empty()));
     let int_kinds: Vec<char> = int_part.iter().filter_map(|t| if let Tok::Digit(c) = t { Some(*c) } else { None }).collect();
-    let frac_kinds: Vec<char> = frac_part.iter().filter_map(|t| if let Tok::Digit(c) = t { Some(*c) } else { None }).collect();
-    let (ip, fp) = round(frac_kinds.len());
+    let (ip, fp) = round(frac_part.iter().filter(|t| matches!(t, Tok::Digit(_))).count());
     let ip = ip.trim_start_matches('0');
     // Placeholders left of the number's digits: `0` shows a zero, `?` a space, `#` nothing.
     let missing = int_kinds.iter().rev().skip(ip.len());
     // The missing placeholders keep their order: `0???` shows 25 as `0 25`. Spaces before the first
-    // zero stay outside the grouping.
+    // zero stay outside the grouping; with text inside, they keep their place around it.
     let missing: Vec<char> = missing.rev().copied().collect();
-    let lead = missing.iter().take_while(|c| **c == '?').count();
+    let lead = if text_inside { 0 } else { missing.iter().take_while(|c| **c == '?').count() };
     let rest: String = missing
         .iter()
         .skip(lead)
@@ -527,20 +551,30 @@ fn fixed_with(toks: &[Tok], first: usize, last: usize, sep: char, dec: char, rou
         })
         .collect();
     let ip = format!("{rest}{ip}");
-    let mut num = if grouping { group(&ip, sep) } else { ip };
+    let mut num = match (text_inside, grouping) {
+        (true, _) => around_text(int_part, &ip, grouping.then_some(sep)),
+        (false, true) => group(&ip, sep),
+        (false, false) => ip,
+    };
     num.insert_str(0, &PAD.to_string().repeat(lead));
     if dot.is_some() {
         num.push(dec);
         // The fraction's digits up to the last one that is not zero show; after it a `0` still
         // shows a zero, a `?` a space and a `#` nothing.
         let last_sig = fp.bytes().rposition(|d| d != b'0');
-        for (i, kind) in frac_kinds.iter().enumerate() {
+        let mut i = 0;
+        for tok in frac_part {
+            let Tok::Digit(kind) = tok else {
+                num.push_str(&lits(std::slice::from_ref(tok)));
+                continue;
+            };
             let d = fp.as_bytes().get(i).map_or('0', |d| char::from(*d));
             if last_sig.is_some_and(|l| i <= l) || *kind == '0' {
                 num.push(d);
             } else if *kind == '?' {
                 num.push(PAD);
             }
+            i += 1;
         }
     }
     let before = lits(toks.get(..first).unwrap_or(&[]));
@@ -1416,6 +1450,30 @@ mod tests {
             assert_eq!(format(code, value, None), expected, "{code}, {value}");
         }
         assert_eq!(format("##0.0E+00", 999.94, Some("de-DE")), "999,9E+00");
+    }
+
+    #[test]
+    fn text_between_the_digits_stays_in_its_place() {
+        for (code, v, want) in [
+            // Phone and identity numbers, as in Excel's list of special formats.
+            ("(000) 000\\-0000", 5_551_234.0, "(000) 555-1234"),
+            ("[<=9999999]###\\-####;\\(###\\) ###\\-####", 2_065_551_234.0, "(206) 555-1234"),
+            ("[<=9999999]###\\-####;\\(###\\) ###\\-####", 5_551_234.0, "555-1234"),
+            ("000\\-00\\-0000", 123_456_789.0, "123-45-6789"),
+            // The first placeholder takes the digits that are left.
+            ("00:00", 12_345.0, "123:45"),
+            ("00\"h\"00", 5.0, "00h05"),
+            ("0\\-00", -1234.0, "-12-34"),
+            ("0\\-0.00", 12.5, "1-2.50"),
+            ("0.000\" \"000", 2.502_416_8, "2.502 417"),
+            ("0%0", 0.25, "2%5"),
+            // A `?` without a digit shows its space on its own side of the text.
+            ("\"x\"?\\-?0", 5.0, "x - 5"),
+            // Only a space: the locale's grouping.
+            ("# ##0", 1_234_567.0, "1,234,567"),
+        ] {
+            assert_eq!(format(code, v, None), want, "{code} {v}");
+        }
     }
 
     #[test]
