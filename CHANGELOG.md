@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-math, craft-latex: function names stay functions in LaTeX files
+
+- `linear_to_latex` writes a function's name (`sin x`, `max(a, b)`) as its command, `\sin x`. It wrote the letters, which LaTeX sets in italics as a product.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

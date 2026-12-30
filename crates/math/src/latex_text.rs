@@ -217,6 +217,16 @@ fn math_symbol(name: &str) -> Option<char> {
     MATH_SYMBOLS.iter().find(|(_, n)| *n == name).map(|(c, _)| *c).or_else(|| MATH_ALIASES.iter().find(|(n, _)| *n == name).map(|(_, c)| *c))
 }
 
+/// The function whose name is the whole run of letters that starts at `i`.
+fn function_at(chars: &[char], i: usize) -> Option<&'static str> {
+    if i.checked_sub(1).and_then(|before| chars.get(before)).is_some_and(char::is_ascii_alphabetic) {
+        return None;
+    }
+    let rest = chars.get(i..)?;
+    let is_run = |name: &str| !rest.get(name.len()).is_some_and(char::is_ascii_alphabetic) && name.chars().eq(rest.iter().take(name.len()).copied());
+    MATH_FUNCTIONS.iter().find(|name| is_run(name)).copied()
+}
+
 /// For every `l` in `chars`, the index of the `r` that closes it, found in one stack pass.
 /// Looking groups up here keeps scanning linear: rescanning to the end of the input for every
 /// unmatched `(` made long equations quadratic.
@@ -324,6 +334,14 @@ fn linear_to_latex_at(linear: &str, depth: usize) -> String {
                         o.push(' ');
                     }
                 }
+                continue;
+            }
+            _ if let Some(name) = function_at(&chars, i) => {
+                // `sin x` is the function, as in the linear format, not s·i·n·x. (A script takes
+                // one item, and to LaTeX `\max` is more.)
+                let script = o.ends_with(['^', '_']);
+                o.push_str(&if script { format!("{{\\{name}}}") } else { format!("\\{name}") });
+                i += name.len();
                 continue;
             }
             '#'..='&' => {
@@ -733,5 +751,25 @@ mod tests {
         let letters = "a".repeat(400_000);
         assert_eq!(linear_to_latex(&letters).len(), 400_000);
         assert_eq!(linear_to_latex(&format!("∈〗{letters}")), format!("\\in {letters}"));
+    }
+
+    /// A function's name stays one, upright and with the space LaTeX gives it, on every save.
+    #[test]
+    fn function_names_stay_commands() {
+        for tex in [r"\sin x", r"2\cos(x)", r"\max(a, b)", r"\frac{\log a}{\log b}", r"\alpha\ln 2", r"\liminf a"] {
+            let saved = linear_to_latex(&latex_to_linear(tex));
+            assert_eq!(saved.matches('\\').count(), tex.matches('\\').count(), "{tex}: {saved}");
+            for name in MATH_FUNCTIONS.iter().filter(|name| tex.contains(&format!("\\{name}"))) {
+                assert!(saved.contains(&format!("\\{name}")), "{tex}: {saved}");
+            }
+            assert_eq!(linear_to_latex(&latex_to_linear(&saved)), saved, "{tex}, saved twice");
+        }
+        // Letters that only start or end like a name are letters.
+        for linear in ["sine", "asin", "maxx", "Sin", "l n"] {
+            assert_eq!(linear_to_latex(linear), linear);
+        }
+        assert_eq!(linear_to_latex("x_max"), r"x_{\max}");
+        // A character dropped after the name doesn't join it to the next letters.
+        assert_eq!(linear_to_latex("sin〗put"), r"\sin put");
     }
 }
