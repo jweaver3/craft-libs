@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-latex: a table longer than a page keeps all its rows
+
+- An exported table is a `longtable`, which goes on on the next page. The rows that did not fit on the page were missing from the PDF. A table inside a cell is still a `tabular`.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

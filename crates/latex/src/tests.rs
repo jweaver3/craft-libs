@@ -518,7 +518,7 @@ fn exported_tables_size_their_columns() {
     t.rows.push(vec![Cell { colspan: 2, ..cell("wide") }]);
     let mut w = Writer::default();
     w.table(&t);
-    assert!(w.out.contains("\\begin{tabular}{|p{88pt}|p{188pt}|}"), "{}", w.out);
+    assert!(w.out.contains("\\begin{longtable}[l]{|p{88pt}|p{188pt}|}"), "{}", w.out);
     assert!(w.out.contains("\\multicolumn{2}{|p{288pt}|}{wide}"), "{}", w.out);
     let back = parse(&w.out);
     let FBlock::Table(bt) = &back.blocks[0] else { panic!() };
@@ -553,7 +553,7 @@ fn exported_borderless_tables_omit_rules() {
     t.rows.push(vec![Cell { colspan: 2, ..cell("wide") }]);
     let mut w = Writer::default();
     w.table(&t);
-    assert!(w.out.contains("\\begin{tabular}{p{88pt} p{188pt}}"), "{}", w.out);
+    assert!(w.out.contains("\\begin{longtable}[l]{p{88pt} p{188pt}}"), "{}", w.out);
     assert!(!w.out.contains("\\hline"), "{}", w.out);
     assert!(w.out.contains("\\multicolumn{2}{p{288pt}}{wide}"), "{}", w.out);
     let back = parse(&w.out);
@@ -611,6 +611,25 @@ fn verbatim_end_is_kept_out_after_control_characters_go() {
     let out = export(&d);
     assert_eq!(out.matches("\\end{verbatim}").count(), 1, "{out}");
     assert!(out.contains("\\end {verbatim}\\input"), "{out}");
+}
+
+#[test]
+fn a_table_can_go_on_on_the_next_page() {
+    // What doesn't fit of a `tabular` is cut off at the end of the page. A `longtable` breaks, but
+    // LaTeX refuses one in a cell.
+    let table = |blocks: Vec<FBlock>| {
+        FBlock::Table(FTable { rows: vec![vec![Cell { blocks, ..Default::default() }]], widths: vec![100.0], ..Default::default() })
+    };
+    let mut p = Para::default();
+    p.push_text("inner", &Fmt::default());
+    let tex = export(&model::to_doc(&Flow { blocks: vec![table(vec![table(vec![FBlock::Para(p)])])], ..Default::default() }));
+    let count = |what: &str| tex.matches(what).count();
+    assert_eq!((count("\\begin{longtable}"), count("\\end{longtable}"), count("\\usepackage{longtable}")), (1, 1, 1), "{tex}");
+    assert_eq!((count("\\begin{tabular}"), count("\\end{tabular}")), (1, 1), "{tex}");
+    assert!(tex.find("\\begin{longtable}") < tex.find("\\begin{tabular}"), "{tex}");
+    let back = parse(&tex).blocks;
+    let Some(FBlock::Table(t)) = back.first() else { panic!("{back:?}") };
+    assert!(matches!(&t.rows[0][0].blocks[..], [FBlock::Table(t)] if t.rows[0][0].text() == "inner"), "{back:?}");
 }
 
 #[test]

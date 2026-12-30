@@ -4,8 +4,8 @@
 //! **Export** writes a standalone LaTeX 2ε `article` that compiles with pdfLaTeX, XeLaTeX or
 //! LuaLaTeX using only packages every TeX distribution ships (`fontenc`, `ulem`, `xcolor`,
 //! `multirow`, `amsmath`, `hyperref`). Headings become unnumbered sectioning commands (Word headings
-//! carry no numbers), lists `itemize`/`enumerate`, tables `tabular` with the document's column
-//! widths, equations `$…$` / `\[…\]`, and character formatting the matching text commands. Pictures
+//! carry no numbers), lists `itemize`/`enumerate`, tables `longtable` (in a cell `tabular`) with the
+//! document's column widths, equations `$…$` / `\[…\]`, and character formatting the matching text commands. Pictures
 //! can't live inside a single `.tex` file, so each is replaced by its alternative text.
 //!
 //! **Import** reads the everyday subset of LaTeX that documents are written in: the preamble's
