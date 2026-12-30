@@ -1039,6 +1039,23 @@ fn a_picture_frame_has_no_fill_or_line_of_its_own() {
     assert_eq!(picture.line.as_ref().map(|l| l.fill.clone()), Some(Some(Fill::None)));
 }
 
+/// The handles of a shape are read from its own property table, and count on the frame it is drawn in.
+#[test]
+fn a_moved_handle_changes_the_shape() {
+    let arrow = |props: &[(u16, u32)], right: i16| {
+        let shape = container(rt::SP_CONTAINER, 0, &[fsp(13, 2049, 0xA00), fopt(props), anchor(0, 0, right, 100)]);
+        let slide = container(rt::SLIDE, 0, &[slide_atom(1, MASTER_ID, 0x7), drawing(None, &[shape])]);
+        let p = open_streams(streams_of(0xE391_C05F, 1, slide, None));
+        let craft_pptx::Geom::Preset { name, adj } = p.slides[0].shapes[0].geom.clone() else { panic!("not a preset") };
+        assert_eq!((name.as_str(), adj.len()), ("rightArrow", 2));
+        (adj[0], adj[1])
+    };
+    let (shaft, head) = arrow(&[], 100);
+    let (thicker, longer) = arrow(&[(prop::ADJUST_VALUE, 10800), (prop::ADJUST_VALUE + 1, 2700)], 100);
+    assert!(thicker > shaft && longer > head);
+    assert!(arrow(&[], 300).1 > head, "the head is a part of the arrow's length");
+}
+
 /// A picture fill whose blip is held in the shape's own `fillBlip` property (complex, with fBid),
 /// as table cells with a picture have it (storytold/deckcraft#1137 review), shows that picture.
 #[test]
