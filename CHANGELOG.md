@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-midi: one wrong value no longer ends a track
+
+- `read_smf_lenient` reads a velocity, controller or other value past 127 as 127 and goes on, when the rest of the track makes sense, instead of dropping everything after it. It gives a warning.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
