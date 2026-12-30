@@ -218,6 +218,7 @@ pub(crate) fn parse_qt_palette(table: &[u8]) -> Option<[u8; 768]> {
 mod audio;
 mod parse;
 mod video;
+mod video_av1;
 mod write;
 
 pub use audio::{AacConfig, AudioParams, FlacConfig, OpusConfig, PcmConfig, TimecodeConfig, parse_asc};
