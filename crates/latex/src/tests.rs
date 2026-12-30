@@ -10,6 +10,24 @@ fn texts(src: &str) -> Vec<String> {
 }
 
 #[test]
+fn font_encodings_are_for_pdflatex_only() {
+    let doc = |text: &str| {
+        let mut d = Document::new();
+        d.body = vec![craft_wordmodel::para_block(craft_wordmodel::Paragraph::with_text(text, Default::default()))];
+        d
+    };
+    for (text, cyrillic) in [("Caf\u{E9}", false), ("Привет, Caf\u{E9}", true)] {
+        let tex = export(&doc(text));
+        // With an encoding set, XeLaTeX and LuaLaTeX leave out every letter that is not ASCII.
+        let (_, only_pdf) = tex.split_once("\\ifPDFTeX").unwrap();
+        let (only_pdf, all) = only_pdf.split_once("\\fi").unwrap();
+        assert!(only_pdf.contains("{fontenc}") && !all.contains("{fontenc}"), "{tex}");
+        assert_eq!(only_pdf.contains("T2A]"), cyrillic, "{tex}");
+        assert_eq!(texts(&tex), [text]);
+    }
+}
+
+#[test]
 fn empty_accent_group_is_plain_character() {
     let t = texts("\\begin{document}x\\^{}y \\~{}z 2\\^{}10 \\texttt{\\~{}/dir}\\end{document}");
     assert_eq!(t, vec!["x^y ~z 2^10 ~/dir".to_string()]);

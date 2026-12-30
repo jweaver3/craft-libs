@@ -4,6 +4,11 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-latex: accents show with XeLaTeX and LuaLaTeX, and Cyrillic builds with pdfLaTeX
+
+- The exported preamble sets a font encoding for pdfLaTeX only. XeLaTeX and LuaLaTeX left out every letter that is not ASCII, with no error.
+- A document with Cyrillic text uses the T2A encoding, so pdfLaTeX builds it.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
