@@ -11,6 +11,7 @@ mod aac;
 mod ac3_encoder_oracle;
 mod ac3_oracle;
 mod alac;
+mod caf;
 mod concealment;
 mod file_formats;
 mod mp3_decoder_oracle;

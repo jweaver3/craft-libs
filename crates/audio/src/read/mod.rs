@@ -1,5 +1,5 @@
-//! Format detection, probing and decoding. The native path (craft-media's demuxers, the WAV and
-//! AIFF readers, and [`TrackDecoder`]) comes first; symphonia decodes the rest.
+//! Format detection, probing and decoding. The native path (craft-media's demuxers, the WAV,
+//! AIFF and CAF readers, and [`TrackDecoder`]) comes first; symphonia decodes the rest.
 //!
 //! `native.rs` opens a file natively or returns `None`, and `symph.rs` is the fallback, so a new
 //! native decoder takes its formats over without an API change. Removing symphonia means deleting
@@ -9,6 +9,7 @@
 mod aiff;
 #[cfg(feature = "symphonia")]
 mod caf;
+mod caf_file;
 #[cfg(feature = "symphonia")]
 mod flac;
 #[cfg(feature = "symphonia")]
@@ -94,8 +95,8 @@ fn detect_by_magic(b: &[u8], depth: u32) -> Option<Container> {
 
 /// The file extensions of the formats [`decode`] reads, lower case and without the dot: what a
 /// file picker or a browser filters by. Each is a hint [`detect_container`] knows; a file's
-/// contents still decide what it is. Without the `symphonia` feature the formats only symphonia
-/// decodes (FLAC, CAF) are left out.
+/// contents still decide what it is. Without the `symphonia` feature FLAC, which only
+/// symphonia decodes, is left out.
 #[cfg(feature = "symphonia")]
 pub const DECODE_EXTENSIONS: &[&str] = &[
     "wav", "wave", "bwf", "rf64", "aif", "aiff", "aifc", "flac", "mp3", "mp2", "mp1", "mpa", "ogg", "oga", "opus", "m4a", "m4b", "mp4", "mov", "aac",
@@ -103,12 +104,12 @@ pub const DECODE_EXTENSIONS: &[&str] = &[
 ];
 /// The file extensions of the formats [`decode`] reads, lower case and without the dot: what a
 /// file picker or a browser filters by. Each is a hint [`detect_container`] knows; a file's
-/// contents still decide what it is. Without the `symphonia` feature the formats only symphonia
-/// decodes (FLAC, CAF) are left out.
+/// contents still decide what it is. Without the `symphonia` feature FLAC, which only
+/// symphonia decodes, is left out.
 #[cfg(not(feature = "symphonia"))]
 pub const DECODE_EXTENSIONS: &[&str] = &[
     "wav", "wave", "bwf", "rf64", "aif", "aiff", "aifc", "mp3", "mp2", "mp1", "mpa", "ogg", "oga", "opus", "m4a", "m4b", "mp4", "mov", "aac", "adts",
-    "ac3", "eac3", "ec3", "mkv", "mka", "webm",
+    "ac3", "eac3", "ec3", "caf", "mkv", "mka", "webm",
 ];
 
 fn detect_by_ext(ext: &str) -> Option<Container> {
@@ -209,12 +210,12 @@ enum Inner<'a> {
 /// A file's audio, decoded block by block: the streaming counterpart of [`decode`], with seeking
 /// and track choice.
 ///
-/// Native formats (WAV, AIFF, AAC, Opus, AC-3/E-AC-3, MP1/MP2 and PCM in MP4/MOV, Matroska/WebM and
+/// Native formats (WAV, AIFF, PCM, AAC and ALAC in CAF, AAC, Opus, AC-3/E-AC-3, MP1/MP2 and PCM in MP4/MOV, Matroska/WebM and
 /// Ogg, Vorbis in Ogg, and raw ADTS, AC-3 and MPEG audio streams) read their sample data from the
 /// source packet by packet. The container's packet index is held in memory (tens of bytes per
 /// packet), and opening an Ogg or Matroska file or a raw
-/// stream reads through the whole file to build it; WAV and AIFF need no index. Formats symphonia
-/// decodes (MP3, FLAC, ALAC, Vorbis in Matroska, CAF, ADPCM, A-law, µ-law) read the whole source
+/// stream reads through the whole file to build it; WAV, AIFF and CAF need no index scan. Formats symphonia
+/// decodes (MP3, FLAC, ALAC, Vorbis in Matroska, ADPCM, A-law, µ-law) read the whole source
 /// into memory first; their decoded audio still streams.
 ///
 /// ```no_run
