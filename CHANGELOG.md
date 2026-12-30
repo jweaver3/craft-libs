@@ -4,6 +4,14 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-dxf: writing a drawing with a handle at the end of the range
+
+- `model::write::Drawing::tags` gives the handle `FFFFFFFFFFFFFFFF` a new number, as it does a handle that is taken, and
+  numbers new records around other handles near the end of the 64-bit range. A drawing with that handle never finished
+  writing.
+- `model::write::entity_tags` returns no tags when `next_handle` is too close to `u64::MAX` to number the entity. It
+  never returned.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

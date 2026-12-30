@@ -654,6 +654,51 @@ fn one_entity_for_a_file_the_caller_writes() {
 }
 
 #[test]
+fn a_handle_at_the_end_of_the_range_leaves_room_to_number_the_rest() {
+    let entities: Vec<Entity> = [Some(u64::MAX), Some(u64::MAX - 1), Some(0x40), None]
+        .into_iter()
+        .map(|handle| Entity { common: Common { handle, ..common("0") }, kind: EntityKind::Text(text("a")) })
+        .collect();
+    let (tags, skipped) = Drawing { entities: entities.clone(), ..Drawing::default() }.tags();
+    assert_eq!(skipped, 0);
+    let d = Document::read(&tags);
+    let handles: Vec<u64> = d.entities.iter().filter_map(|e| Entity::read(e).common.handle).collect();
+    assert_eq!((handles.len(), handles.iter().collect::<HashSet<_>>().len()), (4, 4), "each entity has its own handle: {handles:X?}");
+    assert_eq!(handles[2], 0x40, "a handle with room above it is kept");
+    let seed_of =
+        |tags: &[Tag]| tags.iter().skip_while(|t| t.str() != "$HANDSEED").find(|t| t.code == 5).and_then(|t| u64::from_str_radix(&t.str(), 16).ok());
+    let seed = seed_of(&tags);
+    assert!(handles.iter().all(|h| Some(*h) < seed), "the next free handle {seed:X?} is above {handles:X?}");
+
+    // A handle that other records may point to is kept, and new handles step over it and over that of an object in the
+    // root dictionary, which is written as it is.
+    let last_with_room = u64::MAX - (1 << 32);
+    let (linked, object) = (last_with_room + 1, last_with_room + 2);
+    let d = Drawing {
+        entities: [Some(last_with_room), Some(linked), None, None]
+            .into_iter()
+            .map(|handle| Entity { common: Common { handle, ..common("0") }, kind: EntityKind::Text(text("a")) })
+            .collect(),
+        root_entries: vec![("MINE".into(), object)],
+        raw_objects: vec![Tag::s(0, "DICTIONARY"), Tag::s(5, format!("{object:X}"))],
+        ..Drawing::default()
+    };
+    let (tags, _) = d.tags();
+    let header_end = tags.iter().position(|t| t.code == 0 && t.str() == "ENDSEC").unwrap();
+    let handles: Vec<u64> = tags[header_end..].iter().filter(|t| t.code == 5).filter_map(|t| u64::from_str_radix(&t.str(), 16).ok()).collect();
+    assert_eq!(handles.iter().collect::<HashSet<_>>().len(), handles.len(), "each record has its own handle: {handles:X?}");
+    assert!(handles.contains(&linked));
+    assert!(handles.iter().all(|h| Some(*h) < seed_of(&tags)), "{:X?}", seed_of(&tags));
+
+    // One entity numbered from the caller's counter: a counter with too little left writes nothing.
+    let insert = sample(true).remove(19);
+    let mut next = u64::MAX - 1;
+    let write = |next: &mut u64| entity_tags(&insert, Format::R2018, 0x1F, next);
+    assert!(write(&mut next).is_empty() && write(&mut next).is_empty());
+    assert!(!write(&mut 0x10).is_empty());
+}
+
+#[test]
 fn records_kept_from_another_file_are_renumbered() {
     use craft_dxf::model::write::{is_pointer_code, remap_handles};
     let kept = parse(
