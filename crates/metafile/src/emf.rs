@@ -18,6 +18,9 @@ const ETO_SMALL_CHARS: u32 = 0x0200;
 const EMF_SIGNATURE: u32 = 0x464D_4520;
 /// Hundredths of a millimetre to points.
 const HMM_TO_PT: f64 = 72.0 / 2540.0;
+/// Record types: the end of the file, and a picture drawn with alpha.
+const EMR_EOF: u32 = 14;
+const EMR_ALPHABLEND: u32 = 114;
 /// SRCCOPY, the plain copy of a bitmap.
 const SRCCOPY: u32 = 0x00CC_0020;
 /// LogPenEx pen type bits; PS_COSMETIC pens are one device pixel wide.
@@ -26,6 +29,23 @@ const PS_COSMETIC: u32 = 0;
 
 pub(crate) fn is_emf(b: Bytes) -> bool {
     b.u32(0) == Some(1) && b.u32(40) == Some(EMF_SIGNATURE)
+}
+
+/// Whether the file has an `EMR_ALPHABLEND` record. The records are only walked, with the same stops
+/// as [`parse`].
+pub(crate) fn has_alpha_blend(b: Bytes) -> bool {
+    let mut pos = b.u32(4).map_or(0, |header| (header as usize).max(88));
+    while let (Some(typ), Some(len)) = (b.u32(pos), pos.checked_add(4).and_then(|o| b.u32(o))) {
+        let len = len as usize;
+        if typ == EMR_EOF || len < 8 || !len.is_multiple_of(4) || b.slice(pos, len).is_none() {
+            return false;
+        }
+        if typ == EMR_ALPHABLEND {
+            return true;
+        }
+        pos += len;
+    }
+    false
 }
 
 /// The picture frame: `rclFrame` (0.01 mm) mapped to device units through `szlDevice` and
@@ -56,7 +76,7 @@ pub(crate) fn parse(input: Bytes, depth: u8) -> Result<(Canvas, Option<Frame>), 
             break;
         }
         let Some(rec) = input.slice(pos, size) else { break };
-        if typ == 14 {
+        if typ == EMR_EOF {
             break;
         }
         if typ == 70 && Bytes(rec).u32(12) == Some(crate::emfplus::EMF_PLUS) {

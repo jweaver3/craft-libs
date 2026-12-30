@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-metafile: the picture of a file embedded as an icon shows the icon
+
+- A WMF that carries the EMF it was made from is drawn from that EMF when the conversion lost a picture with alpha. Office saves such a WMF for a file embedded as an icon; only the caption was drawn.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
