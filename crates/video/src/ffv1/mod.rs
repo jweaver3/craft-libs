@@ -8,9 +8,9 @@
 //!   one packet per frame; every frame is a keyframe.
 //!
 //! Not supported (reported as [`Error::Unsupported`]): the Golomb-Rice coder (`coder_type` 0),
-//! versions 0 and 1 (no configuration record, parameters in every keyframe), inter frames
-//! (`intra` 0 with `keyframe` 0), and slice rasters whose boundaries are not multiples of the
-//! chroma subsampling. See `src/ffv1/README.md`.
+//! versions 0 and 1 (no configuration record, parameters in every keyframe), and inter frames
+//! (`intra` 0 with `keyframe` 0). The encoder also refuses slice rasters whose boundaries are not
+//! multiples of the chroma subsampling. See `src/ffv1/README.md`.
 //!
 //! Implemented from RFC 9043. Frames are planar `u16`: for YCbCr, `[Y, Cb, Cr]` (plus an optional
 //! transparency plane); for RGB, `[R, G, B]` (plus transparency), all at full size.
@@ -585,10 +585,6 @@ impl Decoder {
         let _picture_structure = rac.symbol(&mut hs, false, t0);
         let _sar = (rac.symbol(&mut hs, false, t0), rac.symbol(&mut hs, false, t0));
         let rect = slice_rect(p, self.width as usize, self.height as usize, sx, sy, sw, sh)?;
-        let (sx_mask, sy_mask) = ((1usize << p.shift.0) - 1, (1usize << p.shift.1) - 1);
-        if p.colorspace == Colorspace::YCbCr && p.chroma_planes && (rect.x & sx_mask != 0 || rect.y & sy_mask != 0) {
-            return Err(Error::Unsupported("slice boundaries that are not multiples of the chroma subsampling"));
-        }
         let (mut coders, mut classes) = make_coders(p, rect, &set_idx)?;
         let bits = coded_bits(p);
         let mask = (1i32 << bits) - 1;
@@ -757,7 +753,7 @@ impl Encoder {
             intra: true,
         };
         check_frame_size(&params, template.width, template.height)?;
-        // Every slice boundary must be a multiple of the chroma subsampling, so the decoder accepts it.
+        // Every slice boundary must be a multiple of the chroma subsampling, or chroma samples can be lost.
         for i in 0..=cfg.slices_h as usize {
             if params.chroma_planes && (i * template.width as usize / cfg.slices_h as usize) & ((1 << shift.0) - 1) != 0 && i != cfg.slices_h as usize
             {

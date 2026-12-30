@@ -304,6 +304,32 @@ fn our_decoder_reads_ffmpegs_files() {
 }
 
 #[test]
+fn slices_that_split_a_chroma_sample_decode_like_ffmpeg() {
+    let Some(ff) = craft_media_testkit::ffmpeg() else { return };
+    let dir = craft_media_testkit::fixture_subdir("ffv1");
+    for pix_fmt in ["yuv420p", "yuv422p10le", "yuv411p", "yuva420p"] {
+        for (size, slices) in [("94x46", "4"), ("94x46", "9"), ("47x35", "6")] {
+            let path = dir.join(format!("split_{pix_fmt}_{size}_s{slices}.avi"));
+            let path = path.to_str().expect("path");
+            let source = format!("testsrc2=size=96x48:rate=1,format=rgb24,scale={},format={pix_fmt}", size.replace('x', ":"));
+            let codec = ["-c:v", "ffv1", "-level", "3", "-coder", "1", "-slices", slices];
+            ffmpeg_run(&ff, &[["-f", "lavfi", "-i", &source, "-frames:v", "1"].as_slice(), &codec, &[path]].concat());
+            let theirs = ffmpeg_run(&ff, &["-i", path, "-f", "rawvideo", "-"]);
+            let file = std::fs::read(path).expect("read");
+            let avi = craft_media::avi::open(&file[..]).expect("open avi");
+            let stream = &avi.streams[0];
+            let (width, height) = size.split_once('x').expect("size");
+            let config = &stream.video.as_ref().expect("video").extra;
+            let dec = Decoder::new(config, width.parse().expect("width"), height.parse().expect("height")).expect("config");
+            let chunk = stream.chunks[0];
+            let packet = &file[chunk.offset as usize..][..chunk.size as usize];
+            let got = dec.decode(packet).unwrap_or_else(|e| panic!("{pix_fmt} {size} s{slices}: {e}"));
+            assert!(theirs == raw_bytes(&got), "{pix_fmt} {size} s{slices}: our pixels differ from ffmpeg's");
+        }
+    }
+}
+
+#[test]
 fn track_reports_configured_alpha_before_decoding() {
     use craft_media::{CodecId, CodecParams};
     use craft_video::TrackDecoder;

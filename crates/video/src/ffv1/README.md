@@ -10,13 +10,13 @@ Clean-room FFV1 lossless video codec, written from RFC 9043. Feature `ffv1`.
 | Coder | range coder, default or custom state transition table | range coder, default table |
 | Colour | YCbCr (any 2^n chroma subsampling, gray, optional transparency), RGB through the JPEG 2000 reversible colour transform (optional transparency) | the same, RGB up to 15 bits |
 | Depth | 8 to 16 bits per sample | 8 to 16 bits (RGB 8 to 15) |
-| Slices | any raster whose boundaries are multiples of the chroma subsampling | the same |
+| Slices | any raster | any raster whose boundaries are multiples of the chroma subsampling |
 | Frames | keyframes | keyframes only (`intra` 1) |
 | Error detection | slice and configuration record CRCs, checked | written |
 
 Not supported, and reported as `Error::Unsupported`: the Golomb-Rice coder (`coder_type` 0),
-versions 0 and 1 (parameters inside each keyframe, no configuration record), inter frames
-(`keyframe` 0), and slice rasters whose boundaries fall inside a chroma sample.
+versions 0 and 1 (parameters inside each keyframe, no configuration record), and inter frames
+(`keyframe` 0).
 
 ## Using it
 
@@ -42,6 +42,11 @@ let frame = dec.decode(&packet)?;
 - The context is the sum of five quantised differences. With the default tables this encoder
   writes 15125 contexts; FFmpeg refuses tables that multiply to more than 32768, so the encoder
   stays below that although the RFC's limit (on half the product) is looser.
+- A slice boundary can fall inside a chroma sample, as in ffmpeg's files for many frame sizes. The
+  slice's first chroma sample is then its position divided by the subsampling, rounded down, and its
+  chroma size is rounded up, so neighbouring slices can both code a sample. When the frame's own size
+  is not a multiple of the subsampling, such a raster can leave the last chroma row or column uncoded.
+  Those samples are 0, as in ffmpeg. The encoder refuses these rasters, so it never loses a sample.
 - The encoder ends a stream with the top of its final range, so bytes after it (a CRC in the
   configuration record) cannot change what decodes.
 
