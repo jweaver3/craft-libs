@@ -19,6 +19,7 @@ fn bytes_for(ext: &str) -> Vec<u8> {
         "rf64" => generated(EncodeOptions::new(EncodeFormat::Wav).with_force_rf64(true)),
         "aif" | "aiff" => generated(EncodeOptions::new(EncodeFormat::Aiff)),
         "aifc" => fixture("tone.aifc"),
+        "au" | "snd" => super::sun_au::file(3, 8000, 1, &[0x10, 0, 0xF0, 0]),
         "flac" => generated(EncodeOptions::new(EncodeFormat::Flac)),
         "mp3" => fixture("tone.mp3"),
         "mp2" | "mpa" => fixture("tone.mp2"),

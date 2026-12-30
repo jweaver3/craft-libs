@@ -4,6 +4,11 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-audio, craft-media: read Sun / NeXT audio files (`.au`, `.snd`)
+
+- `decode`, `probe` and `Decoder` read `.au` and `.snd` files: 8 to 32-bit integer, 32 and 64-bit float, µ-law and A-law. Before, such a file could open as a burst of noise.
+- craft-media: `Container::Au`.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
