@@ -98,7 +98,7 @@ pub(super) struct Reader {
     pub(super) para_has: bool,
     table: Vec<Vec<Cell>>,
     row: Vec<Cell>,
-    cell: Vec<FBlock>,
+    pub(super) cell: Vec<FBlock>,
     pub(super) defs: Vec<CellDef>,
     pub(super) def_cur: CellDef,
     pub(super) row_header: bool,
@@ -124,6 +124,8 @@ pub(super) struct Reader {
     pub(super) range_ends: HashSet<i32>,
     pub(super) claimed: HashSet<i32>,
     pub(super) synth: i32,
+    /// The groups of shapes that `shape` is in, outermost first.
+    pub(super) groups: Vec<super::shape::ShapeSt>,
     /// Drawing shapes and text boxes (only when the caller wants them), and the one being read.
     pub(super) boxes_on: bool,
     pub(super) shape: Option<Box<super::shape::ShapeSt>>,

@@ -31,6 +31,8 @@ pub(super) struct ShapeSt {
     blocks: Vec<FBlock>,
     /// The shape was read from `\shpinst`: its `\shprslt` copy is skipped.
     read: bool,
+    /// What only a group has (`\shpgrp`).
+    group: Option<Box<group::GroupSt>>,
     /// `\shpleft`, `\shptop`, `\shpright`, `\shpbottom` (twips).
     rect: [i64; 4],
     bx: Option<Anchor>,
@@ -72,6 +74,8 @@ struct Props {
     /// `dxWrapDistLeft`, `dyWrapDistTop`, `dyWrapDistBottom` (EMUs).
     dist: [Option<i64>; 3],
 }
+
+mod group;
 
 /// A colour property (a COLORREF, `0x00BBGGRR`); `None` for a scheme or system colour.
 fn colorref(v: i64) -> Option<Rgb> {
@@ -118,7 +122,9 @@ impl Reader {
     pub(super) fn shape_word(&mut self, w: &str, p: Option<i32>, first_in_group: bool) -> bool {
         match self.st.dest {
             Dest::ShpInst => {
-                self.shape_inst_word(w, p, first_in_group);
+                if !first_in_group || !self.member_word(w) {
+                    self.shape_inst_word(w, p, first_in_group);
+                }
                 true
             }
             // A group in a name or value (a picture's `pib`) is not read.
@@ -136,7 +142,11 @@ impl Reader {
     fn shape_body_word(&mut self, w: &str) -> bool {
         let depth = self.depth();
         match w {
-            // A group's shapes are placed in the group's own coordinates: its copy is read.
+            "shpgrp" if self.boxes_on && self.shape.is_none() && self.sub.is_none() && !self.st.in_shpgrp && self.overflow == 0 => {
+                self.start_group();
+                true
+            }
+            // Of any other group only the copy is read.
             "shpgrp" => {
                 self.st.in_shpgrp = true;
                 false
@@ -271,6 +281,10 @@ impl Reader {
         }
         if self.shape.as_deref().is_some_and(|s| self.depth() < s.shp_depth) {
             self.end_shape_text();
+            self.end_waiting_group();
+            if self.end_member() {
+                return;
+            }
             // Only a shape read has its picture skipped: one that wasn't keeps the next picture.
             let read = self.shape.take().is_some_and(|s| s.read);
             self.shape_read_at = read.then_some(self.depth());
@@ -302,6 +316,7 @@ impl Reader {
     pub(super) fn commit_shape_prop(&mut self) {
         let Some(s) = self.shape.as_deref_mut() else { return };
         let v = s.sv.trim().parse::<i64>().ok();
+        s.group_prop(v);
         let on = v.map(|v| v != 0);
         let p = &mut s.props;
         match s.sn.trim() {
@@ -340,6 +355,9 @@ impl Reader {
     /// `\shprslt` copy will be skipped.
     pub(super) fn finish_shape(&mut self) {
         self.end_shape_text();
+        if let Some(group) = self.shape.as_deref_mut().and_then(|s| s.group.take()) {
+            return self.finish_group(group);
+        }
         let Some(s) = self.shape.as_deref_mut() else { return };
         let Some(kind) = s.props.shape_type.and_then(kind) else { return };
         let p = &s.props;

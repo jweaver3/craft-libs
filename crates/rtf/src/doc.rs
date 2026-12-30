@@ -34,6 +34,7 @@
 //! kept: custom note marks, comment replies (`\atnparent`), notes inside headers, footers, text
 //! boxes and other notes, tables inside note and comment texts (flattened). Pictures, lines and
 //! shapes in a group (`\shpgrp`) are read from their `\shprslt` copy.
+//! A group whose members can all be read from `\shpinst` is read as a group.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
