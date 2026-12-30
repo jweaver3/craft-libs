@@ -14,17 +14,21 @@ pub(crate) struct HeaderCell<'a> {
     pub key_part: std::borrow::Cow<'a, str>,
     pub name: &'a str,
     pub rect: Rect,
+    /// The cell does something from the keyboard, so it is a focus stop.
+    pub focusable: bool,
     /// Activating the cell sorts.
     pub clickable: bool,
     /// The cell holds the collection's keyboard focus.
     pub active: bool,
     /// The column is the sorted one: `true` when it sorts descending.
     pub sort: Option<bool>,
+    /// The tooltip the cell shows: its node's description, and the node is hinted.
+    pub tip: Option<&'a str>,
 }
 
-/// The `ColumnHeader` sub-nodes of the collection `owner`, clamped into `clip`. Every cell is a focus stop of the
-/// header's roving group.
-pub(crate) fn report_header(ctx: &Context, owner: Id, owner_key: Option<&str>, (enabled, clip): (bool, Rect), cells: &[HeaderCell<'_>]) {
+/// The `ColumnHeader` sub-nodes of the collection `owner`, clamped into `clip`. The focusable cells are focus stops of
+/// the header's roving group. `menu`: a request for the header menu opens one.
+pub(crate) fn report_header(ctx: &Context, owner: Id, owner_key: Option<&str>, (enabled, menu, clip): (bool, bool, Rect), cells: &[HeaderCell<'_>]) {
     for cell in cells {
         let mut node = SubNode::new(cell.part, Role::COLUMN_HEADER);
         if let Some(owner) = owner_key {
@@ -33,6 +37,7 @@ pub(crate) fn report_header(ctx: &Context, owner: Id, owner_key: Option<&str>, (
         node.name = Name::Text(cell.name.to_owned());
         node.sort = cell.sort;
         node.sortable = cell.clickable;
+        node.description = cell.tip.map(str::to_owned);
         report_sub(
             ctx,
             &SubDecl {
@@ -42,16 +47,19 @@ pub(crate) fn report_header(ctx: &Context, owner: Id, owner_key: Option<&str>, (
                 rect: cell.rect,
                 clip,
                 enabled,
-                focusable: enabled,
+                focusable: enabled && cell.focusable,
                 clickable: enabled && cell.clickable,
                 // Every header cell asks for the header menu (`HeaderRow::update`).
-                context_menu: enabled,
+                context_menu: enabled && menu,
                 active: cell.active,
                 face: None,
                 label: cell.name,
                 parent: owner,
             },
         );
+        if cell.tip.is_some() {
+            crate::runtime::egui::access::note_hinted(ctx, sub_node_id(owner, cell.part));
+        }
     }
 }
 

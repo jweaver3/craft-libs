@@ -9,6 +9,7 @@ use craft_ui::contract::{Bind, CollectionEvent, ColumnEvent, ColumnLayout, Colum
 use craft_ui::list::ListRow;
 use craft_ui::runtime::env::with_env;
 use craft_ui::table::{LabelChips, MetadataGroup, MetadataRow, MetadataTable, Table};
+use craft_ui::testing::access::Declared;
 use craft_ui::testing::{Fixture, Room, pointer, trial};
 use craft_ui::text::TextField;
 use egui::{Key, Modifiers, Pos2, Rect};
@@ -418,7 +419,10 @@ fn a_header_field_edits_and_a_header_remove_reports_its_column() {
         }
     });
     fixture.in_room(Room::Dialog).settle();
-    assert!(fixture.by_label("Name").is_some(), "the column header keeps its name");
+    let header = fixture.by_label("Name").expect("the column header keeps its name");
+    assert!(!fixture.tree().declares_key(header.node, Declared::Focus), "the header cell adds no focus stop to its field's");
+    let field = fixture.by_label("Name title").expect("the hosted field's node");
+    assert!(fixture.tree().declares_key(field.node, Declared::Focus), "the field is the cell's focus stop");
 
     // Tab enters the rows; Shift+Tab goes back to the header's roving group.
     fixture.key(Key::Tab, Modifiers::NONE).key(Key::Tab, Modifiers::SHIFT).settle();
@@ -557,6 +561,43 @@ fn a_plain_header_menu_lists_no_column_commands() {
     assert!(menu_row(&fixture, Role::MENU_ITEM, "Reset Columns").is_some(), "the menu opens with Reset Columns");
     assert!(menu_row(&fixture, Role::MENU_ITEM, "Move Column Right").is_none(), "no column commands");
     assert!(menu_row(&fixture, Role::MENU_ITEM, "Resize Column…").is_none(), "no Resize Column");
+}
+
+/// Tab stops on a header only when one of its cells does something from the keyboard, and the arrows then reach only the
+/// cells that do. The other cells stay in the accessibility tree as column headers.
+#[trial]
+fn a_header_cell_with_nothing_to_do_is_no_focus_stop() {
+    // (a column sorts, the plain menu, the header cells the keyboard reaches)
+    let cases: [(bool, bool, &[&str]); 3] = [(false, true, &[]), (true, true, &["Date"]), (false, false, &["Name", "Date"])];
+    for (sorts, plain, reached) in cases {
+        let mut fixture = Fixture::new(move |ui| {
+            let date = ColumnSpec::new(DATE, "Date", ColumnWidth::Controls(4.0));
+            let columns = vec![ColumnSpec::new(NAME, "Name", ColumnWidth::Controls(6.0)), if sorts { date.sortable() } else { date }];
+            let keys = [0_usize, 1];
+            let source = keyed(&keys, |key: &usize| *key);
+            Table::new("Files", columns)
+                .plain_header_menu(plain)
+                .show_items(ui, &source, &mut |key, icx| ListRow::new(format!("File {key}")).cells(icx.cells()));
+        });
+        fixture.in_room(Room::Dialog).settle();
+        let mut focused = Vec::new();
+        for key in [Key::Tab, Key::ArrowRight, Key::ArrowLeft, Key::Tab, Key::ArrowRight, Key::ArrowLeft, Key::Tab] {
+            fixture.key(key, Modifiers::NONE).settle();
+            focused.extend(fixture.tree().name_of(fixture.tree().focused_key()).map(str::to_owned));
+        }
+        assert!(!focused.is_empty(), "Tab reaches the table");
+        for name in ["Name", "Date"] {
+            assert_eq!(focused.iter().any(|held| held == name), reached.contains(&name), "{name}, sorts {sorts}, plain {plain}: {focused:?}");
+        }
+        assert_eq!(headers(&fixture), ["Name", "Date"], "the cells stay column headers");
+        for header in fixture.by_role(Role::COLUMN_HEADER) {
+            let name = fixture.tree().name_of(header.node).unwrap_or_default().to_owned();
+            let (stop, menu) =
+                (fixture.tree().declares_key(header.node, Declared::Focus), fixture.tree().declares_key(header.node, Declared::ContextMenu));
+            assert_eq!(stop, reached.contains(&name.as_str()), "{name}, sorts {sorts}, plain {plain}: a screen reader focuses what Tab reaches");
+            assert_eq!(menu, !plain, "{name}, sorts {sorts}, plain {plain}: and opens a menu only where there is one");
+        }
+    }
 }
 
 /// Host commands precede the built-in rows in either header menu and run when chosen.
@@ -1010,4 +1051,23 @@ fn a_saved_column_width_round_trips_with_a_chip_strip() {
     assert!((width - dragged.width()).abs() < 0.5, "the saved width is the width the column shows: {width} {dragged:?}");
     let reopened = chip_table(LabelChips::Strip, saved.clone());
     assert!((column_rect(&reopened, "Name").width() - width).abs() < 0.5, "a table opened with the saved layout shows the same width");
+}
+
+/// A column header given a tip is hinted with it, as every other tipped control is, so an agent reading the tree
+/// finds the header explained (the Plugins window's columns).
+#[trial]
+fn a_tipped_column_header_is_hinted() {
+    const TIP: &str = "The plugin's maker";
+    let mut fixture = Fixture::new(|ui| {
+        let columns =
+            vec![ColumnSpec::new(NAME, "Name", ColumnWidth::Controls(6.0)).tip(TIP), ColumnSpec::new(SIZE, "Size", ColumnWidth::Controls(4.0))];
+        let source = keyed(&[0_usize, 1], |key: &usize| *key);
+        Table::new("Plugins", columns).show_items(ui, &source, &mut |key, icx| ListRow::new(format!("Plugin {key}")).cells(icx.cells()));
+    });
+    fixture.in_room(Room::Dialog).settle();
+    let tree = fixture.tree();
+    let name = fixture.by_role(Role::COLUMN_HEADER).into_iter().find(|cell| tree.name_of(cell.node) == Some("Name")).expect("the Name header").node;
+    assert!(tree.hinted(name), "the tipped header is hinted");
+    let described = tree.description_of(name).map(str::to_owned);
+    assert!(described.as_deref().is_some_and(|text| text.contains(TIP)), "its hint is the column's tip: {described:?}");
 }
