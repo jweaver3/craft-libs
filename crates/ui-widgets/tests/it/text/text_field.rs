@@ -4,7 +4,7 @@
 
 use craft_behavior::PartKey;
 use craft_host::target::Os;
-use craft_ui::contract::{Bind, Props as _, Scroll, Show as _, ShowContainer as _, Sizing};
+use craft_ui::contract::{Bind, Props as _, Scroll, Show as _, ShowContainer as _, Sizing, TooltipSpec};
 use craft_ui::layout_components::Stack;
 use craft_ui::testing::{Fixture, pointer, trial};
 use craft_ui::text::{NumberField, TextField};
@@ -980,6 +980,65 @@ fn the_wheel_over_a_focused_text_field_scrolls_the_form_around_it() {
     assert_ne!(value.get(), Some(10.0), "the wheel steps the focused number field");
     let still = fixture.by_label("Size").expect("the Size field").rect;
     assert!((still.top() - field.rect.top()).abs() <= SNAP, "and the form stays put: {:?} to {still:?}", field.rect);
+}
+
+/// Page Down and Page Up in a focused multi-line field move its caret and leave the form around it where it is, with the
+/// field in view. In a single-line field, whose caret they don't move, they page the form.
+#[trial]
+fn page_keys_in_a_multiline_field_move_its_caret_and_not_the_form() {
+    for lines in [2, 1] {
+        let text = Rc::new(RefCell::new("first\nsecond".to_owned()));
+        if lines == 1 {
+            *text.borrow_mut() = "first".to_owned();
+        }
+        let caret = Rc::new(Cell::new(0));
+        let (shown, at) = (Rc::clone(&text), Rc::clone(&caret));
+        let mut fixture = scrolling_form(move |ui| {
+            let mut now = at.get();
+            TextField::new("Notes", Bind::bound(&mut *shown.borrow_mut())).lines(lines).caret(Bind::bound(&mut now)).id_salt("notes").show(ui);
+            at.set(now);
+        });
+        let field = fixture.by_label("Notes").expect("the Notes field");
+        fixture.click(&field).settle();
+        caret.set(0);
+        fixture.idle(2);
+        let top = |fixture: &Fixture| fixture.by_label("Notes").expect("the Notes field").rect.top();
+        fixture.key(Key::PageDown, Modifiers::NONE).settle();
+        if lines == 1 {
+            assert!(top(&fixture) < field.rect.top() - 1.0, "Page Down pages the form around a single-line field");
+            continue;
+        }
+        assert_eq!(caret.get(), text.borrow().len(), "Page Down moves the caret to the end");
+        assert!((top(&fixture) - field.rect.top()).abs() <= SNAP, "the form stays put on Page Down");
+        fixture.key(Key::PageUp, Modifiers::NONE).settle();
+        assert_eq!(caret.get(), 0, "Page Up moves the caret to the start");
+        assert!((top(&fixture) - field.rect.top()).abs() <= SNAP, "the form stays put on Page Up");
+        fixture.key(Key::PageDown, Modifiers::SHIFT).settle();
+        assert_eq!(caret.get(), 0, "Shift+Page Down leaves the caret");
+        assert!(top(&fixture) < field.rect.top() - 1.0, "Shift+Page Down pages the form");
+    }
+}
+
+/// A multi-line field disabled while it has the focus keeps it to show why, and Page Down pages the form around it: its
+/// caret takes no keys.
+#[trial]
+fn page_keys_in_a_disabled_multiline_field_page_the_form() {
+    let enabled = Rc::new(Cell::new(true));
+    let on = Rc::clone(&enabled);
+    let mut text = "first\nsecond".to_owned();
+    let mut fixture = scrolling_form(move |ui| {
+        let reason = TooltipSpec::new("Notes").disabled_text("The document is locked");
+        TextField::new("Notes", Bind::bound(&mut text)).lines(2).enabled(on.get()).tooltip(reason).id_salt("notes").show(ui);
+    });
+    let field = fixture.by_label("Notes").expect("the Notes field");
+    fixture.click(&field).settle();
+    let focused = fixture.focused_stop();
+    enabled.set(false);
+    fixture.idle(2);
+    assert_eq!(fixture.focused_stop(), focused, "the disabled field keeps the focus");
+    fixture.key(Key::PageDown, Modifiers::NONE).settle();
+    let top = fixture.by_label("Notes").expect("the Notes field").rect.top();
+    assert!(top < field.rect.top() - 1.0, "Page Down pages the form");
 }
 
 /// The wheel over a focused check box, which neither senses nor reads the wheel, scrolls the form around it; a range
