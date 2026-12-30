@@ -1298,6 +1298,31 @@ fn emf_dib_pattern_and_mono_brushes() {
     assert_eq!((tile_px(t, 0, 0), tile_px(t, 7, 0)), ([255, 0, 0, 255], [0, 255, 0, 255]));
 }
 
+/// The added palette is not read as the size of a bitmap whose header is cut short.
+#[test]
+fn an_emf_mono_brush_with_a_cut_header_counts_as_dropped() {
+    let (info, bits) = (h32(40), [0u8; 32]);
+    let f = [(8, 1u32), (12, 2), (16, 32), (20, 4), (24, 36), (28, 32)];
+    let brush = erec_at(93, 32 + 4 + bits.len(), &f, &[(32, &info), (36, &bits)]);
+    let p = parse(&emf(&[brush], [0, 0, 200, 100], [0, 0, 5000, 2500])).unwrap();
+    assert_eq!(p.dropped_images, 1);
+}
+
+/// gnuplot's pattern fills: DIB_PAL_INDICES and no colour table after the header.
+#[test]
+fn an_emf_mono_brush_without_a_colour_table_is_drawn() {
+    let info = info_header(8, 8, 1, 0);
+    let bits = [0x0F, 0, 0, 0].repeat(8);
+    let f = [(8, 1u32), (12, 2), (16, 32), (20, info.len() as u32), (24, 32 + info.len() as u32), (28, bits.len() as u32)];
+    let brush = erec_at(93, 32 + info.len() + bits.len(), &f, &[(32, &info), (32 + info.len(), &bits)]);
+    let rect = erec(43, &cat(vec![e32(0), e32(0), e32(40), e32(40)]));
+    let recs = [erec(24, &h32(0xFF)), erec(25, &h32(0xFF00)), brush, erec(37, &h32(1)), erec(37, &h32(0x8000_0008)), rect];
+    let p = parse(&emf(&recs, [0, 0, 200, 100], [0, 0, 5000, 2500])).unwrap();
+    assert_eq!(p.dropped_images, 0);
+    let t = pattern_of(&p.items[0]);
+    assert_eq!((tile_px(t, 0, 0), tile_px(t, 7, 0)), ([255, 0, 0, 255], [0, 255, 0, 255]));
+}
+
 #[test]
 fn hostile_text_and_brush_records_never_panic() {
     // A string longer than its record is cut to what the record holds.
