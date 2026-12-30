@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-svg: clip paths that use a shape clip with it
+
+- `paths::import` follows a `<use>` in a `<clipPath>`, which is how Illustrator writes every clip. It was left out with a warning, so the clip was empty and hid all the art it was on.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
