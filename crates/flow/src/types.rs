@@ -146,6 +146,17 @@ pub struct Fmt {
     pub extra: Option<Box<craft_wordmodel::props::CharProps>>,
 }
 
+impl Fmt {
+    /// Makes this text, a link's, look like one, for formats whose links do so without saying it
+    /// (HTML, Markdown): in the document's Hyperlink style, over which other formatting goes.
+    /// Text whose link goes nowhere is no link in the document, so it stays as it is.
+    pub fn show_as_link(&mut self) {
+        if self.link.as_deref().is_some_and(|l| !l.is_empty()) {
+            self.extra.get_or_insert_default().style = Some("Hyperlink".to_string());
+        }
+    }
+}
+
 /// A tracked formatting change in a flow: who made it, and the formatting before it.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct FmtChange<T> {

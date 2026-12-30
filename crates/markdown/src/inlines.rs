@@ -377,7 +377,9 @@ fn tokenize(s: &str, base: &Fmt, depth: usize, refs: &Refs) -> Vec<Node> {
                         let mut f = base.clone();
                         // A destination too long to keep leaves its text unlinked.
                         f.link = (dest.len() <= model::MAX_LINK).then_some(dest);
-                        if f.link.is_none() {
+                        if f.link.is_some() {
+                            f.show_as_link();
+                        } else {
                             model::dropped(model::Dropped::Link);
                         }
                         for x in parse_inlines(inner, &f, depth + 1, refs) {
@@ -454,6 +456,7 @@ fn angle_inlines(s: &str, start: usize, base: &Fmt) -> Option<(usize, Vec<Node>)
     {
         let mut fmt = base.clone();
         fmt.link = Some(if inner.contains('@') && !inner.contains(':') { format!("mailto:{inner}").into() } else { inner.into() });
+        fmt.show_as_link();
         push_text(&mut nodes, inner, &fmt);
         Some((end, nodes))
     } else if matches!(lower.trim_end_matches('/').trim(), "br") {
