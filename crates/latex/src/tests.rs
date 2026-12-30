@@ -564,6 +564,46 @@ fn exported_borderless_tables_omit_rules() {
 }
 
 #[test]
+fn a_line_break_in_a_table_cell_stays_in_the_cell() {
+    let para = |text: &str, bold: bool, align: Option<Align>, kind: Kind| {
+        let mut p = Para { align, kind, ..Default::default() };
+        p.push_text(text, &Fmt { bold, ..Default::default() });
+        FBlock::Para(p)
+    };
+    let item = |text: &str| {
+        let mut p = Para { list: Some(ListInfo::default()), ..Default::default() };
+        p.push_text(text, &Fmt::default());
+        FBlock::Para(p)
+    };
+    let blocks = [
+        para("a\n\nb", false, None, Kind::Normal),
+        para("a\nb", true, None, Kind::Normal),
+        para("a\nb", false, None, Kind::Quote),
+        item("a\nb"),
+        para("a\nb", false, Some(Align::Center), Kind::Normal),
+        para("a\nb", true, Some(Align::Right), Kind::Normal),
+    ];
+    let texts: Vec<String> = blocks.iter().map(|b| if let FBlock::Para(p) = b { p.text() } else { String::new() }).collect();
+    let cell = |b: FBlock| Cell { blocks: vec![b], ..Default::default() };
+    let rows: Vec<Vec<Cell>> = blocks.into_iter().map(|b| vec![cell(b), cell(para("next", false, None, Kind::Normal))]).collect();
+    let n = rows.len();
+    let mut w = Writer::default();
+    w.table(&FTable { rows, widths: vec![100.0, 200.0], borderless: false, extra: None, kept: None, wrap: None });
+    // `\\` in a cell ends the row, in a group too; only `center` and `flushright` change that.
+    let (mut aligned, mut ends) = (false, 0);
+    for line in w.out.lines() {
+        aligned |= line.starts_with("\\begin{center}") || line.starts_with("\\begin{flushright}");
+        aligned &= !line.starts_with("\\end{");
+        ends += usize::from(line.contains("\\\\") && !aligned);
+    }
+    assert_eq!(ends, n, "{}", w.out);
+    let back = parse(&w.out);
+    let Some(FBlock::Table(t)) = back.blocks.first() else { panic!("{:?}", back.blocks) };
+    let read: Vec<String> = t.rows.iter().map(|r| r[0].text().trim().to_string()).collect();
+    assert_eq!(read, texts, "{}", w.out);
+}
+
+#[test]
 fn table_borders_and_borderless_round_trip() {
     use craft_wordmodel::{Block, CharProps, Paragraph, Table, para_block};
     use std::sync::Arc;

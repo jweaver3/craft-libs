@@ -74,6 +74,8 @@ pub(super) struct Writer {
     title_at: Option<usize>,
     /// Inside a table cell: no `verbatim`, paragraphs separated by `\par`.
     in_cell: bool,
+    /// Inside `center` or `flushright`.
+    aligned: bool,
     depth: usize,
 }
 
@@ -180,7 +182,10 @@ impl Writer {
             self.out.push_str("\\maketitle\n\n");
             return;
         }
+        let aligned = matches!(p.align, Some(Align::Center | Align::Right)) && !matches!(p.kind, Kind::Heading(_));
+        self.aligned = aligned || p.kind == Kind::Title;
         let text = self.inlines(&p.inlines);
+        self.aligned = false;
         let text = text.trim();
         if text.is_empty() {
             return;
@@ -210,7 +215,7 @@ impl Writer {
         if self.in_cell {
             // `verbatim` can't go in a table cell: typewriter lines instead.
             let v: Vec<String> = lines.iter().map(|l| format!("\\texttt{{{}}}", escape_text(&l.replace(' ', "\u{A0}")))).collect();
-            self.out.push_str(&v.join("\\\\\n"));
+            self.out.push_str(&v.join("\\newline\n"));
             self.out.push_str("\\par\n");
             return;
         }
@@ -275,8 +280,16 @@ impl Writer {
         o
     }
 
+    /// [`escape_text`] for where the text goes. In a table cell `\\` ends the table's row, so a line
+    /// break is `\newline`. `center` and `flushright` make `\\` a line break in a cell too, and
+    /// `\newline` would push the line to the left there.
+    fn escaped(&self, text: &str) -> String {
+        let s = escape_text(text);
+        if self.in_cell && !self.aligned { s.replace("\\\\\n", "\\newline\n") } else { s }
+    }
+
     fn span(&mut self, text: &str, f: &Fmt) -> String {
-        let mut s = if f.code { escape_text(&text.replace(' ', "\u{A0}")) } else { escape_text(text) };
+        let mut s = if f.code { self.escaped(&text.replace(' ', "\u{A0}")) } else { self.escaped(text) };
         if s.is_empty() {
             return s;
         }
@@ -392,7 +405,7 @@ impl Writer {
         if self.depth < model::MAX_DEPTH {
             sub.blocks(&c.blocks);
         } else {
-            sub.out = escape_text(&c.text());
+            sub.out = sub.escaped(&c.text());
         }
         self.uses.ulem |= sub.uses.ulem;
         self.uses.color |= sub.uses.color;

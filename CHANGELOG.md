@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-latex: a line break in a table cell stays in its cell
+
+- Export writes a line break in a table cell as `\newline`. It wrote `\\`, which ends the table's row there, so the rest of the cell became a new row, or LaTeX stopped with errors. Centered and right-aligned paragraphs keep `\\`, which works in them.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
