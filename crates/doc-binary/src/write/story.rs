@@ -2,6 +2,8 @@
 //! their marks, fields become begin/separator/end characters, pictures and note references
 //! special characters, each character carrying its CHPX and each paragraph its PAPX
 //! ([MS-DOC] §2.4.1 Retrieving Text, §2.4.3 Table Text).
+//!
+//! The text in shapes and text boxes becomes paragraphs after the one they are in.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -10,7 +12,7 @@ use craft_wordmodel::para::{InlineObject, NoteKind, Paragraph};
 use craft_wordmodel::props::{CharProps, ParaProps};
 use craft_wordmodel::section::SectionProps;
 use craft_wordmodel::table::Table;
-use craft_wordmodel::{Block, Document};
+use craft_wordmodel::{Block, BoxBudget, Document};
 
 use super::grpprl::{self, CharCtx, Grpprl, ParaCtx};
 use super::picture::Pictures;
@@ -168,6 +170,8 @@ pub(crate) struct Text<'d> {
     note: Option<(NoteKind, u32)>,
     /// Inside a table cell: section marks can't end a cell's paragraph.
     in_cell: bool,
+    /// The text boxes being written, one in another.
+    boxes: BoxBudget,
 }
 
 impl<'d> Text<'d> {
@@ -188,6 +192,7 @@ impl<'d> Text<'d> {
             open_fields: 0,
             note: None,
             in_cell: false,
+            boxes: BoxBudget::default(),
         }
     }
 
@@ -294,9 +299,52 @@ impl<'d> Text<'d> {
     pub(crate) fn blocks(&mut self, blocks: &[Arc<Block>], top: bool) {
         for b in blocks {
             match &**b {
-                Block::Para(p) => self.paragraph(p, top, None),
+                // The text of its boxes comes after it, but in its section.
+                Block::Para(p) if top && p.section.is_some() => {
+                    self.box_text(p);
+                    self.paragraph(p, top, None);
+                }
+                Block::Para(p) => {
+                    self.paragraph(p, top, None);
+                    self.box_text(p);
+                }
                 Block::Table(t) => self.table(t),
             }
+        }
+    }
+
+    /// Add `p` to the paragraphs of a cell, and the text of its boxes after it: a cell holds
+    /// paragraphs only.
+    fn with_box_text(&mut self, p: Paragraph, out: &mut Vec<Paragraph>) {
+        let ids = shown_boxes(&p);
+        out.push(p);
+        let doc = self.look.doc;
+        for id in ids {
+            let Some(part) = doc.parts.get(&id).filter(|part| !is_blank(&part.blocks) && self.boxes.enter(id)) else { continue };
+            let (mut paras, mut owned) = (Vec::new(), Vec::new());
+            flatten(&part.blocks, &mut paras, &mut owned, &mut self.dropped.nested_tables);
+            let own = if owned.is_empty() { paras.into_iter().cloned().collect() } else { owned };
+            own.into_iter().for_each(|q| self.with_box_text(q, out));
+            self.boxes.leave();
+        }
+    }
+
+    /// Write the text of the text boxes and shapes in `p` as paragraphs and tables of the story:
+    /// the boxes themselves are left out.
+    fn box_text(&mut self, p: &Paragraph) {
+        let doc = self.look.doc;
+        for id in shown_boxes(p) {
+            let Some(part) = doc.parts.get(&id).filter(|part| !is_blank(&part.blocks) && self.boxes.enter(id)) else { continue };
+            // A field left open in the box ends there.
+            let around = std::mem::take(&mut self.open_fields);
+            self.blocks(&part.blocks, false);
+            self.close_fields();
+            self.open_fields = around;
+            // A table can't end a story, nor stand right before one that follows.
+            if part.blocks.last().is_some_and(|b| b.as_table().is_some()) {
+                self.mark(&Paragraph::new(), PARA, &Grpprl::default());
+            }
+            self.boxes.leave();
         }
     }
 
@@ -522,6 +570,10 @@ impl<'d> Text<'d> {
                 let mut paras: Vec<&Paragraph> = Vec::new();
                 let mut owned: Vec<Paragraph> = Vec::new();
                 flatten(&cell.blocks, &mut paras, &mut owned, &mut self.dropped.nested_tables);
+                if owned.iter().chain(paras.iter().copied()).any(|p| !shown_boxes(p).is_empty()) {
+                    let own = if owned.is_empty() { paras.iter().map(|p| (*p).clone()).collect() } else { std::mem::take(&mut owned) };
+                    own.into_iter().for_each(|p| self.with_box_text(p, &mut owned));
+                }
                 let all: Vec<&Paragraph> = if owned.is_empty() { paras } else { owned.iter().collect() };
                 // Whether this cell's last paragraph ends the (possibly merged) cell.
                 let ends_cell = ci < last || ci + 1 == row.cells.len();
@@ -543,6 +595,30 @@ impl<'d> Text<'d> {
         }
         self.in_cell = was;
     }
+}
+
+/// The text boxes in `p` that show: not those of hidden or deleted text, nor hidden themselves.
+fn shown_boxes(p: &Paragraph) -> Vec<u32> {
+    if !p.objects.iter().any(|o| matches!(o, InlineObject::Shape { .. } | InlineObject::Group { .. })) {
+        return Vec::new();
+    }
+    let mut objects = p.objects.iter();
+    let mut out = Vec::new();
+    for (range, props) in p.run_ranges() {
+        let shown = props.del.is_none() && props.hidden != Some(true);
+        let count = p.text.get(range).map_or(0, |t| t.matches('\u{FFFC}').count());
+        for o in objects.by_ref().take(count) {
+            if shown && o.frame().is_some_and(|(_, _, f)| !f.hidden) {
+                out.extend(o.text_boxes());
+            }
+        }
+    }
+    out
+}
+
+/// Whether `blocks` are empty paragraphs only.
+fn is_blank(blocks: &[Arc<Block>]) -> bool {
+    blocks.iter().all(|b| b.as_para().is_some_and(|p| p.text.is_empty()))
 }
 
 /// A cell's paragraphs, nested tables flattened into their own paragraphs (the writer keeps one

@@ -640,6 +640,64 @@ fn table_of(grid: Vec<f32>, rows: Vec<Vec<Cell>>) -> Table {
 }
 
 #[test]
+fn text_of_boxes_becomes_paragraphs() {
+    use craft_wordmodel::para::{GroupChild, ShapeKind};
+    let shape = |story: u32| InlineObject::Shape {
+        kind: ShapeKind::Rectangle,
+        w: 90.0,
+        h: 60.0,
+        fill: None,
+        stroke: None,
+        stroke_width: 0.0,
+        float: Default::default(),
+        story: Some(story),
+        freeform: None,
+        effects: Default::default(),
+        extra: Default::default(),
+    };
+    let with = |text: &str, o: InlineObject, props: CharProps| {
+        let mut p = para(text);
+        p.push_object(o, &props);
+        p
+    };
+    let mut d = Document::new();
+    let mut story = |blocks: Vec<Arc<Block>>| d.add_part(PartKind::TextBox, blocks);
+    let deep = story(vec![para_block(para("deep"))]);
+    let first = story(vec![para_block(para("box")), para_block(with("more", shape(deep), CharProps::default()))]);
+    let table = story(vec![Arc::new(Block::Table(table_of(vec![50.0], vec![vec![cell("row")]]))), para_block(para("under"))]);
+    let grouped = story(vec![para_block(para("grouped"))]);
+    let group = InlineObject::Group {
+        w: 90.0,
+        h: 60.0,
+        float: Default::default(),
+        ch_w: 90.0,
+        ch_h: 60.0,
+        children: vec![GroupChild { x: 0.0, y: 0.0, obj: shape(grouped), link: None }],
+        canvas: None,
+    };
+    let mut ends_section = with("two", group, CharProps::default());
+    ends_section.section = Some(Box::default());
+    let mut boxed_cell = cell("cell");
+    boxed_cell.blocks = vec![para_block(with("cell", shape(table), CharProps::default()))];
+    let hidden = CharProps { hidden: Some(true), ..Default::default() };
+    d.body = vec![
+        para_block(with("one", shape(first), CharProps::default())),
+        para_block(ends_section),
+        Arc::new(Block::Table(table_of(vec![200.0, 200.0], vec![vec![boxed_cell, cell("next")]]))),
+        para_block(with("end", shape(first), hidden)),
+    ];
+    let r = round(&d);
+    // In a section's last paragraph the text comes before it, to stay in the section.
+    assert_eq!(texts(&r), ["one", "box", "more", "deep", "grouped", "two", "end"]);
+    let last: Vec<bool> = r.body.iter().filter_map(|b| b.as_para().map(|p| p.section.is_some())).collect();
+    assert_eq!(last.iter().position(|s| *s), Some(5), "the section still ends at its last paragraph");
+    let t = r.body.iter().find_map(|b| b.as_table()).expect("the table");
+    let cells: Vec<Vec<String>> =
+        t.rows[0].cells.iter().map(|c| c.blocks.iter().filter_map(|b| b.as_para().map(|p| p.plain_text())).collect()).collect();
+    assert_eq!(cells, [vec!["cell", "row", "under"], vec!["next"]]);
+}
+
+#[test]
 fn nested_tables_become_paragraphs_of_their_cell() {
     let inner = table_of(vec![50.0, 50.0], vec![vec![cell("i1"), cell("i2")]]);
     let mut outer_cell = cell("before");
