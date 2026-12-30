@@ -306,7 +306,7 @@ pub(super) fn table_md(t: &FTable, out: &mut Vec<String>) {
 
 /// Markdown text of a document.
 pub fn export(doc: &Document) -> String {
-    let flow = model::from_doc(doc);
+    let flow = model::from_doc_with(doc, model::FlowOpts { box_text: true, ..Default::default() });
     let mut out: Vec<String> = Vec::new();
     write_blocks(&flow.blocks, &mut out);
     let mut s = out.join("\n");

@@ -479,6 +479,9 @@ pub struct FlowOpts {
     pub tracked: bool,
     /// Fields as [`Inline::Field`] (otherwise their result is text).
     pub fields: bool,
+    /// The text of text boxes and drawing shapes as paragraphs after the one they are anchored
+    /// in, for a format without drawings (otherwise left out).
+    pub box_text: bool,
     /// Footnotes and endnotes as [`Inline::Note`] (otherwise left out).
     pub notes: bool,
     /// Comments as [`Inline::Comment`] and [`Inline::CommentEnd`] (otherwise left out).

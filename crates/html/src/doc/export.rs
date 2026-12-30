@@ -630,8 +630,10 @@ fn close_list(stack: &mut Vec<(bool, u32, bool)>, out: &mut String) {
 
 /// A complete HTML document.
 pub fn export(doc: &Document) -> String {
-    let flow =
-        model::from_doc_with(doc, model::FlowOpts { paras: true, highlights: true, lists: true, numbered_headings: true, ..Default::default() });
+    let flow = model::from_doc_with(
+        doc,
+        model::FlowOpts { paras: true, highlights: true, lists: true, numbered_headings: true, box_text: true, ..Default::default() },
+    );
     export_flow(&flow, doc.styles.default_chr.lang.as_deref().unwrap_or("en"))
 }
 
