@@ -447,13 +447,16 @@ pub fn math_alnum(c: char, bold: bool, italic: bool, scr: MScr) -> char {
             _ => c,
         };
     }
-    // Greek (roman alphabet only).
-    if scr == MScr::Roman && (bold || italic) {
-        let (cap, small) = match (bold, italic) {
-            (true, false) => (0x1D6A8, 0x1D6C2),
-            (false, true) => (0x1D6E2, 0x1D6FC),
-            _ => (0x1D71C, 0x1D736),
-        };
+    // Greek (roman and bold sans-serif alphabets only).
+    let greek = match (scr, bold, italic) {
+        (MScr::Roman, true, false) => Some((0x1D6A8, 0x1D6C2)),
+        (MScr::Roman, false, true) => Some((0x1D6E2, 0x1D6FC)),
+        (MScr::Roman, true, true) => Some((0x1D71C, 0x1D736)),
+        (MScr::SansSerif, true, false) => Some((0x1D756, 0x1D770)),
+        (MScr::SansSerif, true, true) => Some((0x1D790, 0x1D7AA)),
+        _ => None,
+    };
+    if let Some((cap, small)) = greek {
         let u = c as u32;
         if (0x391..=0x3A9).contains(&u) && u != 0x3A2 {
             return off(cap, u - 0x391);
@@ -471,9 +474,7 @@ pub fn math_alnum(c: char, bold: bool, italic: bool, scr: MScr) -> char {
             'ϖ' => Some(31),
             _ => None,
         };
-        if let Some(e) = extra
-            && italic
-        {
+        if let Some(e) = extra {
             return off(small, e);
         }
     }

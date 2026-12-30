@@ -100,13 +100,13 @@ fn run(r: &MRun, o: &mut String, eq_arr: bool) {
         Some(s) => matches!(s, MSty::Italic | MSty::BoldItalic),
     };
     let cs: Vec<char> = r.text.chars().collect();
+    // Bold and other digits (`𝟏𝟎`) make a number too.
+    let digit = |c: &char| c.is_ascii_digit() || ('\u{1D7CE}'..='\u{1D7FF}').contains(c);
     let mut i = 0;
     while let Some(&c) = cs.get(i) {
-        if c.is_ascii_digit() || (c == '.' && cs.get(i + 1).is_some_and(char::is_ascii_digit)) {
+        if digit(&c) || (c == '.' && cs.get(i + 1).is_some_and(digit)) {
             let mut num = String::new();
-            while let Some(&d) =
-                cs.get(i).filter(|d| d.is_ascii_digit() || **d == '.' || **d == ',' && cs.get(i + 1).is_some_and(char::is_ascii_digit))
-            {
+            while let Some(&d) = cs.get(i).filter(|d| digit(d) || **d == '.' || **d == ',' && cs.get(i + 1).is_some_and(digit)) {
                 num.push(d);
                 i += 1;
             }
@@ -616,21 +616,22 @@ fn word(a: &[MNode]) -> bool {
 /// `t` in the letters a `mathvariant` other than `normal` and `italic` shows (`double-struck` R is
 /// ℝ). The linear format has no other form for them, and newer MathML writes these letters too.
 fn in_variant(t: &str, variant: &str) -> String {
-    let variant = variant.trim().to_ascii_lowercase();
-    let scr = [
-        ("double-struck", MScr::DoubleStruck),
-        ("script", MScr::Script),
-        ("fraktur", MScr::Fraktur),
-        ("sans-serif", MScr::SansSerif),
-        ("monospace", MScr::Monospace),
-    ]
-    .into_iter()
-    .find_map(|(name, scr)| variant.contains(name).then_some(scr));
-    let bold = variant.contains("bold");
-    if !bold && scr.is_none() {
-        return t.to_string();
-    }
-    t.chars().map(|c| math_alnum(c, bold, variant.contains("italic"), scr.unwrap_or(MScr::Roman))).collect()
+    let (bold, italic, scr) = match variant.trim().to_ascii_lowercase().as_str() {
+        "bold" => (true, false, MScr::Roman),
+        "bold-italic" => (true, true, MScr::Roman),
+        "double-struck" => (false, false, MScr::DoubleStruck),
+        "script" => (false, false, MScr::Script),
+        "bold-script" => (true, false, MScr::Script),
+        "fraktur" => (false, false, MScr::Fraktur),
+        "bold-fraktur" => (true, false, MScr::Fraktur),
+        "sans-serif" => (false, false, MScr::SansSerif),
+        "bold-sans-serif" => (true, false, MScr::SansSerif),
+        "sans-serif-italic" => (false, true, MScr::SansSerif),
+        "sans-serif-bold-italic" => (true, true, MScr::SansSerif),
+        "monospace" => (false, false, MScr::Monospace),
+        _ => return t.to_string(),
+    };
+    t.chars().map(|c| math_alnum(c, bold, italic, scr)).collect()
 }
 
 fn elem(e: &El, depth: usize, budget: &mut usize) -> Arg {
@@ -646,7 +647,9 @@ fn elem(e: &El, depth: usize, budget: &mut usize) -> Arg {
             if t.is_empty() {
                 return Vec::new();
             }
-            let mut r = MRun::new(in_variant(t, e.attr("mathvariant").unwrap_or_default()));
+            // A function name stays in plain letters: in others it would no longer be a function.
+            let variant = e.attr("mathvariant").filter(|_| !FUNCTION_NAMES.contains(&t));
+            let mut r = MRun::new(in_variant(t, variant.unwrap_or_default()));
             if local(&e.name) == "mi" && e.attr("mathvariant") == Some("normal") && t.chars().count() == 1 {
                 r.sty = Some(MSty::Plain);
             }
@@ -987,15 +990,25 @@ mod tests {
             ("sans-serif-bold-italic", "T", "𝙏"),
             ("monospace", "a", "𝚊"),
             ("bold", "α", "𝛂"),
+            ("bold", "ϵ", "𝛜"),
+            ("bold-sans-serif", "α", "𝝰"),
+            ("sans-serif-bold-italic", "Ω", "𝞨"),
             // Plain and italic letters, and characters without another form, stay.
             ("normal", "d", "d"),
             ("italic", "x", "x"),
             ("bold", "+", "+"),
+            ("sans-serif", "α", "α"),
+            // No such variant.
+            ("not-bold", "x", "x"),
         ] {
             let html = format!("<math><mi mathvariant='{variant}'>{text}</mi></math>");
             assert_eq!(pasted(&html).first().map(|g| g.0.as_str()), Some(want), "{html}");
         }
         assert_eq!(pasted("<math><mn mathvariant='bold'>10</mn></math>").first().map(|g| g.0.as_str()), Some("𝟏𝟎"));
+        assert!(ml("𝟏𝟎").contains("<mn>𝟏𝟎</mn>"), "written as one number again");
+        // A function name in bold is still a function.
+        let sin = pasted("<math><mi mathvariant='bold'>sin</mi><mo>(</mo><mi>x</mi><mo>)</mo></math>");
+        assert!(matches!(parse_linear(&sin[0].0).as_slice(), [MNode::Func { .. }]), "{sin:?}");
     }
 
     #[test]
