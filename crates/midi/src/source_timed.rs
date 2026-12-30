@@ -222,6 +222,15 @@ impl std::fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
+/// How much of a text is kept: at most [`MAX_TEXT`] bytes, up to the end of a character.
+fn kept_len(s: &str) -> usize {
+    let mut end = s.len().min(MAX_TEXT);
+    while !s.is_char_boundary(end) {
+        end -= 1;
+    }
+    end
+}
+
 fn trim_text(s: &str) -> String {
     s.trim_matches(|c: char| c.is_control() || c.is_whitespace()).to_string()
 }
@@ -469,15 +478,10 @@ pub fn read(data: &[u8]) -> Result<Smf, Error> {
     // Drop empty tracks (no notes or changes) to match legacy reader behavior.
     smf.tracks.retain(|t| !t.notes.is_empty() || !t.changes.is_empty());
 
-    // Truncate long names to MAX_TEXT (craft-midi may not truncate).
-    for track in &mut smf.tracks {
-        if track.name.len() > MAX_TEXT {
-            let mut end = MAX_TEXT;
-            while !track.name.is_char_boundary(end) {
-                end -= 1;
-            }
-            track.name.truncate(end);
-        }
+    // Truncate long texts to MAX_TEXT (craft-midi may not truncate).
+    let texts = smf.tracks.iter_mut().flat_map(|t| [&mut t.name, &mut t.instrument]).chain(smf.markers.iter_mut().map(|m| &mut m.name));
+    for text in texts {
+        text.truncate(kept_len(text));
     }
 
     // Cap events to the compatibility reader's MAX_EVENTS (craft-midi allows 5M).
@@ -752,7 +756,7 @@ impl<'a> Reader<'a> {
 }
 
 fn text(bytes: &[u8]) -> String {
-    String::from_utf8_lossy(bytes.get(..MAX_TEXT).unwrap_or(bytes)).trim_matches(|c: char| c.is_control() || c.is_whitespace()).to_string()
+    trim_text(&crate::smf::text_up_to(bytes, MAX_TEXT))
 }
 
 /// Why a track's events stop before its End of Track.
@@ -1438,6 +1442,34 @@ mod tests {
         let result = read(&bytes).unwrap();
         assert!(result.tracks[0].name.len() <= MAX_TEXT);
         assert!(result.tracks[0].name.is_char_boundary(result.tracks[0].name.len()));
+    }
+
+    #[test]
+    fn a_name_in_an_older_character_set_is_read_the_same_by_both_readers() {
+        let mut track = vec![0x00, 0xFF, 0x03, 5];
+        track.extend(b"Fl\xFBte");
+        track.extend([0x00, 0x90, 60, 64, 0x60, 60, 0, 0x00, 0xFF, 0x2F, 0x00]);
+        let bytes = file(1, 96, &[&track]);
+        assert_eq!(read(&bytes).unwrap().tracks[0].name, "Fl\u{fb}te");
+        assert_eq!(read_legacy(&bytes).unwrap().tracks[0].name, "Fl\u{fb}te");
+    }
+
+    #[test]
+    fn long_texts_are_cut_the_same_by_both_readers() {
+        // Each of these bytes takes two in UTF-8.
+        let long = [0xE9; MAX_TEXT - 1];
+        let mut track = Vec::new();
+        for (delta, kind) in [(0, 0x03), (0, 0x04), (1, 0x06)] {
+            track.extend([delta, 0xFF, kind, 0x81, 0x7F]);
+            track.extend(long);
+        }
+        track.extend([0x00, 0x90, 60, 64, 0x60, 60, 0, 0x00, 0xFF, 0x2F, 0x00]);
+        let bytes = file(1, 96, &[&track]);
+        for smf in [read(&bytes).unwrap(), read_legacy(&bytes).unwrap()] {
+            for text in [&smf.tracks[0].name, &smf.tracks[0].instrument, &smf.markers[0].name] {
+                assert_eq!(*text, "\u{e9}".repeat(MAX_TEXT / 2));
+            }
+        }
     }
 
     #[test]
