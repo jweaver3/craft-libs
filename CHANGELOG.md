@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-print: printer option names show their accents
+
+- `parse_ppd` and `parse_ppd_media` read the parts of a name a PPD writes as hexadecimal codes, so an option shows as "Papierquelle auswählen" and a paper as `Letter (8.5" x 11")` instead of `Papierquelle ausw<E4>hlen` and `Letter (8<2E>5<22> x 11<22>)`.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
