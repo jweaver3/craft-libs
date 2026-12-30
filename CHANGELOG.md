@@ -4,6 +4,13 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-review: a cloud annotation of any size
+
+- `AnnotationOverlay` draws a cloud with at most 4,096 scallops, wider ones on a cloud that would have more. The
+  number grew with the distance between the corners in the document, so a cloud with far-off corners could freeze the app
+  or run it out of memory. A cloud with a corner that is not finite, or with 4,096
+  corners or more, is drawn with straight edges.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

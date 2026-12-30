@@ -32,8 +32,21 @@ const ARROW_HEAD: f32 = 6.0;
 const CLOUD_BUMP: f32 = 8.0;
 /// The points a cloud scallop is drawn with.
 const SCALLOP_STEPS: u32 = 8;
+/// The most scallops one cloud has. The corners come from the document: there may be any number of them, any distance
+/// apart.
+const MAX_SCALLOPS: f32 = 4096.0;
 
+/// The outline of a cloud through `corners`, with scallops about `bump` wide, or wider where the cloud would have more
+/// than [`MAX_SCALLOPS`]. A cloud with no finite length, or with too many edges for a scallop on each, keeps its straight
+/// edges.
 fn scalloped(corners: &[Pos2], bump: f32) -> Vec<Pos2> {
+    let length: f32 = corners.iter().zip(corners.iter().cycle().skip(1)).map(|(a, b)| (*b - *a).length()).sum();
+    // Rounding gives each edge up to one scallop more than its length asks for.
+    let spare = MAX_SCALLOPS - corners.len() as f32;
+    if !length.is_finite() || spare <= 0.0 {
+        return corners.to_vec();
+    }
+    let bump = bump.max(length / spare);
     let area: f32 = corners.iter().zip(corners.iter().cycle().skip(1)).map(|(a, b)| a.x * b.y - b.x * a.y).sum();
     let outward = if area >= 0.0 { -1.0 } else { 1.0 };
     let mut out = Vec::new();
@@ -319,5 +332,30 @@ impl Component for AnnotationOverlay<'_> {
 
     fn finish(self, cx: Cx<'_, Self>) -> Response {
         cx.response.clone()
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use craft_ui::testing::trial;
+
+    use super::*;
+
+    #[trial]
+    fn a_cloud_of_any_size_has_a_bounded_number_of_scallops() {
+        let square = |side: f32| [(0.0, 0.0), (side, 0.0), (side, side), (0.0, side)].map(|(x, y)| egui::pos2(x, y));
+        let scallops = |side: f32| scalloped(&square(side), 8.0).len() / SCALLOP_STEPS as usize;
+        assert_eq!(scallops(80.0), 40, "an ordinary cloud keeps the width asked for");
+        assert!(scallops(1e8) <= MAX_SCALLOPS as usize, "{}", scallops(1e8));
+        for side in [f32::INFINITY, f32::NAN, f32::MAX] {
+            assert_eq!(scalloped(&square(side), 8.0).len(), 4, "side {side}");
+        }
+        // Every edge has a scallop, however short, so the corners count too.
+        let most = MAX_SCALLOPS as usize * SCALLOP_STEPS as usize;
+        for corners in [MAX_SCALLOPS as usize - 1, MAX_SCALLOPS as usize * 2] {
+            let zigzag: Vec<Pos2> = (0..corners).map(|i| egui::pos2(i as f32, (i % 2) as f32)).collect();
+            let points = scalloped(&zigzag, 8.0).len();
+            assert!((corners..=most).contains(&points), "{corners} corners: {points}");
+        }
     }
 }
