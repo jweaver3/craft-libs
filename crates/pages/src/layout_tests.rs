@@ -76,6 +76,46 @@ fn a_page_fit_two_up_row_fits_the_spread_with_and_without_a_cover() {
     }
 }
 
+/// A continuous document of one row fits with both margins, so its content is no taller than the view and there is
+/// nothing to scroll. With one page more it scrolls.
+#[trial]
+fn a_continuous_document_of_one_row_fits_without_scrolling() {
+    let room = viewport();
+    for (display, cover, one_row) in [
+        (PageDisplay::Single, false, 1),
+        (PageDisplay::TwoUp, false, 1),
+        (PageDisplay::TwoUp, false, 2),
+        (PageDisplay::TwoUp, true, 1),
+        (PageDisplay::Columns, false, 1),
+    ] {
+        for spacing in [SPACING, PageSpacing { gap: 16.0, margin: 20.0, ..SPACING }] {
+            let options = LayoutOptions { display, cover, ..LayoutOptions::ACROBAT };
+            let height = |count: usize| {
+                let sizes = vec![LETTER; count];
+                let scale = fit_scale(&sizes, room, Fit::Height, &options, &spacing, Some(0)).unwrap_or(f64::NAN);
+                place_pages(&sizes, scale, room, &options, &spacing).size.height
+            };
+            assert!((height(one_row) - room.height).abs() < 1e-6, "{display:?}, cover {cover}, {one_row} pages: {}", height(one_row));
+            assert!(height(one_row + 2) > room.height, "{display:?}, cover {cover}: more rows scroll");
+        }
+    }
+}
+
+/// Columns puts more pages in a row than its minimum when the view has room for them, and a document that fills one row
+/// that way doesn't scroll either.
+#[trial]
+fn a_wide_view_fits_all_the_columns_of_one_row_without_scrolling() {
+    let options = LayoutOptions { display: PageDisplay::Columns, min_columns: 1, ..LayoutOptions::ACROBAT };
+    let sizes = [Size::new(400.0, 800.0); 2];
+    let height = |width: f64| {
+        let room = Size::new(width, 800.0);
+        let scale = fit_scale(&sizes, room, Fit::Height, &options, &SPACING, Some(0)).unwrap_or(f64::NAN);
+        place_pages(&sizes, scale, room, &options, &SPACING).size.height
+    };
+    assert!(height(1200.0) <= 800.0 + 1e-6, "both pages in one row: {}", height(1200.0));
+    assert!(height(500.0) > 800.0, "one page to a row scrolls: {}", height(500.0));
+}
+
 #[trial]
 fn continuous_fit_shows_one_whole_page_without_the_next() {
     let sizes = [LETTER; 3];
