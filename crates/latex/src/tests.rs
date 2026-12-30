@@ -117,6 +117,28 @@ Caf\'e na\"ive \c{c}a \v{s}\'{e} and {\bfseries grouped bold} after.
 "#;
 
 #[test]
+fn a_list_may_start_with_a_deeper_item() {
+    // Word lets a list start at any level. LaTeX stops at a list before the first `\item`.
+    let mut d = Document::new();
+    let num = std::sync::Arc::make_mut(&mut d.numbering).add_list(craft_wordmodel::ListKind::Numbered);
+    let item = |level: u8, text: &str| {
+        let mut p = craft_wordmodel::Paragraph::with_text(text, Default::default());
+        p.props.numbering = Some(craft_wordmodel::props::NumRef { num, level });
+        craft_wordmodel::para_block(p)
+    };
+    d.body = vec![item(2, "deep"), item(0, "top"), item(1, "sub")];
+    let mut tex = export(&d);
+    for _ in 0..2 {
+        let lines: Vec<&str> = tex.lines().map(str::trim).collect();
+        let bad = lines.windows(2).find(|w| w[0].starts_with("\\begin{") && w[0] != "\\begin{document}" && !w[1].starts_with("\\item"));
+        assert_eq!(bad, None, "{tex}");
+        let got: Vec<(u8, String)> = paras(&tex).iter().filter_map(|p| Some((p.list?.level, p.text().trim().to_string()))).collect();
+        assert_eq!(got, [(2, "deep".to_string()), (0, "top".to_string()), (1, "sub".to_string())], "{tex}");
+        tex = export(&import(tex.as_bytes()));
+    }
+}
+
+#[test]
 fn alignment_declarations_end_with_their_group() {
     // #440: `{\centering …\par}` centres only inside the group; the outer alignment returns.
     let align = |body: &str| -> Vec<(String, Option<Align>)> {

@@ -87,11 +87,17 @@ impl Writer {
             let list = if let FBlock::Para(p) = b { p.list } else { None };
             match list {
                 Some(li) => {
+                    let had = lists.len();
                     let depth = (li.level.min(3) + 1) as usize;
                     while lists.len() > depth || (lists.len() == depth && lists.last() != Some(&li.ordered)) {
                         self.close_list(&mut lists);
                     }
                     while lists.len() < depth {
+                        if lists.len() > had {
+                            // LaTeX refuses a list before the first item of the list around it:
+                            // an item with no label shows nothing and counts nothing.
+                            self.out.push_str(&format!("{}\\item[]\n", "  ".repeat(lists.len())));
+                        }
                         let env = if li.ordered { "enumerate" } else { "itemize" };
                         self.out.push_str(&format!("{}\\begin{{{env}}}\n", "  ".repeat(lists.len())));
                         lists.push(li.ordered);

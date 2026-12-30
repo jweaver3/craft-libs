@@ -4,6 +4,11 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-latex: a list may start with a deeper item
+
+- A list whose first item is on a deeper level exports with `\item[]` around the inner list. It started one list right inside another, where LaTeX stops with "perhaps a missing \item".
+- Import reads `\item[]` with a list right after it as that list only, with no empty item.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
