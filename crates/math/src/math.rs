@@ -562,6 +562,24 @@ fn lin_operand(a: &[MNode], s: &mut String, depth: usize) {
     }
 }
 
+/// The base of an accent. The parser puts an accent on the last character before it, or on a whole
+/// number, so several letters need brackets: `AB⃗` is `A` and `B⃗`. So does a base that reads as one
+/// with what is before it: `1` then `23⃗` is `123⃗`, and `ma` then `x⃗` is the name `max` accented.
+fn lin_accented(a: &[MNode], s: &mut String, depth: usize) {
+    let joins = |r: &MRun| {
+        let digits = s.ends_with(|c: char| c.is_ascii_digit() || matches!(c, '.' | ',')) && is_number(&r.text);
+        let mut names = crate::math_linear::FUNCTION_NAMES.iter().filter_map(|name| name.strip_suffix(r.text.as_str()));
+        digits || names.any(|start| !start.is_empty() && s.ends_with(start))
+    };
+    if matches!(a, [MNode::Run(r)] if r.text.chars().nth(1).is_some() && !is_number(&r.text) || joins(r)) {
+        s.push('(');
+        lin_arg(a, s, depth);
+        s.push(')');
+    } else {
+        lin_operand(a, s, depth);
+    }
+}
+
 /// A script base: bare when simple, else in invisible brackets `〖…〗`, as Word's Linear format
 /// writes it. The parser reads them back as grouping only, so `〖a^b〗^c` keeps its tree, where
 /// `(a^b)^c` would gain a visible delimiter (#6075). A base that is itself one invisible delimiter
@@ -711,7 +729,7 @@ fn lin_node(n: &MNode, s: &mut String, depth: usize) {
             lin_script(lim, s, depth);
         }
         MNode::Acc { chr, e } => {
-            lin_operand(e, s, depth);
+            lin_accented(e, s, depth);
             s.push(*chr);
         }
         MNode::Bar { top, e } => {
@@ -1059,6 +1077,23 @@ mod tests {
         assert!(matches!(&n[0], MNode::Acc { e, .. } if runs(e) == 1), "{n:#?}");
         assert!(matches!(&n[1], MNode::GroupChr { e, .. } if runs(e) == 1), "{n:#?}");
         assert!(matches!(&n[2], MNode::Lim { e, lim, .. } if runs(e) == 1 && runs(lim) == 1), "{n:#?}");
+    }
+
+    /// An accent over several letters (`\\widehat{abc}`, the vector AB) was written `abĉ`, which
+    /// reads back with the accent over the last letter only.
+    #[test]
+    fn an_accent_over_several_letters_reads_back_over_all_of_them() {
+        for (text, linear) in [("AB", "(AB)\u{20D7}"), ("x", "x\u{20D7}"), ("23", "23\u{20D7}")] {
+            let n = vec![MNode::Acc { chr: '\u{20D7}', e: vec![run(text)] }];
+            assert_eq!(to_linear(&n), linear);
+            assert_eq!(parse_linear(linear), n, "{linear}");
+        }
+        // Nor does the base read as one with the number or letters before it.
+        for (before, text, linear) in [("1", "23", "1(23)\u{20D7}"), ("ma", "x", "ma(x)\u{20D7}"), ("a", "x", "ax\u{20D7}")] {
+            let n = vec![run(before), MNode::Acc { chr: '\u{20D7}', e: vec![run(text)] }];
+            assert_eq!(to_linear(&n), linear);
+            assert_eq!(parse_linear(linear), n, "{linear}");
+        }
     }
 
     #[test]
