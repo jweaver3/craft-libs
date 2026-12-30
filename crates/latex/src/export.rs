@@ -272,6 +272,11 @@ impl Writer {
                 }
             }
         }
+        // Spaces at the end show nothing. Cut as plain spaces they would leave the `\` of a control
+        // space, which takes the `}` or `\par` written next.
+        while o.ends_with("\\ ") {
+            o.truncate(o.len() - 2);
+        }
         o
     }
 

@@ -539,6 +539,28 @@ fn urls_preserve_tildes() {
 }
 
 #[test]
+fn spaces_at_the_end_of_a_paragraph_leave_no_backslash() {
+    let para = |text: &str, kind: Kind| {
+        let mut p = Para { kind, ..Default::default() };
+        p.push_text(text, &Fmt::default());
+        FBlock::Para(p)
+    };
+    let cell = |blocks: Vec<FBlock>| Cell { blocks, ..Default::default() };
+    let row = vec![cell(vec![para("one   ", Kind::Normal), para("two", Kind::Normal)]), cell(vec![para("three", Kind::Normal)])];
+    let table = FTable { rows: vec![row], widths: vec![100.0, 200.0], borderless: false, extra: None, kept: None, wrap: None };
+    let blocks = vec![para("Heading  ", Kind::Heading(1)), para("Text  ", Kind::Quote), FBlock::Table(table), para("End", Kind::Normal)];
+    let tex = export(&model::to_doc(&Flow { blocks, ..Default::default() }));
+    // `\}` and `\\par` in place of the ends of the heading and of the paragraph.
+    assert!(!tex.contains("\\}") && !tex.contains("\\\\par"), "{}", tex);
+    let back = parse(&tex).blocks;
+    assert!(
+        matches!(&back[..], [FBlock::Para(h), FBlock::Para(_), FBlock::Table(t), FBlock::Para(_)]
+        if h.text() == "Heading" && t.rows.len() == 1 && t.rows[0].len() == 2),
+        "{back:?}"
+    );
+}
+
+#[test]
 fn exported_borderless_tables_omit_rules() {
     let mut t = FTable { rows: Vec::new(), widths: vec![100.0, 200.0], borderless: true, extra: None, kept: None, wrap: None };
     let cell = |s: &str| Cell {
