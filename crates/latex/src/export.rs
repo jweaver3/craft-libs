@@ -12,7 +12,7 @@ pub(super) const TABCOLSEP: f32 = 6.0;
 
 /// Export `doc` as a LaTeX source file.
 pub fn export(doc: &Document) -> String {
-    let flow = model::from_doc(doc);
+    let flow = model::from_doc_with(doc, model::FlowOpts { box_text: true, ..Default::default() });
     let mut w = Writer::default();
     let title_at = flow.blocks.iter().position(|b| matches!(b, FBlock::Para(p) if p.kind == Kind::Title && !p.is_empty()));
     let mut title = String::new();

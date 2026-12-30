@@ -1260,12 +1260,53 @@ fn flow_blocks(doc: &Document, bl: &Blocks, depth: usize, tracked: FlowOpts, lin
                 }
             }
         }
+        if let Block::Para(p) = &**b
+            && tracked.box_text
+        {
+            push_box_text(doc, p, depth, tracked, links, &mut out);
+        }
     }
     out
 }
 
 /// Word's default cell margins (top, left, bottom, right), points.
 const WORD_CELL_MARGINS: [f32; 4] = [0.0, 5.4, 0.0, 5.4];
+
+/// Append the text of the text boxes and shapes anchored in `p`, whose own paragraphs `out` ends
+/// with ([`FlowOpts::box_text`]).
+fn push_box_text(doc: &Document, p: &Paragraph, depth: usize, opts: FlowOpts, links: &mut DrawingLinks, out: &mut Vec<FBlock>) {
+    // The list item the boxes are in: the list goes on after them.
+    let item = match out.last() {
+        Some(FBlock::Para(last)) => last.list.map(|l| l.level).or(last.item),
+        _ => None,
+    };
+    // Like a drawn box's (`drawing_inline`): without notes, comments or boxes of its own.
+    let inner = FlowOpts { notes: false, comments: false, box_text: false, ..opts };
+    let mut objects = p.objects.iter();
+    for (range, props) in p.run_ranges() {
+        let hidden = (props.hidden.unwrap_or(false) && !opts.chars) || props.del.is_some();
+        let count = p.text.get(range).map_or(0, |t| t.matches(OBJ).count());
+        for o in objects.by_ref().take(count) {
+            if hidden || o.frame().is_some_and(|(_, _, f)| f.hidden) {
+                continue;
+            }
+            for part in o.text_boxes().iter().filter_map(|id| doc.parts.get(id)) {
+                let mut blocks = flow_blocks(doc, &part.blocks, depth, inner, links);
+                if blocks.iter().all(|b| matches!(b, FBlock::Para(p) if p.is_empty())) {
+                    continue;
+                }
+                for b in &mut blocks {
+                    if let FBlock::Para(p) = b
+                        && p.list.is_none()
+                    {
+                        p.item = p.item.or(item);
+                    }
+                }
+                out.append(&mut blocks);
+            }
+        }
+    }
+}
 
 /// What a table's style and borders give one cell, worked out as the layout does, for formats
 /// that keep cell formatting (ODT) but have no table styles of Word's kind: its shading, its four

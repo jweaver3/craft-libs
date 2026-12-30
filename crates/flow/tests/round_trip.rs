@@ -101,6 +101,38 @@ fn pictures_are_sniffed_and_sized_from_their_headers() {
 }
 
 #[test]
+fn text_of_boxes_follows_the_paragraph_they_are_in() {
+    use craft_flow::{BoxLook, FlowOpts, ListInfo, Member, from_doc_with};
+    use craft_wordmodel::para::ShapeKind;
+
+    let shape = |words: &[&str]| Inline::Shape {
+        kind: ShapeKind::Rectangle,
+        w: 90.0,
+        h: 60.0,
+        float: None,
+        blocks: words.iter().map(|w| FBlock::Para(para(Kind::Normal, vec![text(w, Fmt::default())]))).collect(),
+        look: BoxLook::default(),
+        path: None,
+        link: None,
+    };
+    let member = |inline: Inline| Member { x: 0.0, y: 0.0, inline, link: None };
+    let group = |members: Vec<Member>| Inline::Group { w: 90.0, h: 60.0, float: None, link: None, members };
+    let nested = group(vec![member(shape(&["left"])), member(group(vec![member(shape(&["right"]))]))]);
+    let mut first = para(Kind::Normal, vec![shape(&["box", "more"]), text("one", Fmt::default()), shape(&[]), nested]);
+    first.list = Some(ListInfo { level: 1, ordered: true, ..Default::default() });
+    let last = para(Kind::Normal, vec![text("two", Fmt::default()), shape(&["note"])]);
+    let doc = to_doc(&Flow { blocks: vec![FBlock::Para(first), FBlock::Para(last)], ..Default::default() });
+
+    let read = |opts: FlowOpts| paras(&from_doc_with(&doc, opts).blocks).iter().map(|p| (p.text(), p.item)).collect::<Vec<_>>();
+    let got = read(FlowOpts { box_text: true, ..Default::default() });
+    let got: Vec<(&str, Option<u8>)> = got.iter().map(|(t, i)| (t.as_str(), *i)).collect();
+    // In a list item, the text belongs to the item, so the list goes on after it.
+    let item = Some(1);
+    assert_eq!(got, [("one", None), ("box", item), ("more", item), ("left", item), ("right", item), ("two", None), ("note", None)]);
+    assert_eq!(read(FlowOpts::default()).len(), 2, "left out unless asked for");
+}
+
+#[test]
 fn drop_cap_not_repeated_after_page_break() {
     let mut doc = craft_wordmodel::Document::default();
     let mut para = craft_wordmodel::Paragraph::with_text("Before\x0cAfter", craft_wordmodel::props::CharProps::default());

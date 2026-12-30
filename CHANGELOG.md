@@ -4,6 +4,11 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-flow, craft-html, craft-markdown, craft-latex: text in text boxes and shapes is exported
+
+- HTML, Markdown and LaTeX files have the text of text boxes, shapes and grouped shapes, after the paragraph each is anchored in. It was left out.
+- New option `craft_flow::FlowOpts::box_text`, for formats without drawings.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
