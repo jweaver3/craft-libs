@@ -1,4 +1,4 @@
-use super::{Align, Cell, Document, FBlock, FTable, Fmt, Inline, Kind, Para, Rgb, model};
+use super::{Align, Cell, Document, FBlock, FTable, Fmt, Inline, Kind, Para, Rgb, chars, model};
 use craft_math::latex_text::linear_to_latex;
 
 /// Text width of the exported article in points (`\linewidth` when reading widths).
@@ -22,6 +22,9 @@ pub fn export(doc: &Document) -> String {
     w.title_at = title_at;
     w.blocks(&flow.blocks);
     let body = std::mem::take(&mut w.out);
+
+    let chars = chars::declarations(&[&title, &body]);
+    w.uses.math |= chars.contains("\\ensuremath");
 
     let meta = &flow.meta;
     let mut o = String::new();
@@ -47,6 +50,7 @@ pub fn export(doc: &Document) -> String {
     if !set.is_empty() {
         o.push_str(&format!("\\hypersetup{{{}}}\n", set.join(", ")));
     }
+    o.push_str(&chars);
     if title_at.is_some() {
         o.push_str(&format!("\\title{{{title}}}\n"));
         // `\maketitle` shows only the title: the document didn't show an author or a date.

@@ -4,6 +4,11 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-latex: signs in the text of an exported file build with pdfLaTeX
+
+- The preamble defines the characters of the text pdfLaTeX has no definition for: raised and lowered digits (H₂O), fractions, math signs and Greek letters in text, check boxes, shapes, circled numbers, and spaces of a set width. pdfLaTeX stopped at the first one.
+- The text itself keeps the characters, so opening the file again gives the same text. XeLaTeX and LuaLaTeX skip the definitions.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with

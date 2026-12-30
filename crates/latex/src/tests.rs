@@ -527,6 +527,30 @@ fn exported_tables_size_their_columns() {
 }
 
 #[test]
+fn characters_pdflatex_does_not_know_are_defined() {
+    let para = |text: &str| craft_wordmodel::para_block(craft_wordmodel::Paragraph::with_text(text, Default::default()));
+    let mut doc = Document::new();
+    let mut table = craft_wordmodel::Table::new(1, 1, 200.0);
+    table.rows[0].cells[0].blocks = vec![para("done ☑ ★")];
+    // No LaTeX here shows a kanji, and `é`, `€` and `…` need no help.
+    doc.body = vec![para("H₂O é€… x⁴"), para("a ≤ b\u{2002}⅔ ☑ 漢"), std::sync::Arc::new(craft_wordmodel::Block::Table(table))];
+    let tex = export(&doc);
+    let (preamble, body) = tex.split_once("\\begin{document}").unwrap();
+    for c in "₂⁴≤\u{2002}⅔☑★".chars() {
+        assert_eq!(preamble.matches(&format!("\\DeclareUnicodeCharacter{{{:04X}}}", c as u32)).count(), 1, "{c}: {preamble}");
+        assert!(body.contains(c), "{c}: {body}");
+    }
+    assert_eq!(preamble.matches("\\DeclareUnicodeCharacter{").count(), 7, "{preamble}");
+    // The signs come from amssymb. XeLaTeX and LuaLaTeX have no such command to run.
+    assert!(preamble.contains("{amssymb}") && preamble.contains("\\ifdefined\\DeclareUnicodeCharacter\n"), "{preamble}");
+    let text = |d: &Document| d.plain_text(craft_wordmodel::StoryRef::Body).trim_end().to_string();
+    assert_eq!(text(&import(tex.as_bytes())), text(&doc));
+
+    doc.body = vec![para("Café – 100 €")];
+    assert!(!export(&doc).contains("DeclareUnicodeCharacter"));
+}
+
+#[test]
 fn urls_preserve_tildes() {
     let tex = r"\href{https://example.com/~user/page}{Homepage} and \url{https://example.com/~user/page}";
     let flow = parse(tex);
