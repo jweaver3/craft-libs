@@ -7,7 +7,7 @@ use craft_timeline::interchange::{
     AudioChannels, ClipId, Generator, ItemId, Keyframe, Label, Marker, MarkerId, MarkerKind, MediaRef, Param, ParamValue, Project, TrackKind,
     TransitionAlign,
 };
-use craft_timeline::{ExportOptions, Format, detect_text as detect};
+use craft_timeline::{ExportOptions, Format, Imported, detect_text as detect};
 use craft_timeline::{FrameRate, TICKS_PER_SECOND, Tick};
 use craft_ui::testing::trial;
 use proptest::prelude::*;
@@ -656,6 +656,117 @@ fn marker_urls_roundtrip_in_otio_and_warn_in_other_formats() {
     let (untrusted, _, _) = roundtrip(&p, s, Format::Otio, &xopts());
     let retained = &untrusted.project.sequence(only_seq(&untrusted)).unwrap().markers[0].url;
     assert_eq!(retained, unsafe_url);
+}
+
+fn frames(start: i64, duration: i64) -> serde_json::Value {
+    let at = |value: i64| serde_json::json!({"OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": value});
+    serde_json::json!({"OTIO_SCHEMA": "TimeRange.1", "start_time": at(start), "duration": at(duration)})
+}
+
+fn clip_of(name: &str, duration: i64) -> serde_json::Value {
+    let media = serde_json::json!({"OTIO_SCHEMA": "ExternalReference.1", "target_url": format!("file:///m/{name}.mov")});
+    serde_json::json!({"OTIO_SCHEMA": "Clip.2", "name": name, "source_range": frames(0, duration), "media_references": {"DEFAULT_MEDIA": media}})
+}
+
+/// An item that holds others, with no `source_range`: it lasts as long as what it holds.
+fn holder(schema: &str, name: &str, children: serde_json::Value) -> serde_json::Value {
+    serde_json::json!({"OTIO_SCHEMA": schema, "name": name, "source_range": null, "children": children})
+}
+
+/// A timeline of `tracks`.
+fn import_tracks(tracks: serde_json::Value) -> Imported {
+    let doc = serde_json::json!({"OTIO_SCHEMA": "Timeline.1", "name": "T", "tracks": holder("Stack.1", "", tracks)}).to_string();
+    let (imported, report) = import(doc.as_bytes(), Format::Otio, None).unwrap();
+    assert!(!report.has_warnings(), "{report}");
+    imported
+}
+
+/// The clips of a track holding `children`: name, start and end in frames, and the media of what is
+/// nested in it, track by track.
+fn read_track(children: serde_json::Value) -> Vec<(String, i64, i64, Vec<Vec<String>>)> {
+    let imported = import_tracks(serde_json::json!([holder("Track.1", "V1", children)]));
+    let project = &imported.project;
+    let frame = |t: Tick| FrameRate::FPS_24.frame_at(t);
+    let media = |item: ItemId| {
+        let tracks = project.sequence(item).map(|s| s.video_tracks.as_slice()).unwrap_or_default();
+        tracks.iter().map(|t| t.items.iter().map(|c| media_key(project, c.item)).collect()).collect()
+    };
+    let track = &project.sequence(imported.sequences[0]).unwrap().video_tracks[0];
+    track.items.iter().map(|c| (c.name.clone(), frame(c.start), frame(c.end()), media(c.item))).collect()
+}
+
+/// `source_range` is optional: without one, a nested item is all of its content, and what follows it
+/// stays in place.
+#[trial]
+fn nested_items_without_a_source_range_are_read_in_full() {
+    for schema in ["Stack.1", "Track.1"] {
+        let inner = serde_json::json!([clip_of("A", 20), clip_of("B", 30)]);
+        let nested = if schema == "Track.1" {
+            holder(schema, "Nest", inner)
+        } else {
+            holder(
+                schema,
+                "Nest",
+                serde_json::json!([holder("Track.1", "short", serde_json::json!([clip_of("C", 5)])), holder("Track.1", "long", inner)]),
+            )
+        };
+        let read = read_track(serde_json::json!([clip_of("X", 10), nested, clip_of("Y", 10)]));
+        let places: Vec<_> = read.iter().map(|(name, start, end, _)| (name.as_str(), *start, *end)).collect();
+        assert_eq!(places, [("X", 0, 10), ("Nest", 10, 60), ("Y", 60, 70)], "{schema}");
+        assert_eq!(read[1].3.last().unwrap(), &["/m/A.mov", "/m/B.mov"], "{schema}");
+    }
+}
+
+/// A clip can sit directly in a stack: each is a layer.
+#[trial]
+fn clips_directly_in_a_nested_stack_are_layers() {
+    let read = read_track(serde_json::json!([holder("Stack.1", "Layers", serde_json::json!([clip_of("A", 20), clip_of("B", 20)]))]));
+    assert_eq!(read[0].3, [["/m/A.mov"], ["/m/B.mov"]]);
+}
+
+/// Names do not identify a stack: two with one name, or none, keep their own content, and two of the
+/// same content share a sequence.
+#[trial]
+fn nested_stacks_of_one_name_keep_their_own_content() {
+    for name in ["", "Nest"] {
+        let nest = |media: &str| holder("Stack.1", name, serde_json::json!([holder("Track.1", "", serde_json::json!([clip_of(media, 20)]))]));
+        let read = read_track(serde_json::json!([nest("A"), nest("B"), nest("A")]));
+        let media: Vec<_> = read.iter().map(|clip| clip.3[0][0].as_str()).collect();
+        assert_eq!(media, ["/m/A.mov", "/m/B.mov", "/m/A.mov"], "name {name:?}");
+        let imported = import_tracks(serde_json::json!([holder("Track.1", "V1", serde_json::json!([nest("A"), nest("B"), nest("A")]))]));
+        let used: Vec<_> = imported.project.sequence(imported.sequences[0]).unwrap().video_tracks[0].items.iter().map(|c| c.item).collect();
+        assert!(used[0] == used[2] && used[0] != used[1], "name {name:?}: {used:?}");
+    }
+}
+
+/// The same items as picture and as sound are two sequences, each with its items on tracks of its kind.
+#[trial]
+fn nested_items_of_one_content_keep_their_kind() {
+    let filled = |project: &Project, item: ItemId| {
+        let seq = project.sequence(item).unwrap();
+        [&seq.video_tracks, &seq.audio_tracks].map(|tracks| tracks.iter().any(|t| !t.items.is_empty()))
+    };
+    let of_kind = |mut track: serde_json::Value, kind: &str| {
+        track["kind"] = kind.into();
+        track
+    };
+    // Clips directly in a stack take the kind of the track the stack is on, also when the stack names its item.
+    let plain = holder("Stack.1", "Nest", serde_json::json!([clip_of("A", 20)]));
+    let mut with_item = plain.clone();
+    with_item["metadata"] = serde_json::json!({NS: {"item": 7}});
+    for nest in [plain, with_item] {
+        let track = holder("Track.1", "", serde_json::json!([nest]));
+        let imported = import_tracks(serde_json::json!([of_kind(track.clone(), "Video"), of_kind(track, "Audio")]));
+        let top = imported.project.sequence(imported.sequences[0]).unwrap();
+        let (video, audio) = (top.video_tracks[0].items[0].item, top.audio_tracks[0].items[0].item);
+        assert_eq!((filled(&imported.project, video), filled(&imported.project, audio)), ([true, false], [false, true]));
+    }
+    // A nested track has a kind of its own.
+    let inner = holder("Track.1", "Nest", serde_json::json!([clip_of("A", 20)]));
+    let both = serde_json::json!([of_kind(inner.clone(), "Video"), of_kind(inner, "Audio")]);
+    let imported = import_tracks(serde_json::json!([holder("Track.1", "V1", both)]));
+    let top = &imported.project.sequence(imported.sequences[0]).unwrap().video_tracks[0].items;
+    assert_eq!([top[0].item, top[1].item].map(|i| filled(&imported.project, i)), [[true, false], [false, true]]);
 }
 
 /// filmcraft#2195: a relative `target_url` is a URL: `Clip%20A.mov` is the file `Clip A.mov`.
