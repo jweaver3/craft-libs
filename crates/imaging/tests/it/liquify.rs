@@ -8,17 +8,19 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use craft_behavior::{CancelReason, PixelSize};
 use craft_imaging::ui::liquify::{
     BackdropLayering, BackdropMode, LayeredImage, LiquifyBrush, LiquifyEvent, LiquifyMesh, LiquifyOpen, LiquifyPanel, LiquifySettings, LiquifySource,
-    LiquifyTool, LiquifyWorkspace, MeshSize, StrokeEvent, StrokeRecorder,
+    LiquifyStep, LiquifyTool, LiquifyWorkspace, MeshSize, StrokeEvent, StrokeRecorder,
 };
 use craft_ui::canvas::{PixelRect, RasterSource};
 use craft_ui::contract::Bind;
-use craft_ui::dialog::{DialogHost, HostedWorkspace};
+use craft_ui::dialog::{DialogHost, FullWindowWorkspace as _, HostedWorkspace, StackDialog as _, dialog_id};
 use craft_ui::primitives::Revision;
 use craft_ui::runtime::access::Role;
 use craft_ui::runtime::memory::{SaveKey, saved_value};
 use craft_ui::testing::input::key_press;
 use craft_ui::testing::{Fixture, pointer, trial};
 use egui::{Color32, ColorImage, Event, Key, Modifiers, Pos2, Vec2};
+
+use super::momentary_zoom::{self, has_marquee};
 
 /// The document's size in pixels.
 const DOCUMENT: [u32; 2] = [800, 600];
@@ -198,6 +200,143 @@ fn liquify_undo_mid_stroke_cancels_the_stroke_then_steps() {
         "{events:?}"
     );
     assert!(app.borrow().hosted().workspace().session().is_empty(), "the earlier stroke is undone");
+}
+
+/// Sets `list` on the hosted workspace, as `ui.dialog.set` does.
+fn set_list(fixture: &Fixture, app: &Rc<RefCell<App>>, list: &[(&str, serde_json::Value)]) -> Result<(), String> {
+    let list: Vec<_> = list.iter().map(|(field, value)| ((*field).to_owned(), value.clone())).collect();
+    let mut app = app.borrow_mut();
+    app.host.get_mut::<HostedWorkspace<LiquifyWorkspace>>().expect("the workspace is open").set_json_fields(fixture.ctx(), &list)
+}
+
+/// A refused list leaves the recorded steps, the step Redo goes to, the settings and the preview, and the app hears of
+/// none of it.
+#[trial]
+fn a_refused_list_leaves_liquify_and_its_history() {
+    let (mut fixture, app) = open();
+    let yes = serde_json::json!(true);
+    assert_eq!(set_list(&fixture, &app, &[("maskAll", yes.clone()), ("invertMask", yes.clone())]), Ok(()));
+    let undone = app.borrow().hosted().workspace().session().clone();
+    assert_eq!(set_list(&fixture, &app, &[("undo", yes.clone())]), Ok(()));
+    fixture.settle();
+    app.borrow_mut().events.clear();
+
+    let state = || {
+        let app = app.borrow();
+        let hosted = app.hosted();
+        (hosted.json_fields(), hosted.workspace().session().clone(), hosted.workspace().redo_len())
+    };
+    let before = state();
+    assert_eq!((before.1.len(), before.2), (1, 1));
+    let list = [
+        ("size", serde_json::json!(40.0)),
+        ("tool", serde_json::json!("hand")),
+        ("preview", serde_json::json!(false)),
+        ("maskNone", yes.clone()),
+        ("noSuchField", yes.clone()),
+    ];
+    let refused = set_list(&fixture, &app, &list);
+    assert!(refused.as_ref().is_err_and(|message| message.contains("noSuchField")), "the unknown field refuses the list: {refused:?}");
+    assert_eq!(state(), before);
+    fixture.settle();
+    assert_eq!(app.borrow().events, Vec::new(), "the app hears of no step and no setting");
+    assert_eq!(set_list(&fixture, &app, &[("redo", yes)]), Ok(()));
+    assert_eq!(state().1, undone, "Redo still brings back the undone step");
+}
+
+/// A stroke under way goes on through a refused list whose undo abandoned it. A refused list whose tool ended it in the
+/// tool host leaves it canceled, and the app hears of the cancel once.
+#[trial]
+fn a_refused_list_during_a_stroke_keeps_it_or_reports_its_cancel() {
+    let (mut fixture, app) = open();
+    let unknown = ("noSuchField", serde_json::json!(1));
+    let at = canvas_point(&fixture, by(-40.0, 0.0));
+    open_stroke(&mut fixture, at);
+    app.borrow_mut().events.clear();
+    assert!(set_list(&fixture, &app, &[("undo", serde_json::json!(true)), unknown.clone()]).is_err());
+    fixture.frame(vec![pointer::release(at + by(30.0, 0.0))]);
+    fixture.idle(1);
+    let events = std::mem::take(&mut app.borrow_mut().events);
+    assert!(matches!(events.as_slice(), [.., LiquifyEvent::Stroke(StrokeEvent::Commit(_))]), "the release commits the stroke: {events:?}");
+    assert!(!events.iter().any(|event| matches!(event, LiquifyEvent::Stroke(StrokeEvent::Cancel(_)))), "{events:?}");
+    assert_eq!(app.borrow().hosted().workspace().session().len(), 1);
+
+    open_stroke(&mut fixture, at);
+    fixture.settle();
+    app.borrow_mut().events.clear();
+    assert!(!fixture.ctx().has_requested_repaint(), "a resting stroke asks for no pass");
+    assert!(set_list(&fixture, &app, &[("tool", serde_json::json!("hand")), unknown]).is_err());
+    assert!(fixture.ctx().has_requested_repaint(), "the cancel waits for a pass");
+    assert_eq!(app.borrow().hosted().workspace().settings().tool, LiquifyTool::ForwardWarp);
+    fixture.frame(vec![pointer::release(at + by(30.0, 0.0))]);
+    fixture.idle(1);
+    let events = app.borrow().events.clone();
+    assert!(
+        matches!(events.as_slice(), [LiquifyEvent::Stroke(StrokeEvent::Cancel(CancelReason::Removed)), LiquifyEvent::Replay(steps)] if steps.len() == 1),
+        "{events:?}"
+    );
+    assert_eq!(app.borrow().hosted().workspace().session().len(), 1, "the canceled stroke is not recorded");
+}
+
+/// A brush resize ended by the tool of a refused list is canceled as any tool switch cancels it: the brush has the size
+/// from before the drag, and the rest of the drag does nothing.
+#[trial]
+fn a_refused_list_that_ends_a_resize_puts_back_the_brush_from_before_it() {
+    let (mut fixture, app) = open();
+    let settings = || app.borrow().hosted().workspace().settings().clone();
+    let before = settings();
+    let at = canvas_point(&fixture, by(0.0, 0.0));
+    fixture.hold(Modifiers::ALT);
+    fixture.frame(vec![pointer::moved(at)]);
+    fixture.frame(vec![pointer::secondary(at, true)]);
+    fixture.frame(vec![pointer::moved(at + by(60.0, 0.0))]);
+    assert_ne!(settings().brush.size, before.brush.size, "the drag resizes the brush");
+    let list = [("tool", serde_json::json!("hand")), ("noSuchField", serde_json::json!(1))];
+    assert!(set_list(&fixture, &app, &list).is_err());
+    assert_eq!(settings(), before);
+    fixture.frame(vec![pointer::moved(at + by(120.0, 0.0))]);
+    fixture.frame(vec![pointer::secondary(at + by(120.0, 0.0), false)]);
+    fixture.hold(Modifiers::NONE);
+    fixture.idle(1);
+    assert_eq!(settings(), before);
+}
+
+#[trial]
+fn a_refused_list_that_ends_a_zoom_drag_removes_its_marquee() {
+    let open = LiquifyOpen::new(DOCUMENT, "Photo").navigation(momentary_zoom::navigation());
+    let (mut fixture, app) = open_workspace(LiquifyWorkspace::new(open));
+    assert_eq!(set_list(&fixture, &app, &[("tool", serde_json::json!("zoom"))]), Ok(()));
+    fixture.settle();
+
+    let at = canvas_point(&fixture, by(-40.0, -25.0));
+    let to = at + by(80.0, 50.0);
+    let rect = egui::Rect::from_two_pos(at, to);
+    fixture.frame(vec![pointer::moved(at)]);
+    fixture.frame(vec![pointer::press(at)]);
+    assert!(has_marquee(&fixture.frame_shapes_with(vec![pointer::moved(to)]), rect), "the drag draws a zoom marquee");
+
+    let list = [("tool", serde_json::json!("hand")), ("noSuchField", serde_json::json!(1))];
+    assert!(set_list(&fixture, &app, &list).is_err());
+    assert_eq!(app.borrow().hosted().workspace().settings().tool, LiquifyTool::Zoom);
+    assert!(!has_marquee(&fixture.frame_shapes(), rect), "the ended drag no longer draws a marquee");
+    fixture.frame(vec![pointer::release(to)]);
+}
+
+/// A tool set while Cmd+Space drags a zoom rectangle ends that drag too, though the canvas keeps the momentary Zoom.
+#[trial]
+fn a_tool_set_during_a_momentary_zoom_drag_removes_its_marquee() {
+    let open = LiquifyOpen::new(DOCUMENT, "Photo").navigation(momentary_zoom::navigation());
+    let (mut fixture, app) = open_workspace(LiquifyWorkspace::new(open));
+    assert_eq!(set_list(&fixture, &app, &[("tool", serde_json::json!("hand"))]), Ok(()));
+    fixture.settle();
+    // A click focuses the canvas, and the Hand records nothing for it.
+    let at = canvas_point(&fixture, by(-40.0, -25.0));
+    fixture.click_at(at).settle();
+
+    let rect = momentary_zoom::drag(&mut fixture, at);
+    assert_eq!(set_list(&fixture, &app, &[("tool", serde_json::json!("zoom"))]), Ok(()));
+    assert_eq!(app.borrow().hosted().workspace().settings().tool, LiquifyTool::Zoom);
+    assert!(!has_marquee(&fixture.frame_shapes(), rect), "the ended drag draws no marquee while its key is held");
 }
 
 // A press, two drags and a release report Begin, Update, Update, Commit; each Update carries only its new point and
@@ -610,3 +749,152 @@ fn a_held_ok_during_a_resize_files_and_remembers_the_brush_it_puts_back() {
 
 /// The reason the app gives for refusing a held OK.
 const REFUSED: &str = "The layer is no longer there.";
+
+/// The automation's `stroke` records the brush inside the ranges the panel and the canvas keep, and refuses a stroke
+/// the canvas cannot make instead of recording nothing or a step no tool made.
+#[trial]
+fn a_stroke_from_automation_keeps_the_brush_ranges_and_refuses_what_the_canvas_cannot_make() {
+    let ctx = egui::Context::default();
+    let source = source();
+    let mut workspace = LiquifyWorkspace::new(LiquifyOpen::new(DOCUMENT, "Photo"));
+    let stroke = |tool: &str, brush: f64, points: &[[f64; 3]]| {
+        let amount = (tool == "lassoMask").then_some(brush);
+        serde_json::json!({ "tool": tool, "size": brush, "density": brush, "pressure": brush, "rate": brush, "points": points, "amount": amount })
+    };
+    let (path, area) = ([[10.0, 10.0, 0.5], [60.0, 10.0, 7.0]], [[10.0, 10.0, 1.0], [60.0, 10.0, 1.0], [60.0, 60.0, 1.0]]);
+    let accepted = [("bloat", 1e300, &path[..]), ("bloat", -1e300, &path[..]), ("lassoMask", 1e300, &area[..])];
+    for (tool, brush, points) in accepted {
+        workspace.set_json_field(&ctx, &*source, "stroke", stroke(tool, brush, points)).expect("the canvas can make the stroke");
+        let Some(LiquifyStep::Stroke(kept)) = workspace.session().steps().last() else { panic!("the stroke is recorded") };
+        assert!((1.0..=LiquifyBrush::SIZE_MAX).contains(&kept.size), "{tool} at {brush}: size {}", kept.size);
+        for percent in [kept.density, kept.pressure, kept.rate] {
+            assert!((0.0..=100.0).contains(&percent), "{tool} at {brush}: {percent}");
+        }
+        assert!(kept.amount.is_none_or(|amount| (0.0..=1.0).contains(&amount)), "{tool} at {brush}: {:?}", kept.amount);
+        for (kept, sent) in kept.points.iter().zip(points) {
+            assert_eq!(kept[..2], sent[..2], "a point stays where it was sent");
+            assert!((0.0..=1.0).contains(&kept[2]), "{tool}: pressure {}", kept[2]);
+        }
+    }
+    let steps = workspace.session().steps().len();
+    assert_eq!(steps, accepted.len());
+    for (tool, points) in [("bloat", &[][..]), ("lassoMask", &area[..2]), ("hand", &path[..]), ("zoom", &path[..])] {
+        assert!(workspace.set_json_field(&ctx, &*source, "stroke", stroke(tool, 50.0, points)).is_err(), "{tool} with {} points", points.len());
+    }
+    assert_eq!(workspace.session().steps().len(), steps, "a refused stroke records nothing");
+}
+
+/// A refused stroke in a batch rejects the whole batch before running any earlier action, leaving the session,
+/// history, queued events, settings and preview unchanged.
+#[trial]
+fn a_refused_stroke_in_a_batch_leaves_no_earlier_stroke_or_event_behind() {
+    let (mut fixture, app) = open();
+    app.borrow_mut().events.clear();
+    let ctx = fixture.ctx().clone();
+    let id = dialog_id(LiquifyWorkspace::KEY);
+    let valid = serde_json::json!({
+        "tool": "bloat", "size": 50.0, "density": 50.0, "pressure": 80.0, "rate": 60.0,
+        "points": [[10.0, 10.0, 1.0], [60.0, 10.0, 1.0]],
+    });
+    let short_lasso = serde_json::json!({
+        "tool": "lassoMask", "size": 50.0, "density": 50.0, "pressure": 100.0, "rate": 80.0,
+        "points": [[10.0, 10.0, 1.0], [60.0, 10.0, 1.0]], "amount": 1.0,
+    });
+    let refused_batch = [
+        ("size".to_owned(), serde_json::json!(200.0)),
+        ("preview".to_owned(), serde_json::json!(false)),
+        ("stroke".to_owned(), valid.clone()),
+        ("stroke".to_owned(), short_lasso),
+    ];
+    assert!(app.borrow_mut().host.set_json_fields(&ctx, id, &refused_batch).is_err(), "a two-point lasso refuses the batch");
+    fixture.frame(Vec::new());
+    {
+        let app = app.borrow();
+        let workspace = app.hosted().workspace();
+        assert!(workspace.session().is_empty(), "the earlier stroke was not recorded");
+        assert!(workspace.preview(), "preview stayed unchanged");
+        assert_eq!(workspace.settings().brush.size, LiquifyBrush::default().size, "settings stayed unchanged");
+        assert!(app.events.is_empty(), "no Commit or Preview event leaked to the app: {:?}", app.events);
+    }
+
+    let valid_batch = [("size".to_owned(), serde_json::json!(200.0)), ("stroke".to_owned(), valid)];
+    assert_eq!(app.borrow_mut().host.set_json_fields(&ctx, id, &valid_batch), Ok(()));
+    fixture.frame(Vec::new());
+    let app = app.borrow();
+    let workspace = app.hosted().workspace();
+    assert_eq!(workspace.session().steps().len(), 1, "retrying a valid batch records the stroke once");
+    assert_eq!(workspace.settings().brush.size, 200.0);
+    assert!(matches!(app.events.as_slice(), [LiquifyEvent::Stroke(StrokeEvent::Commit(_)), LiquifyEvent::SettingsChanged(_)]), "{:?}", app.events);
+}
+
+/// A valid `stroke` of the automation: Bloat over two points.
+fn bloat_stroke() -> serde_json::Value {
+    serde_json::json!({
+        "tool": "bloat", "size": 50.0, "density": 50.0, "pressure": 80.0, "rate": 60.0,
+        "points": [[10.0, 10.0, 1.0], [60.0, 10.0, 1.0]],
+    })
+}
+
+/// A list of settings, tools and actions runs in its order: the last value of a field stays, the actions are recorded
+/// and reported in turn, and Undo takes back the last action alone.
+#[trial]
+fn a_list_of_settings_tools_and_actions_runs_in_order() {
+    let (mut fixture, app) = open();
+    app.borrow_mut().events.clear();
+    let list = [
+        ("size", serde_json::json!(40.0)),
+        ("tool", serde_json::json!("pucker")),
+        ("stroke", bloat_stroke()),
+        ("size", serde_json::json!(90.0)),
+        ("invertMask", serde_json::json!(true)),
+    ];
+    assert_eq!(set_list(&fixture, &app, &list), Ok(()));
+    fixture.settle();
+    let events = std::mem::take(&mut app.borrow_mut().events);
+    let settings = app.borrow().hosted().workspace().settings().clone();
+    assert_eq!((settings.tool, settings.brush.size), (LiquifyTool::Pucker, 90.0));
+    let [LiquifyEvent::Stroke(StrokeEvent::Commit(stroke)), LiquifyEvent::Global(_), LiquifyEvent::SettingsChanged(reported)] = events.as_slice()
+    else {
+        panic!("the stroke, the mask, then the settings once: {events:?}");
+    };
+    assert_eq!((stroke.tool, stroke.size), (LiquifyTool::Bloat, 50.0), "the stroke keeps its own tool and brush");
+    assert_eq!(reported, &settings);
+    let steps = app.borrow().hosted().workspace().session().steps().to_vec();
+    assert!(matches!(steps.as_slice(), [LiquifyStep::Stroke(_), LiquifyStep::Global(_)]), "{steps:?}");
+
+    assert_eq!(set_list(&fixture, &app, &[("undo", serde_json::json!(true))]), Ok(()));
+    fixture.settle();
+    let app = app.borrow();
+    assert_eq!(app.hosted().workspace().session().steps(), &steps[..1], "Undo takes back the mask alone");
+    assert!(matches!(app.events.as_slice(), [LiquifyEvent::Replay(replayed)] if replayed == &steps[..1]), "{:?}", app.events);
+    assert_eq!(app.hosted().workspace().settings(), &settings, "and leaves the settings");
+}
+
+/// An accepted list whose tool ends the stroke under way cancels it before the actions after the tool: the app replays
+/// the steps without it, and only the list's own stroke is there to undo.
+#[trial]
+fn an_accepted_list_that_switches_tools_during_a_stroke_cancels_it_first() {
+    let (mut fixture, app) = open();
+    let at = canvas_point(&fixture, by(-40.0, 0.0));
+    open_stroke(&mut fixture, at);
+    app.borrow_mut().events.clear();
+    assert_eq!(set_list(&fixture, &app, &[("tool", serde_json::json!("pucker")), ("stroke", bloat_stroke())]), Ok(()));
+    fixture.frame(vec![pointer::release(at + by(30.0, 0.0))]);
+    fixture.idle(1);
+    let events = std::mem::take(&mut app.borrow_mut().events);
+    let [
+        LiquifyEvent::Stroke(StrokeEvent::Cancel(CancelReason::Removed)),
+        LiquifyEvent::Replay(replayed),
+        LiquifyEvent::Stroke(StrokeEvent::Commit(stroke)),
+        LiquifyEvent::SettingsChanged(settings),
+    ] = events.as_slice()
+    else {
+        panic!("the cancel, its replay, the list's stroke, then the settings: {events:?}");
+    };
+    assert!(replayed.is_empty(), "the canceled stroke is not replayed: {replayed:?}");
+    assert_eq!((stroke.tool, settings.tool), (LiquifyTool::Bloat, LiquifyTool::Pucker));
+    assert_eq!(app.borrow().hosted().workspace().session().len(), 1, "only the list's stroke is recorded");
+
+    assert_eq!(set_list(&fixture, &app, &[("undo", serde_json::json!(true))]), Ok(()));
+    assert!(app.borrow().hosted().workspace().session().is_empty(), "and one Undo takes it back");
+}
