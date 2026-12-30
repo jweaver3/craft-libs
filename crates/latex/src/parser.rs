@@ -171,6 +171,9 @@ struct Ctx {
     align: Option<Align>,
 }
 
+/// The environments read as lists.
+const LISTS: [&str; 7] = ["itemize", "enumerate", "description", "list", "compactitem", "compactenum", "inparaenum"];
+
 pub(super) struct Parser<'a> {
     pub(super) t: &'a [Tok],
     pub(super) pos: usize,
@@ -868,10 +871,22 @@ impl<'a> Parser<'a> {
         }
         let label = self.opt_arg();
         if let Some(l) = label {
+            if l.trim().is_empty() && self.at_list() {
+                // `\item[]` only holds the list in it, which starts where the item would.
+                self.para = Para::default();
+                return;
+            }
             let mut f = self.fmt();
             f.bold = true;
             self.para.push_text(&format!("{} ", l.trim()), &f);
         }
+    }
+
+    /// Whether a list comes next, after spaces only.
+    fn at_list(&self) -> bool {
+        let blank = |s: &str| s.trim().is_empty();
+        let next = self.t.get(self.pos..).unwrap_or_default().iter().find(|t| !matches!(t, Tok::Text(s) if blank(s)));
+        self.pending.is_none_or(blank) && matches!(next, Some(Tok::Begin(n)) if LISTS.contains(&n.as_str()))
     }
 
     fn environment(&mut self, name: &str) {
@@ -880,7 +895,7 @@ impl<'a> Parser<'a> {
             "document" => {
                 self.run(Some(name));
             }
-            "itemize" | "enumerate" | "description" | "list" | "compactitem" | "compactenum" | "inparaenum" => {
+            _ if LISTS.contains(&name) => {
                 let _ = self.opt_arg();
                 if name == "list" {
                     let _ = self.arg_raw();
