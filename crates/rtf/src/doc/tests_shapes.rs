@@ -178,14 +178,54 @@ fn a_picture_shape_keeps_one_picture() {
 
 #[test]
 fn shapes_inside_a_group_are_left_to_the_groups_copy() {
-    // A group's members are placed in the group's own coordinates: they stay on the group's
-    // `\shprslt` copy rather than being read at the wrong place.
+    // A group's members are placed in the group's own coordinates: where it gives none, they stay
+    // on its `\shprslt` copy rather than being read at the wrong place.
     let rtf = r"{\rtf1\ansi {\shpgrp{\*\shpinst\shpleft0\shptop0\shpright2000\shpbottom2000\shpbxcolumn\shpbypara\shpwr3}
 {\shp{\*\shpinst\shpleft0\shptop0\shpright1000\shpbottom1000{\sp{\sn shapeType}{\sv 1}}}}
 {\shprslt kept}}Text\par}";
     let d = import(rtf.as_bytes()).unwrap();
     assert!(shapes(&d).is_empty());
     assert!(d.plain_text(craft_wordmodel::StoryRef::Body).contains("kept"));
+}
+
+/// A group 200 × 100 points large, whose coordinates are 1000 × 1000 from (100, 100): an ellipse
+/// at its left, and at its right a group with a text box in its lower half.
+const GROUP: &str = r"{\rtf1\ansi {\shpgrp{\*\shpinst\shpleft400\shptop200\shpright4400\shpbottom2200\shpbxcolumn\shpbypara\shpwr2
+{\sp{\sn groupLeft}{\sv 100}}{\sp{\sn groupTop}{\sv 100}}{\sp{\sn groupRight}{\sv 1100}}{\sp{\sn groupBottom}{\sv 1100}}
+{\shp{\*\shpinst{\sp{\sn relLeft}{\sv 100}}{\sp{\sn relTop}{\sv 100}}{\sp{\sn relRight}{\sv 350}}{\sp{\sn relBottom}{\sv 1100}}{\sp{\sn shapeType}{\sv 3}}}}
+{\shpgrp{\*\shpinst{\sp{\sn relLeft}{\sv 600}}{\sp{\sn relTop}{\sv 100}}{\sp{\sn relRight}{\sv 1100}}{\sp{\sn relBottom}{\sv 1100}}
+{\sp{\sn groupLeft}{\sv 0}}{\sp{\sn groupTop}{\sv 0}}{\sp{\sn groupRight}{\sv 10}}{\sp{\sn groupBottom}{\sv 10}}
+{\shp{\*\shpinst{\sp{\sn relLeft}{\sv 0}}{\sp{\sn relTop}{\sv 5}}{\sp{\sn relRight}{\sv 10}}{\sp{\sn relBottom}{\sv 10}}{\sp{\sn shapeType}{\sv 202}}{\shptxt Label\par}}}}}}
+{\shprslt copy}}Text\par}";
+
+#[test]
+fn a_group_is_read_with_its_members_in_place() {
+    let d = import(GROUP.as_bytes()).unwrap();
+    let p = d.body[0].as_para().unwrap();
+    assert_eq!(p.plain_text(), "Text", "its copy is not read");
+    let [InlineObject::Group { w, h, float, children, .. }] = &p.objects[..] else { panic!("{:?}", p.objects) };
+    assert_eq!((*w, *h, float.x, float.y, float.wrap), (200.0, 100.0, 20.0, 10.0, Wrap::Square));
+    let [ellipse, inner] = &children[..] else { panic!("{children:?}") };
+    assert!(matches!(&ellipse.obj, InlineObject::Shape { kind: ShapeKind::Ellipse, w: 50.0, h: 100.0, .. }), "{ellipse:?}");
+    assert_eq!((ellipse.x, ellipse.y, inner.x, inner.y), (0.0, 0.0, 100.0, 0.0));
+    let InlineObject::Group { w: 100.0, h: 100.0, children, .. } = &inner.obj else { panic!("{inner:?}") };
+    let [label] = &children[..] else { panic!("{children:?}") };
+    assert_eq!((label.x, label.y), (0.0, 50.0));
+    assert!(matches!(&label.obj, InlineObject::Shape { kind: ShapeKind::TextBox, w: 100.0, h: 50.0, .. }), "{label:?}");
+    let story = &d.parts[&label.obj.text_box().unwrap()];
+    assert_eq!(story.blocks[0].as_para().unwrap().plain_text(), "Label");
+}
+
+#[test]
+fn a_group_with_a_member_not_read_keeps_its_copy_if_it_has_one() {
+    let curve = GROUP.replace(r"{\sv 3}", r"{\sv 0}");
+    let groups = |rtf: &str| {
+        let d = import(rtf.as_bytes()).unwrap();
+        let p = d.body[0].as_para().unwrap();
+        (p.objects.iter().filter(|o| matches!(o, InlineObject::Group { .. })).count(), p.plain_text())
+    };
+    assert_eq!(groups(&curve), (0, "copyText".into()));
+    assert_eq!(groups(&curve.replace("copy", "")), (1, "Text".into()));
 }
 
 #[test]
@@ -195,6 +235,8 @@ fn truncated_and_hostile_shapes_do_not_crash() {
         r"{\rtf1 Before\par{\shp{\*\shpinst\shpleft-2147483648\shpright2147483647{\sp{\sn shapeType}{\sv 202}}{\shptxt A\par}}}}",
         r"{\rtf1 Before\par{\shp{\*\shpinst{\sp{\sn shapeType}{\sv 99999999999999999999}}{\sp{\sn fillColor}{\sv -5}}}}}",
         r"{\rtf1 Before\par{\shp{\*\shpinst{\sp{\sn shapeType}{\sv 202}}{\shptxt {\shp{\*\shpinst{\sp{\sn shapeType}{\sv 202}}{\shptxt deeper\par}}}\par}}}}",
+        r"{\rtf1 Before\par{\shpgrp{\*\shpinst{\shp{\*\shpinst{\sp{\sn relLeft}{\sv -9223372036854775808}}{\sp{\sn relRight}{\sv 9223372036854775807}}{\shptxt Inside",
+        r"{\rtf1 Before\par{\shpgrp{\*\shpinst{\sp{\sn groupLeft}{\sv -9223372036854775808}}{\sp{\sn groupRight}{\sv 9223372036854775807}}{\shpgrp{\*\shpinst}}{\shp}}}}",
         r"{\rtf1 Before\par{\footnote{\shp{\*\shpinst{\sp{\sn shapeType}{\sv 202}}{\shptxt in a note\par}}}}}",
     ] {
         let d = import(rtf.as_bytes()).unwrap();

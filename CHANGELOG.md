@@ -4,6 +4,10 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-rtf: grouped shapes and their text are read
+
+- Shapes and text boxes that are grouped in an RTF file come in as a group, with their text, place, size, fill and outline. They were left out, text included, unless the file also held a picture of the group.
+
 ### craft-pathops: a point inside a thin curved wall
 
 - `interior_point` finds a point in a curved wall much thinner than the shape is large, such as a ring 2,000 across with
