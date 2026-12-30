@@ -4,14 +4,15 @@ pub(crate) mod chart;
 mod shapes;
 mod timing;
 
-use std::cell::Cell;
-use std::collections::{HashMap, HashSet};
+use std::cell::{Cell, RefCell};
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::rc::Rc;
 use std::sync::Arc;
 
 use craft_drawingml::emu_to_pt;
 use craft_drawingml::part::{self, Source};
 use craft_drawingml::read as dml;
-use craft_drawingml::xmlx::{self, has_rel_refs, keep_with};
+use craft_drawingml::xmlx::{self, has_rel_refs};
 use craft_opc::Rels;
 use craft_xml::{El, Local, value};
 
@@ -142,6 +143,8 @@ pub struct Part {
     pub inner_ns: Vec<(String, String)>,
     /// Bytes of namespace declarations this part may still copy onto kept fragments.
     ns_budget: Cell<usize>,
+    /// [`Package::left_out`], which takes this part's name when a fragment is left out.
+    left_out: Rc<RefCell<BTreeSet<String>>>,
 }
 
 impl Part {
@@ -153,15 +156,23 @@ impl Part {
             inner_ns: xmlx::inner_decls(&doc.root, &ns),
             ns,
             ns_budget: Cell::new(xmlx::MAX_COPIED_NS_BYTES),
+            left_out: pkg.left_out.clone(),
         }
     }
-    /// Serialize an element with the namespace declarations it needs from the part root.
+    /// Serialize an element with the namespace declarations it needs from the part root. Empty
+    /// when it can't be given them all, so that a save never writes a prefix nothing binds.
     pub fn keep(&self, el: &El) -> String {
-        keep_with(el, &[&self.ns], Some(&self.ns_budget))
+        self.keep_whole(el, &[&self.ns])
     }
     /// Like [`Part::keep`], also declaring prefixes that only an enclosing wrapper binds.
     pub fn keep_inner(&self, el: &El) -> String {
-        keep_with(el, &[&self.ns, &self.inner_ns], Some(&self.ns_budget))
+        self.keep_whole(el, &[&self.ns, &self.inner_ns])
+    }
+    fn keep_whole(&self, el: &El, decls: &[&[(String, String)]]) -> String {
+        xmlx::keep_whole(el, decls, Some(&self.ns_budget)).unwrap_or_else(|| {
+            self.left_out.borrow_mut().insert(self.name.clone());
+            String::new()
+        })
     }
 }
 
@@ -476,6 +487,9 @@ fn import_report_with_chart_points(
     p.media = std::mem::take(&mut imp.media);
     p.next_id = imp.next;
     p.fix_next_id();
+    for name in pkg.left_out.take() {
+        imp.warn(format!("markup of {name} is left out: its namespace declarations are too long to keep"));
+    }
     Ok((p, lost_slides, imp.warnings))
 }
 

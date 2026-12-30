@@ -123,30 +123,7 @@ fn used_prefixes(el: &El) -> HashSet<&str> {
         if depth > MAX_DEPTH {
             return;
         }
-        if let Some((p, _)) = e.name.split_once(':') {
-            used.insert(p);
-        }
-        for (k, v) in &e.attrs {
-            if let Some((p, local)) = k.split_once(':')
-                && p != "xmlns"
-                && p != "xml"
-            {
-                used.insert(p);
-                if local == "Ignorable" || local == "MustUnderstand" {
-                    used.extend(v.split_whitespace());
-                }
-            }
-            // QName-valued attributes (`xsi:type="q:Item"`) need their prefix declared too.
-            if k != "xmlns" && !k.starts_with("xmlns:") {
-                for t in v.split_whitespace() {
-                    if let Some((p, _)) = t.split_once(':')
-                        && !p.is_empty()
-                    {
-                        used.insert(p);
-                    }
-                }
-            }
-        }
+        own_prefixes(e, used);
         for c in e.elements() {
             rec(c, used, depth + 1);
         }
@@ -154,6 +131,34 @@ fn used_prefixes(el: &El) -> HashSet<&str> {
     let mut used = HashSet::new();
     rec(el, &mut used, 0);
     used
+}
+
+/// The prefixes [`used_prefixes`] finds on `e` itself.
+fn own_prefixes<'a>(e: &'a El, used: &mut HashSet<&'a str>) {
+    if let Some((p, _)) = e.name.split_once(':') {
+        used.insert(p);
+    }
+    for (k, v) in &e.attrs {
+        if let Some((p, local)) = k.split_once(':')
+            && p != "xmlns"
+            && p != "xml"
+        {
+            used.insert(p);
+            if local == "Ignorable" || local == "MustUnderstand" {
+                used.extend(v.split_whitespace());
+            }
+        }
+        // QName-valued attributes (`xsi:type="q:Item"`) need their prefix declared too.
+        if k != "xmlns" && !k.starts_with("xmlns:") {
+            for t in v.split_whitespace() {
+                if let Some((p, _)) = t.split_once(':')
+                    && !p.is_empty()
+                {
+                    used.insert(p);
+                }
+            }
+        }
+    }
 }
 
 /// Does `el` or a descendant have an unprefixed name that no `xmlns` inside `el` binds? Such a
@@ -178,30 +183,70 @@ pub fn keep_xml(el: &El, ns: &[(String, String)]) -> String {
 /// the bytes of the declarations it copies from `budget` when there is one (see
 /// [`MAX_COPIED_NS_BYTES`]).
 pub fn keep_with(el: &El, decls: &[&[(String, String)]], budget: Option<&Cell<usize>>) -> String {
+    keep_parts(el, decls, budget).0
+}
+
+/// [`keep_with`] for a fragment that is written back: `None`, with nothing taken from `budget`,
+/// when a declaration `el` needs is left out because it is too long ([`MAX_NS_VALUE`]) or the
+/// budget is spent. Its text would use a prefix nothing binds, and the part it is written into
+/// would not be read as XML with namespaces.
+pub fn keep_whole(el: &El, decls: &[&[(String, String)]], budget: Option<&Cell<usize>>) -> Option<String> {
+    let before = budget.map(Cell::get);
+    let (xml, whole) = keep_parts(el, decls, budget);
+    if let (false, Some(budget), Some(before)) = (whole, budget, before) {
+        budget.set(before);
+    }
+    whole.then_some(xml)
+}
+
+/// `el` as text with the declarations it needs, and whether it was given all of them.
+fn keep_parts(el: &El, decls: &[&[(String, String)]], budget: Option<&Cell<usize>>) -> (String, bool) {
     let used = used_prefixes(el);
     let default = uses_outer_default(el);
     let mut have: HashSet<&str> = el.attrs.iter().map(|(a, _)| a.as_str()).collect();
     let mut extra = Vec::new();
+    let mut left_out = HashSet::new();
     for (k, v) in decls.iter().flat_map(|d| d.iter()) {
         let wanted = match k.strip_prefix("xmlns:") {
             Some(p) => !p.is_empty() && used.contains(p),
             None => k == "xmlns" && default,
         };
-        if wanted && v.len() <= MAX_NS_VALUE && !have.contains(k.as_str()) {
+        if wanted && !have.contains(k.as_str()) {
             let cost = k.len() + v.len();
+            if v.len() > MAX_NS_VALUE || budget.is_some_and(|b| b.get() < cost) {
+                left_out.insert(k.as_str());
+                continue;
+            }
             if let Some(b) = budget {
-                if b.get() < cost {
-                    continue;
-                }
                 b.set(b.get() - cost);
             }
             have.insert(k);
             extra.push((k.clone(), v.clone()));
         }
     }
+    // A prefix the fragment binds itself wherever it uses it is not missed.
+    let mut missing = left_out.iter().filter(|k| !have.contains(*k)).map(|k| k.strip_prefix("xmlns:").unwrap_or("")).collect();
+    let whole = !inherits(el, &mut missing, 0);
     let mut el = el.clone();
     el.attrs.extend(extra);
-    el.to_xml()
+    (el.to_xml(), whole)
+}
+
+/// Does `el` use one of the prefixes `missing` (empty for the default namespace) where no declaration inside `el` binds it?
+fn inherits<'a>(el: &'a El, missing: &mut HashSet<&'a str>, depth: usize) -> bool {
+    if depth > MAX_DEPTH {
+        return false;
+    }
+    let declared = |(k, _): &'a (String, String)| if k == "xmlns" { Some("") } else { k.strip_prefix("xmlns:") };
+    let bound: Vec<&str> = el.attrs.iter().filter_map(declared).filter(|p| missing.remove(p)).collect();
+    let mut used = HashSet::new();
+    own_prefixes(el, &mut used);
+    let found = !missing.is_empty()
+        && (!el.name.contains(':') && missing.contains("")
+            || used.iter().any(|p| missing.contains(p))
+            || el.elements().any(|c| inherits(c, missing, depth + 1)));
+    missing.extend(bound);
+    found
 }
 
 /// Is this attribute a relationship id (`r:id`, `r:embed`, `r:dm`…)?
@@ -486,5 +531,26 @@ mod tests {
         assert!(budget.get() < 15);
         let again = keep_with(&el, &[&ns], Some(&budget));
         assert!(!again.contains("xmlns:a"), "budget spent, no further declarations: {again}");
+    }
+
+    #[test]
+    fn a_fragment_is_kept_whole_or_not_at_all() {
+        let decl = |k: &str, v: &str| vec![(format!("xmlns:{k}"), v.to_string())];
+        let el = parse(br#"<r xmlns:a="urn:a" xmlns:b="urn:b"><a:x><b:y/></a:x></r>"#).unwrap();
+        let x = el.elements().next().unwrap();
+        let (a, b) = (decl("a", "urn:a"), decl("b", "urn:b"));
+        // A budget with room for one of the two declarations gives neither and is left as it was.
+        let budget = Cell::new(15);
+        assert_eq!(keep_whole(x, &[&a, &b], Some(&budget)), None);
+        assert_eq!(budget.get(), 15);
+        // One that is too long to copy is missing too, unless another list has it.
+        let long = decl("b", &"u".repeat(MAX_NS_VALUE + 1));
+        assert_eq!(keep_whole(x, &[&a, &long], None), None);
+        assert_eq!(keep_whole(x, &[&a, &long, &b], None), Some(keep_with(x, &[&a, &b], None)));
+        // Nor is it missed where the fragment binds the prefix itself, unless it also uses it outside of that.
+        let own = parse(br#"<a:x xmlns:a="urn:a"><b:y xmlns:b="urn:own"><b:z/></b:y></a:x>"#).unwrap();
+        assert_eq!(keep_whole(&own, &[&long], None), Some(own.to_xml()));
+        let both = parse(br#"<a:x xmlns:a="urn:a"><b:y xmlns:b="urn:own"/><b:z/></a:x>"#).unwrap();
+        assert_eq!(keep_whole(&both, &[&long], None), None);
     }
 }
