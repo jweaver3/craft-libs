@@ -37,6 +37,9 @@ pub fn export(doc: &Document) -> String {
     if w.uses.multirow {
         o.push_str("\\usepackage{multirow}\n");
     }
+    if w.uses.longtable {
+        o.push_str("\\usepackage{longtable}\n");
+    }
     if w.uses.math {
         o.push_str("\\usepackage{amsmath}\n");
         o.push_str("\\usepackage{amssymb}\n");
@@ -63,6 +66,7 @@ struct Uses {
     ulem: bool,
     color: bool,
     multirow: bool,
+    longtable: bool,
     math: bool,
 }
 
@@ -340,11 +344,11 @@ impl Writer {
             let s: String = widths.iter().map(|w| format!("{}|", col(*w))).collect();
             format!("|{s}")
         };
-        let mut o = if t.borderless {
-            format!("\\noindent\\begin{{tabular}}{{{spec}}}\n")
-        } else {
-            format!("\\noindent\\begin{{tabular}}{{{spec}}}\n\\hline\n")
-        };
+        // A `tabular` is one box: what doesn't fit on the page is lost. A `longtable` goes on on the
+        // next page, but can't stand in a cell.
+        self.uses.longtable |= !self.in_cell;
+        let begin = if self.in_cell { "\\noindent\\begin{tabular}" } else { "\\begin{longtable}[l]" };
+        let mut o = if t.borderless { format!("{begin}{{{spec}}}\n") } else { format!("{begin}{{{spec}}}\n\\hline\n") };
         for row in &t.rows {
             let mut cells = Vec::new();
             let mut g = 0usize;
@@ -382,7 +386,7 @@ impl Writer {
                 o.push_str(" \\\\\n\\hline\n");
             }
         }
-        o.push_str("\\end{tabular}\n");
+        o.push_str(if self.in_cell { "\\end{tabular}\n" } else { "\\end{longtable}\n" });
         self.out.push_str(&o);
         self.out.push_str(if self.in_cell { "\\par\n" } else { "\n" });
     }
