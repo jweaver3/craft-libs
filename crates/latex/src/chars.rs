@@ -7,6 +7,8 @@ use std::collections::BTreeSet;
 const SUPERSCRIPTS: &str = "⁰0⁴4⁵5⁶6⁷7⁸8⁹9⁺+⁻-⁼=⁽(⁾)ⁿnⁱi";
 const SUBSCRIPTS: &str = "₀0₁1₂2₃3₄4₅5₆6₇7₈8₉9₊+₋-₌=₍(₎)ₐaₑeₒoₓxₕhₖkₗlₘmₙnₚpₛsₜt";
 const FRACTIONS: &str = "⅓13⅔23⅕15⅖25⅗35⅘45⅙16⅚56⅐17⅛18⅜38⅝58⅞78⅑19↉03";
+/// Greek letters that look like Latin ones, for which LaTeX has no command.
+const LOOKALIKES: &str = "ΑAΒBΕEΖZΗHΙIΚKΜMΝNΟOΡPΤTΧXοo";
 const ROMAN: [&str; 16] = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII", "L", "C", "D", "M"];
 
 /// Signs written with a math command of `amssymb` or LaTeX itself.
@@ -20,7 +22,7 @@ const SIGNS: &[(&str, &str)] = &[
     ("′", "'"),
     ("″", "''"),
     ("‴", "'''"),
-    ("‣►▶▸", "\\blacktriangleright"),
+    ("‣►▶▸⮚", "\\blacktriangleright"),
     ("▷▹▻", "\\triangleright"),
     ("◄◀◂", "\\blacktriangleleft"),
     ("◁◃◅", "\\triangleleft"),
@@ -30,12 +32,12 @@ const SIGNS: &[(&str, &str)] = &[
     ("▽▿", "\\triangledown"),
     ("■▪◼◾", "\\blacksquare"),
     ("□▢▫◻◽☐❏❐❑❒", "\\square"),
-    ("☒", "\\boxtimes"),
-    ("✓✔", "\\checkmark"),
-    ("✕✖✗✘", "\\times"),
+    ("☒🗵🗷", "\\boxtimes"),
+    ("✓✔🗸", "\\checkmark"),
+    ("✕✖✗✘🗴🗶", "\\times"),
     ("●⚫", "\\bullet"),
     ("○⚪", "\\bigcirc"),
-    ("◆❖", "\\blacklozenge"),
+    ("◆❖⧫", "\\blacklozenge"),
     ("◇◊", "\\lozenge"),
     ("★", "\\bigstar"),
     ("☆", "\\star"),
@@ -46,7 +48,17 @@ const SIGNS: &[(&str, &str)] = &[
     ("♭", "\\flat"),
     ("♮", "\\natural"),
     ("♯", "\\sharp"),
-    ("➔➙➛➜➝➞➟➠➡➢➣➤", "\\rightarrow"),
+    ("➔➙➛➜➝➞➟➠➡➢➣➤🡪", "\\rightarrow"),
+    ("🡨", "\\leftarrow"),
+    ("🡩", "\\uparrow"),
+    ("🡫", "\\downarrow"),
+    ("⇑", "\\Uparrow"),
+    ("⇓", "\\Downarrow"),
+    ("⊄", "\\not\\subset"),
+    ("∴", "\\therefore"),
+    ("℘", "\\wp"),
+    ("☺", "\\ddot\\smile"),
+    ("☹", "\\ddot\\frown"),
 ];
 
 /// The LaTeX that shows `c`, for a character pdfLaTeX doesn't know.
@@ -84,13 +96,16 @@ fn definition(c: char) -> Option<String> {
         '∶' => ":",
         '\u{212A}' => "K",
         '\u{212B}' => "\\AA",
-        '☑' => "\\ensuremath{\\rlap{$\\checkmark$}\\square}",
+        '☑' | '🗹' => "\\ensuremath{\\rlap{$\\checkmark$}\\square}",
         'Ⅰ'..='Ⅿ' => ROMAN.get(nth('Ⅰ'))?,
         'ⅰ'..='ⅿ' => return Some(ROMAN.get(nth('ⅰ'))?.to_lowercase()),
         '①'..='⑳' => return Some(format!("\\textcircled{{\\tiny {}}}", nth('①') + 1)),
         'Ⓐ'..='Ⓩ' => return Some(format!("\\textcircled{{\\tiny {}}}", char::from(b'A' + nth('Ⓐ') as u8))),
         'ⓐ'..='ⓩ' => return Some(format!("\\textcircled{{\\tiny {}}}", char::from(b'a' + nth('ⓐ') as u8))),
         _ => {
+            if let Some(s) = after(LOOKALIKES, 1) {
+                return Some(s);
+            }
             if let Some(s) = after(SUPERSCRIPTS, 1) {
                 return Some(format!("\\textsuperscript{{{s}}}"));
             }
